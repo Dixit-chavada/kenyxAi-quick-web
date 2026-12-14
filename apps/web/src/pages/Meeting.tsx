@@ -2,7 +2,7 @@ import type { SessionDto, SessionStatus } from '@kenyx/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { furthestStage, Orb, progressOf } from '../components/Orb.tsx';
 import { Lost, StateBox } from '../components/Headline.tsx';
 import { RecorderPanel, useRecorder } from '../components/RecorderPanel.tsx';
@@ -128,6 +128,8 @@ export function MeetingPage() {
   if (meeting.isPending) return <Spinner />;
   if (!meeting.data) return <Failure error={meeting.error} />;
   const s = meeting.data;
+  // A discarded recording is gone for the business owner; the team still finds it in the admin panel.
+  if (s.status === 'CANCELLED') return <Navigate to="/" replace />;
   const lost = !!meeting.error;
   // The start page stays: the same heading and box in every state, and only the inside of the box changes.
   const mine = rec.sessionId === s.id;

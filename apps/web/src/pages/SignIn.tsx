@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { Aurora, Backdrop } from '../components/Backdrop.tsx';
 import { Failure, Field, useAction } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 
@@ -19,9 +18,8 @@ export function SignIn() {
     submit.mutate(new FormData(e.currentTarget));
   };
   return (
+    // A plain, still page: no drawing or coloured light before signing in.
     <main className="signin">
-      <Aurora />
-      <Backdrop mood="calm" />
       <div className="headline">
         <h1>
           <img src="/icon-192.png" alt="KenyxAI" width={56} height={56} />

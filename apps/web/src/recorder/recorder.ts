@@ -523,13 +523,10 @@ export class MeetingRecorder {
       if (!next) return;
       const [sequence, data] = next;
       try {
-        await this.api.uploadPart(
-          this.state.sessionId!,
-          this.recordingId,
-          sequence,
-          data,
-          await checksum(data),
-        );
+        const sum = await checksum(data);
+        // Thrown away in the meantime (a cancelled recording): nothing more is sent.
+        if (!this.parts.has(sequence)) return;
+        await this.api.uploadPart(this.state.sessionId!, this.recordingId, sequence, data, sum);
         this.parts.delete(sequence);
         failures = 0;
         this.set({ waitingParts: this.parts.size, uploadTrouble: false });

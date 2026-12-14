@@ -19,7 +19,8 @@ test('shows text growing in the editor while recording, before Stop', async ({ p
   const consent = page.getByLabel(/Everyone in the room/);
   if (await consent.count()) await consent.check();
   await page.getByRole('button', { name: 'Start Recording' }).click();
-  await expect(page.getByText('Recording…')).toBeVisible();
+  // The live connection opens first; on a slow machine that takes a few seconds.
+  await expect(page.getByText('Recording…')).toBeVisible({ timeout: 15_000 });
 
   const live = page.getByLabel('Live transcript, editable');
   await expect(live).toHaveValue(/Hello/, { timeout: 30_000 });

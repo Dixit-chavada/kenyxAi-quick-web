@@ -258,7 +258,7 @@ test('recovers a recording after the page was reloaded', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Review the transcript' })).toBeVisible({ timeout: 30_000 });
 });
 
-test('fits a phone', async ({ page }) => {
+test('fits a phone, and throws a recording away on request', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await signUp(page, 'Chetna');
   await noSidewaysScroll(page);
@@ -269,6 +269,28 @@ test('fits a phone', async ({ page }) => {
     await noSidewaysScroll(page);
   }
   await shot(page, '12-phone-admin');
+
+  // A recording can be thrown away: asked once, kept on "Keep recording", gone on "Discard".
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start Recording' }).click();
+  await expect(page.getByText('Recording…')).toBeAttached({ timeout: 15_000 });
+  await expect(page).toHaveURL(/\/meetings\/[0-9a-f-]+$/);
+  const id = new URL(page.url()).pathname.split('/').pop()!;
+  await page.getByRole('button', { name: 'Cancel recording' }).click();
+  await page.getByRole('button', { name: 'Keep recording' }).click();
+  await expect(page.getByText('Recording…')).toBeAttached();
+  await page.getByRole('button', { name: 'Cancel recording' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText('Recording…')).toHaveCount(0);
+  await expect(page.getByLabel('Tell us about your business')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Start Recording' })).toBeEnabled();
+  await expect(page.getByText(/stopped|could not/i)).toHaveCount(0);
+  const meeting = await (await page.request.get(`/api/meeting-sessions/${id}`)).json();
+  expect(meeting.status).toBe('CANCELLED');
+  // The discarded meeting is not shown to the business owner again.
+  await page.goto(`/meetings/${id}`);
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test('explains what to do when the microphone is blocked, and makes the website from typed text', async ({

@@ -788,6 +788,8 @@ dialog::backdrop {
 }
 
 .signin {
+  min-height: 100dvh;
+  background: var(--tint);
   display: grid;
   grid-template-columns: minmax(0, 440px);
   justify-content: center;

@@ -92,6 +92,7 @@ const open = () =>
         <MemoryRouter initialEntries={['/meetings/m1']}>
           <Routes>
             <Route path="/meetings/:id" element={<MeetingPage />} />
+            <Route path="/" element={<p>Start page</p>} />
           </Routes>
         </MemoryRouter>
       </UserContext>
@@ -138,4 +139,13 @@ it('says it without a recording when the meeting came from typed text', async ()
   open();
   expect(await screen.findByRole('heading', { name: 'We could not make a website from this.' })).toBeTruthy();
   expect(screen.queryByText(/recording/)).toBeNull();
+});
+
+it('leads the business owner away from a discarded recording', async () => {
+  meeting.status = 'CANCELLED';
+  items = [];
+  cards = [];
+  open();
+  expect(await screen.findByText('Start page')).toBeTruthy();
+  meeting.status = 'COMPLETED';
 });
