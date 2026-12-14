@@ -1,0 +1,20 @@
+{
+  "name": "@kenyx/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@fontsource-variable/anek-gujarati": "^5.3.1",
+    "@fontsource-variable/anek-latin": "^5.3.1",
+    "@tanstack/react-query": "^5.108.7",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
+  }
+}

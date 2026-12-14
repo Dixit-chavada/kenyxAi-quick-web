@@ -1,0 +1,201 @@
+import type {
+  AuditDto,
+  BusinessData,
+  BusinessDto,
+  FeaturesDto,
+  JobDto,
+  OwnerSection,
+  PublishingRow,
+  QueueDto,
+  ResultsDto,
+  Role,
+  SessionDto,
+  SessionSummary,
+  SettingsDto,
+  UsageDto,
+  UserDto,
+  WebsiteDto,
+} from '@kenyx/shared';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+  /** Worth sending again without any change. */
+  get temporary(): boolean {
+    return this.status === 0 || this.status === 429 || this.status >= 500;
+  }
+}
+
+export const errorText = (err: unknown): string =>
+  err instanceof ApiError ? err.message : 'Something went wrong. Please try again.';
+
+export const isSetup = (err: unknown) => err instanceof ApiError && err.code.endsWith('_NOT_CONFIGURED');
+
+/** The same for a screen that guests see: what is missing on the server is not their concern. */
+export const calmText = (err: unknown): string =>
+  isSetup(err) ? 'This is not possible right now. Nothing is lost.' : errorText(err);
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+async function request<R>(
+  method: Method,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<R> {
+  const binary = body instanceof Blob;
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers: {
+        'X-Kenyx-Request': '1',
+        ...(body !== undefined && {
+          'Content-Type': binary ? 'application/octet-stream' : 'application/json',
+        }),
+        ...headers,
+      },
+      body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'OFFLINE', 'The server cannot be reached. Check the connection.');
+  }
+  const data = (await res.json().catch(() => null)) as
+    (R & { error?: { code: string; message: string; details?: Record<string, unknown> } }) | null;
+  if (!res.ok || data === null) {
+    const e = data?.error;
+    throw new ApiError(
+      res.status >= 400 ? res.status : 502,
+      e?.code ?? 'INTERNAL_ERROR',
+      e?.message ?? 'Something went wrong. Please try again.',
+      e?.details,
+    );
+  }
+  return data;
+}
+
+type Ok = { ok: true };
+const post = <R = Ok>(path: string, body: unknown = {}, headers?: Record<string, string>) =>
+  request<R>('POST', path, body, headers);
+const patch = <R = Ok>(path: string, body: unknown) => request<R>('PATCH', path, body);
+const get = <R>(path: string) => request<R>('GET', path);
+const del = <R = Ok>(path: string) => request<R>('DELETE', path);
+const meeting = (id: string) => `/meeting-sessions/${id}`;
+
+export interface TranscriptEdit {
+  revision: number;
+  text: string;
+  sections: OwnerSection[];
+}
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  active: boolean;
+}
+
+export const api = {
+  me: () => get<UserDto>('/auth/me'),
+  logIn: (b: { email: string; password: string }) => post('/auth/login', b),
+  signUp: (b: { organization: string; name: string; email: string; password: string }) =>
+    post('/auth/signup', b),
+  logOut: () => post('/auth/logout'),
+  features: () => get<FeaturesDto>('/features'),
+  settings: () => get<SettingsDto>('/settings'),
+  updateSettings: (b: { reviewBeforeGenerate: boolean }) => patch<SettingsDto>('/settings', b),
+
+  meetings: (search: string) =>
+    get<SessionSummary[]>(`/meeting-sessions${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+  createMeeting: (title: string) => post<SessionDto>('/meeting-sessions', { title }),
+  /** Stops a meeting and throws away what was recorded. */
+  cancelMeeting: (id: string) => post<{ ok: true }>(`/meeting-sessions/${id}/cancel`),
+  /** A meeting from typed text instead of a recording; the key makes a repeated press harmless. */
+  createTyped: (b: { text: string }, key: string) =>
+    post<{ id: string }>('/meeting-sessions/typed', b, { 'Idempotency-Key': key }),
+  meeting: (id: string) => get<SessionDto>(meeting(id)),
+  updateMeeting: (id: string, b: { title: string }) => patch(meeting(id), b),
+  deleteMeeting: (id: string) => del(meeting(id)),
+
+  startRecording: (id: string, mimeType: string) =>
+    post<{ recordingId: string; live?: 'stream' | 'clips' | 'none' }>(`${meeting(id)}/start`, {
+      mimeType,
+      consentConfirmed: true,
+    }),
+  /** The WebSocket for live text. `client` tells the server that a reconnect is the same recorder. */
+  liveUrl: (id: string, recordingId: string, client: string) =>
+    `${location.origin.replace(/^http/, 'ws')}/api${meeting(id)}/live?recordingId=${recordingId}&client=${client}`,
+  uploadPart: (id: string, recordingId: string, sequence: number, data: Blob, checksum?: string) =>
+    post(`${meeting(id)}/recordings/upload-part?recordingId=${recordingId}&sequence=${sequence}`, data, {
+      ...(checksum && { 'X-Checksum': checksum }),
+    }),
+  liveSegment: (
+    id: string,
+    q: { recordingId: string; sequence: number; startMs: number; endMs: number },
+    wav: Blob,
+  ) =>
+    post<{ text: string }>(
+      `${meeting(id)}/live-segments?recordingId=${q.recordingId}&sequence=${q.sequence}&startMs=${q.startMs}&endMs=${q.endMs}`,
+      wav,
+    ),
+  stopRecording: (id: string) => post(`${meeting(id)}/stop`),
+  completeRecording: (
+    id: string,
+    b: { recordingId: string; expectedParts?: number; acceptMissing?: boolean },
+  ) => post(`${meeting(id)}/recordings/complete`, b),
+  deleteAudio: (id: string) => del(`${meeting(id)}/recordings`),
+  retryTranscription: (id: string) => post(`${meeting(id)}/transcription`),
+  continueManually: (id: string) => post(`${meeting(id)}/transcript/manual`),
+
+  saveTranscript: (id: string, b: TranscriptEdit) =>
+    patch<{ revision: number; sections: OwnerSection[] }>(`${meeting(id)}/transcript`, b),
+  useFinalTranscript: (id: string) => post(`${meeting(id)}/transcript/use-final`),
+  revise: (id: string) => post(`${meeting(id)}/revise`),
+  submit: (id: string, b: TranscriptEdit, key: string) =>
+    post<{ jobId: string }>(
+      `${meeting(id)}/submit`,
+      { ...b, reviewConfirmed: true },
+      { 'Idempotency-Key': key },
+    ),
+  results: (id: string) => get<ResultsDto>(`${meeting(id)}/results`),
+  job: (id: string) => get<JobDto>(`/processing-jobs/${id}`),
+  retryJob: (id: string) => post(`/processing-jobs/${id}/retry`),
+
+  business: (id: string) => get<BusinessDto>(`/businesses/${id}`),
+  updateBusiness: (
+    id: string,
+    b: { dataVersion: number; name?: string | null; data?: BusinessData; confirmReview?: boolean },
+  ) => patch(`/businesses/${id}`, b),
+  deleteBusiness: (id: string) => del<{ privateRecordsRemoved: boolean }>(`/businesses/${id}`),
+  updateOwner: (
+    id: string,
+    b: { fullName?: string | null; contactNumber?: string | null; contactPublic?: boolean },
+  ) => patch(`/business-owners/${id}`, b),
+  decideResearch: (id: string, sourceId: string, accepted: boolean) =>
+    post(`/businesses/${id}/research/${sourceId}`, { accepted }),
+
+  generate: (businessId: string, assetKey: string | null = null) =>
+    post<{ jobId: string }>(`/businesses/${businessId}/website/generate`, { assetKey }),
+  website: (id: string) => get<WebsiteDto>(`/websites/${id}`),
+  setSlug: (id: string, slug: string) => patch(`/websites/${id}`, { slug }),
+  approve: (id: string, version: number) => post(`/websites/${id}/approve`, { version }),
+  requestChanges: (id: string, note: string) => post(`/websites/${id}/request-changes`, { note }),
+  publish: (id: string) => post<{ url: string }>(`/websites/${id}/publish`),
+  unpublish: (id: string) => post(`/websites/${id}/unpublish`),
+  publishing: () => get<PublishingRow[]>('/publishing'),
+
+  users: () => get<AdminUser[]>('/admin/users'),
+  createUser: (b: { name: string; email: string; password: string; role: Role }) => post('/admin/users', b),
+  updateUser: (id: string, b: { role?: Role; active?: boolean }) => patch(`/admin/users/${id}`, b),
+  queue: () => get<QueueDto>('/admin/queue'),
+  usage: () => get<UsageDto[]>('/admin/usage'),
+  audit: () => get<AuditDto[]>('/admin/audit'),
+};
+export type Api = typeof api;

@@ -1,0 +1,75 @@
+import { Plus } from 'lucide-react';
+import type { SessionDto } from '@kenyx/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useSyncExternalStore } from 'react';
+import { Link, Outlet, useLocation, useMatch } from 'react-router-dom';
+import { Aurora, Backdrop, type Mood } from '../components/Backdrop.tsx';
+import { WORKING } from '../lib/run.ts';
+import { useUser } from '../lib/session.ts';
+import { recorder } from '../recorder/recorder.ts';
+import { PageBoundary, RecordingLink, SignOut } from './Session.tsx';
+
+/** What a page has already loaded under this key. Only reads the cache: the page owns the request. */
+function useLoaded<T>(key: readonly unknown[]): T | undefined {
+  const cache = useQueryClient().getQueryCache();
+  const subscribe = useCallback((changed: () => void) => cache.subscribe(changed), [cache]);
+  return useSyncExternalStore(subscribe, () => cache.find<T>({ queryKey: key, exact: true })?.state.data);
+}
+
+/** How the background behaves, from what the page has already loaded and the recorder of this window. */
+function useMood(): Mood {
+  const meeting = useMatch('/meetings/:id')?.params.id;
+  const status = useLoaded<SessionDto>(['meeting', meeting])?.status;
+  const rec = useSyncExternalStore(recorder.subscribe, recorder.getState);
+  if (meeting && rec.sessionId === meeting) {
+    if (rec.status === 'RECORDING') return 'listen';
+    if (rec.status === 'STOPPING' || rec.status === 'FINALIZING_AUDIO') return 'work';
+  }
+  if (status && WORKING.includes(status)) return 'work';
+  return !meeting || status === 'IDLE' ? 'calm' : 'still';
+}
+
+/** The screens business owners see. Everything else is behind the account menu. */
+export function ClientLayout() {
+  const { pathname } = useLocation();
+  const me = useUser();
+  const mood = useMood();
+  return (
+    <>
+      <Aurora />
+      <Backdrop mood={mood} />
+      <header className="top">
+        <Link to="/">
+          <img src="/logo-horizontal.png" alt="KenyxAI" className="logo" />
+        </Link>
+        <div className="top-end">
+          <RecordingLink />
+          {/* useMood follows the recorder, so this updates; hidden while recording, so starting changes nothing here */}
+          {pathname !== '/' && !recorder.busy && (
+            <Link className="button quiet" to="/">
+              <Plus size={18} aria-hidden /> New meeting
+            </Link>
+          )}
+          <button className="account" popoverTarget="account" aria-label="Account">
+            {me.name.trim().charAt(0).toUpperCase()}
+          </button>
+          <div className="account-menu" id="account" popover="auto">
+            <p>
+              <strong>{me.name}</strong>
+              <span>{me.organization}</span>
+            </p>
+            <Link className="button quiet" to="/admin">
+              Admin panel
+            </Link>
+            <SignOut />
+          </div>
+        </div>
+      </header>
+      <main id="main" className="page" tabIndex={-1}>
+        <PageBoundary key={pathname}>
+          <Outlet />
+        </PageBoundary>
+      </main>
+    </>
+  );
+}

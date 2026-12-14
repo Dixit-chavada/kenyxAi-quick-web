@@ -1,0 +1,402 @@
+import type { WebsiteDto } from '@kenyx/shared';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, ChevronUp, Info, Monitor, Smartphone } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { WebsiteBadge } from '../components/Badge.tsx';
+import { Mark } from '../components/Mark.tsx';
+import { NameBlocker } from '../components/NameBlocker.tsx';
+import { Dialog, Failure, Field, Notice, Spinner, useAction } from '../components/ui.tsx';
+import { api } from '../lib/api.ts';
+import { dateTime } from '../lib/labels.ts';
+import { askAgain } from '../lib/run.ts';
+import { useCanReview } from '../lib/session.ts';
+
+function useSite() {
+  const { id = '' } = useParams();
+  const site = useQuery({
+    queryKey: ['website', id],
+    queryFn: () => api.website(id),
+    refetchInterval: (q) => askAgain(q, !!q.state.data?.activeJobId),
+  });
+  if (site.isPending) return { view: <Spinner page /> };
+  if (!site.data) {
+    return {
+      view: (
+        <main id="main" className="page">
+          <Failure error={site.error} calm />
+        </main>
+      ),
+    };
+  }
+  return { site: site.data, lost: !!site.error };
+}
+
+/** Escape leads back, unless a dialog takes it first. */
+function useEscapeTo(to: string) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      void navigate(to);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [navigate, to]);
+}
+
+/** The website filling the window. Scripts stay disabled; same-origin lets it load its own styles and images. */
+function Frame({ site, page }: { site: WebsiteDto; page?: string }) {
+  return (
+    <div className="full-frame">
+      <iframe
+        key={`${site.version}-${page}`}
+        title="Website preview"
+        sandbox="allow-same-origin"
+        src={`/api/websites/${site.id}/preview/${page ?? 'home'}`}
+      />
+    </div>
+  );
+}
+
+/**
+ * For the business owner: only the finished website, as its visitors will see it.
+ * Its state, checks and decisions are in the admin panel.
+ */
+export function Website() {
+  const loaded = useSite();
+  // No visible control: Escape, or the browser's Back, returns to the meeting.
+  useEscapeTo(loaded.site ? `/meetings/${loaded.site.sessionId}` : '/');
+  if (!loaded.site) return loaded.view;
+  const { site } = loaded;
+  return (
+    <main id="main" className="full" tabIndex={-1}>
+      <h1 className="sr">{site.businessName ?? 'Website'}</h1>
+      {/* Its own navigation moves between its pages inside the frame. */}
+      <Frame site={site} />
+    </main>
+  );
+}
+
+/** For the team: the website filling the window, with its state, checks and decisions in a slim bar. */
+export function WebsiteReview() {
+  const loaded = useSite();
+  if (!loaded.site) return loaded.view;
+  return <Preview site={loaded.site} lost={loaded.lost} />;
+}
+
+/** `lost`: the last request failed, so this is the last known state. */
+function Preview({ site, lost }: { site: WebsiteDto; lost: boolean }) {
+  const [page, setPage] = useState('home');
+  const [phone, setPhone] = useState(() => window.innerWidth < 720);
+  const [hidden, setHidden] = useState(false);
+  const [open, setOpen] = useState<'details' | 'changes' | null>(null);
+  const current = site.pages.find((p) => p.slug === page) ?? site.pages[0];
+  // Back to where the team came from: the publishing list or a business
+  const back = '/admin/publishing';
+  useEscapeTo(back);
+
+  return (
+    <main id="main" className={phone ? 'full phone' : 'full'} tabIndex={-1}>
+      <Frame site={site} page={current?.slug} />
+      {hidden ? (
+        <button className="float-pill" onClick={() => setHidden(false)} aria-label="Show the bar">
+          <img src="/icon-192.png" alt="" width={24} height={24} />
+        </button>
+      ) : (
+        <div className="float-bar">
+          <Link
+            className="button quiet icon"
+            to={back}
+            aria-label="Back to publishing"
+            title="Back to publishing"
+          >
+            <ArrowLeft size={18} aria-hidden />
+          </Link>
+          <h1 title={site.businessName ?? undefined}>{site.businessName ?? 'Website'}</h1>
+          <WebsiteBadge status={site.status} />
+          {site.pages.length > 1 && (
+            <select
+              aria-label="Page"
+              value={current?.slug}
+              onChange={(e) => setPage(e.target.value)}
+              className="float-select"
+            >
+              {site.pages.map((p) => (
+                <option key={p.slug} value={p.slug}>
+                  {p.navLabel}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="tabs" role="group" aria-label="Screen size">
+            <button aria-pressed={!phone} onClick={() => setPhone(false)} title="Desktop">
+              <Monitor size={18} aria-hidden />
+              <span className="sr">Desktop</span>
+            </button>
+            <button aria-pressed={phone} onClick={() => setPhone(true)} title="Mobile">
+              <Smartphone size={18} aria-hidden />
+              <span className="sr">Mobile</span>
+            </button>
+          </div>
+          <Decide site={site} onChanges={() => setOpen('changes')} onDetails={() => setOpen('details')} />
+          <button
+            className="quiet icon"
+            onClick={() => setHidden(true)}
+            aria-label="Hide the bar"
+            title="Hide the bar"
+          >
+            <ChevronUp size={18} aria-hidden />
+          </button>
+        </div>
+      )}
+      {lost && <p className="float-note">Connection lost. Trying again…</p>}
+      <ChangeRequest site={site} open={open === 'changes'} onClose={() => setOpen(null)} />
+      <Details site={site} page={current?.slug} open={open === 'details'} onClose={() => setOpen(null)} />
+    </main>
+  );
+}
+
+/** Approve, publish and request changes, for those who may; and why approval waits, if it does. */
+function Decide({
+  site,
+  onChanges,
+  onDetails,
+}: {
+  site: WebsiteDto;
+  onChanges: () => void;
+  onDetails: () => void;
+}) {
+  const canReview = useCanReview();
+  const approve = useAction(() => api.approve(site.id, site.version));
+  const publish = useAction(() => api.publish(site.id));
+  const unpublish = useAction(() => api.unpublish(site.id));
+  const approved = site.approvedVersion === site.version;
+  const live = site.publishedVersion === site.version;
+  const pending = approve.isPending || publish.isPending || unpublish.isPending;
+  const blocked = pending || site.blockers.length > 0;
+  const error = approve.error ?? publish.error ?? unpublish.error;
+  const added = suggestedOf(site).length;
+  return (
+    <div className="float-actions">
+      {site.activeJobId ? (
+        <p className="float-busy" role="status">
+          <Mark tone="busy" /> A new version is being made…
+        </p>
+      ) : (
+        site.blockers.length > 0 && (
+          <button className="quiet warn-text" onClick={onDetails}>
+            {site.blockers.length === 1 ? '1 thing to check' : `${site.blockers.length} things to check`}
+          </button>
+        )
+      )}
+      <NameBlocker businessId={site.businessId} />
+      {error !== null && <Failure error={error} calm />}
+      {site.publicUrl && live && (
+        <a className="button quiet" href={site.publicUrl} target="_blank" rel="noreferrer">
+          Open the live website
+        </a>
+      )}
+      <button
+        className="quiet icon details"
+        onClick={onDetails}
+        aria-label={added ? `Details, ${added} added by AI` : 'Details'}
+        title="Details"
+      >
+        <Info size={18} aria-hidden />
+        {added > 0 && (
+          <span className="count" aria-hidden>
+            {added}
+          </span>
+        )}
+      </button>
+      <button onClick={onChanges} disabled={!!site.activeJobId}>
+        Request changes
+      </button>
+      {canReview && site.publishedVersion !== null && (
+        <button disabled={pending} onClick={() => unpublish.mutate()}>
+          Unpublish
+        </button>
+      )}
+      {canReview && !approved && (
+        <button className="primary" disabled={blocked || !!site.activeJobId} onClick={() => approve.mutate()}>
+          Approve this version
+        </button>
+      )}
+      {canReview && approved && !live && (
+        <button className="primary" disabled={blocked || !!site.activeJobId} onClick={() => publish.mutate()}>
+          Publish
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** An offering the AI added as typical for the business; the owner did not mention it. */
+interface SuggestedItem {
+  page: string;
+  section: string;
+  title: string;
+}
+/** Sent with the website once the server lists them (suggestedItems of its spec); none until then. */
+const suggestedOf = (site: WebsiteDto): SuggestedItem[] =>
+  (site as WebsiteDto & { suggested?: SuggestedItem[] }).suggested ?? [];
+
+function Suggested({ site }: { site: WebsiteDto }) {
+  const items = suggestedOf(site);
+  if (!items.length) return null;
+  const pageName = (slug: string) => site.pages.find((p) => p.slug === slug)?.navLabel ?? slug;
+  return (
+    <Notice kind="warn">
+      <strong>Added by AI, please confirm before approving</strong>
+      <ul>
+        {items.map((i) => (
+          <li key={`${i.page}/${i.section}/${i.title}`}>
+            {i.title} <small className="muted">{`${pageName(i.page)} · ${i.section}`}</small>
+          </li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
+/** What does not fit in the bar: what approval waits for, notes, search result and images. */
+function Details({
+  site,
+  page,
+  open,
+  onClose,
+}: {
+  site: WebsiteDto;
+  page?: string;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const canReview = useCanReview();
+  const current = site.pages.find((p) => p.slug === page) ?? site.pages[0];
+  const path = `/sites/${site.slug}${!current || current.slug === 'home' ? '' : `/${current.slug}`}`;
+  const live = site.publishedVersion === site.version;
+  const approved = site.approvedVersion === site.version;
+  const state = live
+    ? 'This version is online.'
+    : approved
+      ? 'Approved. It can go online now.'
+      : canReview
+        ? 'Your decision: is this website right?'
+        : 'A reviewer or administrator has to approve this website.';
+  return (
+    <Dialog title={site.businessName ?? 'Website'} open={open} onClose={onClose}>
+      <p>
+        <WebsiteBadge status={site.status} />{' '}
+        <span className="muted">
+          Version {site.version}
+          {site.publishedVersion !== null && !live && ` · version ${site.publishedVersion} is online`}
+        </span>
+      </p>
+      <p>{state}</p>
+      {site.blockers.length > 0 && (
+        <Notice kind="warn">
+          <strong>Before approval</strong>
+          <ul>
+            {site.blockers.map((b) => (
+              <li key={b}>{b}</li>
+            ))}
+          </ul>
+        </Notice>
+      )}
+      {site.reviewNote && (
+        <Notice kind="warn">
+          <strong>Requested changes</strong>
+          <p>{site.reviewNote}</p>
+        </Notice>
+      )}
+      {site.publicUrl && (
+        <p className="online">
+          Online at{' '}
+          <a href={site.publicUrl} target="_blank" rel="noreferrer">
+            {site.publicUrl}
+          </a>
+        </p>
+      )}
+      {current && (
+        <>
+          <h3>In search results</h3>
+          <div className="serp">
+            <small>{location.origin + path}</small>
+            <strong>{current.seoTitle}</strong>
+            <p>{current.seoDescription}</p>
+          </div>
+          <h3>On this page</h3>
+          <p>{current.sections.join(' · ')}</p>
+        </>
+      )}
+      <Suggested site={site} />
+      {site.warnings.length > 0 && (
+        <p>
+          {site.warnings.length === 1
+            ? '1 note from the checks.'
+            : `${site.warnings.length} notes from the checks.`}
+        </p>
+      )}
+      {site.approvedAt && <p className="muted">Approved {dateTime(site.approvedAt)}</p>}
+      <Images site={site} />
+      <div className="actions">
+        <Link className="button" to={`/admin/businesses/${site.businessId}`}>
+          Edit details
+        </Link>
+        <button onClick={onClose}>Close</button>
+      </div>
+    </Dialog>
+  );
+}
+
+function ChangeRequest({ site, open, onClose }: { site: WebsiteDto; open: boolean; onClose: () => void }) {
+  const [note, setNote] = useState('');
+  const send = useAction(() => api.requestChanges(site.id, note.trim()), onClose);
+  return (
+    <Dialog title="Request changes" open={open} onClose={onClose}>
+      <Field
+        label="What should change?"
+        hint="The note is kept with the website. Correct the business details, then regenerate."
+      >
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
+      </Field>
+      <Failure error={send.error} calm />
+      <div className="actions">
+        <button className="primary" disabled={!note.trim() || send.isPending} onClick={() => send.mutate()}>
+          Send back
+        </button>
+        <button onClick={onClose}>Cancel</button>
+      </div>
+    </Dialog>
+  );
+}
+
+function Images({ site }: { site: WebsiteDto }) {
+  const again = useAction((key: string) => api.generate(site.businessId, key));
+  if (!site.assets.length) return null;
+  return (
+    <>
+      <h3>Images</h3>
+      <p className="muted">
+        AI-generated illustrations. They do not show the real business, staff or products.
+      </p>
+      <Failure error={again.error} calm />
+      <ul className="images">
+        {site.assets.map((a) => (
+          <li key={a.id}>
+            {a.url ? (
+              <img src={a.url} alt={a.alt} loading="lazy" />
+            ) : (
+              <div className="noimage">No image yet</div>
+            )}
+            <small>{a.purpose}</small>
+            <button disabled={again.isPending || !!site.activeJobId} onClick={() => again.mutate(a.key)}>
+              {a.url ? 'New image' : 'Try again'}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

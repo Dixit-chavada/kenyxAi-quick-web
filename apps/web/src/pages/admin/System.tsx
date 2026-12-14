@@ -1,0 +1,199 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { Badge } from '../../components/Badge.tsx';
+import { Failure, Part, useAction } from '../../components/ui.tsx';
+import { api } from '../../lib/api.ts';
+import { dateTime } from '../../lib/labels.ts';
+
+export function System() {
+  return (
+    <>
+      <h1>System</h1>
+      <Settings />
+      <Providers />
+      <Queue />
+      <Usage />
+      <Audit />
+    </>
+  );
+}
+
+/** How a meeting goes on after Stop. */
+function Settings() {
+  const queries = useQueryClient();
+  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings });
+  const change = useAction((reviewBeforeGenerate: boolean) => api.updateSettings({ reviewBeforeGenerate }));
+  const on = settings.data?.reviewBeforeGenerate ?? false;
+  return (
+    <Part
+      title="Settings"
+      text={
+        on
+          ? 'After Stop, the transcript waits for a person to check it and press “Submit & Generate Websites”.'
+          : 'After Stop, the websites are made right away. A meeting waits for a person only when something needed is missing.'
+      }
+    >
+      <Failure error={settings.error ?? change.error} />
+      {settings.data && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={change.isPending}
+            onChange={(e) => {
+              // Shown at once; the answer of the server replaces it.
+              queries.setQueryData(['settings'], { reviewBeforeGenerate: e.target.checked });
+              change.mutate(e.target.checked);
+            }}
+          />
+          <span>Check the transcript before websites are made</span>
+        </label>
+      )}
+    </Part>
+  );
+}
+
+function Providers() {
+  const { data } = useQuery({ queryKey: ['features'], queryFn: api.features });
+  if (!data) return null;
+  const rows = [
+    ['Speech to text', data.stt],
+    ['Website text', data.text],
+    ['Images', data.image],
+    ['Public research (optional)', data.research],
+  ] as const;
+  return (
+    <Part title="Connected services" text="The keys are kept in the settings of the server.">
+      <ul className="rows">
+        {rows.map(([name, f]) => (
+          <li key={name}>
+            <strong>{name}</strong>
+            <Badge
+              tone={f.configured ? 'ok' : 'plain'}
+              text={f.configured ? (f.provider ?? 'Ready') : 'Not set up'}
+            />
+            {f.message && <p className="muted">{f.message}</p>}
+          </li>
+        ))}
+      </ul>
+    </Part>
+  );
+}
+
+function Queue() {
+  const queue = useQuery({ queryKey: ['queue'], queryFn: api.queue, refetchInterval: 10_000 });
+  const retry = useAction((id: string) => api.retryJob(id));
+  const counts = queue.data?.counts ?? [];
+  return (
+    <Part title="Background work">
+      <Failure error={queue.error ?? retry.error} />
+      {queue.data && !counts.length && <p>No jobs yet.</p>}
+      {counts.length > 0 && (
+        <dl className="figures">
+          {counts.map((c) => (
+            <div key={c.status}>
+              <dt>{c.status.toLowerCase().replaceAll('_', ' ')}</dt>
+              <dd>{c.count}</dd>
+            </div>
+          ))}
+          {queue.data?.oldestQueuedSeconds != null && (
+            <div>
+              <dt>longest wait</dt>
+              <dd>{queue.data.oldestQueuedSeconds} s</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      <ul className="rows">
+        {queue.data?.failed.map((f) => (
+          <li key={f.id}>
+            <p>
+              <strong>{f.error ?? 'Some owners failed'}</strong>
+              <small className="muted">
+                {f.kind.toLowerCase()} · {dateTime(f.at)}
+              </small>
+            </p>
+            <div className="actions">
+              {f.sessionId && (
+                <Link className="button" to={`/admin/meetings/${f.sessionId}`}>
+                  Open meeting
+                </Link>
+              )}
+              {f.kind !== 'TRANSCRIPTION' && (
+                <button disabled={retry.isPending} onClick={() => retry.mutate(f.id)}>
+                  Retry
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Part>
+  );
+}
+
+function Usage() {
+  const usage = useQuery({ queryKey: ['usage'], queryFn: api.usage });
+  const n = (v: number) => v.toLocaleString('en-IN');
+  return (
+    <Part title="Service usage, last 30 days">
+      <Failure error={usage.error} />
+      {usage.data?.length === 0 && <p>Nothing used yet.</p>}
+      {!!usage.data?.length && (
+        <div className="scroll" tabIndex={0} role="region" aria-label="Service usage">
+          <table>
+            <thead>
+              <tr>
+                <th>Service</th>
+                <th>Task</th>
+                <th>Calls</th>
+                <th>Failed</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {usage.data.map((u) => (
+                <tr key={`${u.provider}${u.model}${u.operation}`}>
+                  <td>
+                    {u.provider} {u.model}
+                  </td>
+                  <td>{u.operation.replaceAll('_', ' ')}</td>
+                  <td>{u.calls}</td>
+                  <td>{u.failures}</td>
+                  <td>
+                    {[
+                      u.inputTokens + u.outputTokens > 0 &&
+                        `${n(u.inputTokens)} + ${n(u.outputTokens)} tokens`,
+                      u.images > 0 && `${u.images} images`,
+                      u.audioSeconds > 0 && `${Math.ceil(u.audioSeconds / 60)} min`,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Part>
+  );
+}
+
+function Audit() {
+  const audit = useQuery({ queryKey: ['audit'], queryFn: api.audit });
+  return (
+    <Part title="Activity log">
+      <Failure error={audit.error} />
+      <ul className="log" tabIndex={0} aria-label="Activity log">
+        {audit.data?.map((a) => (
+          <li key={a.id}>
+            <time dateTime={a.at}>{dateTime(a.at)}</time>
+            <strong>{a.actor ?? 'System'}</strong>
+            <span>{a.action.replaceAll(/[._]/g, ' ')}</span>
+          </li>
+        ))}
+      </ul>
+    </Part>
+  );
+}

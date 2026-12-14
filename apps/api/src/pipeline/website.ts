@@ -1,0 +1,742 @@
+import { randomBytes } from 'node:crypto';
+import {
+  nameSuggestionsSchema,
+  websiteDraftSchema,
+  websitePlanSchema,
+  websiteSpecSchema,
+  type AspectRatio,
+  type JobStage,
+  type NameSuggestion,
+  type WebsiteDraft,
+  type WebsitePlan,
+  type WebsiteSpec,
+} from '@kenyx/shared';
+import { chooseDesign, renderSitePage } from '@kenyx/site';
+import { and, desc, eq, isNotNull, ne } from 'drizzle-orm';
+import sharp from 'sharp';
+import type { z } from 'zod';
+import { audit, metered } from '../context.ts';
+import type { Tx } from '../db/index.ts';
+import * as t from '../db/schema.ts';
+import { AppError, describeError, notFound, ProviderError } from '../errors.ts';
+import type { NameCheck } from '../providers/types.ts';
+import { withRetry } from '../retry.ts';
+import {
+  buildSpec,
+  NOT_ENGLISH,
+  checkDraft,
+  depthProblems,
+  normalizePlan,
+  type CheckContext,
+} from './checks.ts';
+import { NAME_NOT_CONFIRMED, nameNotConfirmed, websiteReadiness } from './extraction.ts';
+import { recentDesigns } from '../services/websites.ts';
+import { inTenant, setJobStage, type JobRun, type Outcome } from './job.ts';
+import {
+  CONTENT_PROMPT_VERSION,
+  CONTENT_SYSTEM,
+  contentUser,
+  factsFor,
+  IMAGE_PROMPT_VERSION,
+  imagePrompt,
+  NAMES_SYSTEM,
+  namesUser,
+  PLAN_PROMPT_VERSION,
+  planSystem,
+  planUser,
+  repairUser,
+} from './prompts.ts';
+
+type Asset = typeof t.generatedAssets.$inferSelect;
+type Business = typeof t.businesses.$inferSelect;
+
+function slugFor(name: string): string {
+  const base = name
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return `${base || 'website'}-${randomBytes(3).toString('hex')}`;
+}
+
+interface NewVersion {
+  spec: WebsiteSpec;
+  assets: Record<string, string>;
+  dataVersion: number;
+  warnings: string[];
+  source: 'GENERATED' | 'IMAGE' | 'CONTACT';
+  jobId: string | null;
+}
+
+/** Adds an immutable version and sends the website back to review. */
+export async function addVersion(tx: Tx, websiteId: string, v: NewVersion): Promise<number> {
+  const [site] = await tx.select().from(t.websites).where(eq(t.websites.id, websiteId)).for('update');
+  if (!site) throw notFound('Website');
+  const version = site.contentVersion + 1;
+  await tx.insert(t.websiteVersions).values({
+    tenantId: site.tenantId,
+    websiteId,
+    version,
+    jobId: v.jobId,
+    source: v.source,
+    websiteSpecification: v.spec,
+    assets: v.assets,
+    dataVersion: v.dataVersion,
+    warnings: v.warnings,
+  });
+  await tx
+    .update(t.websites)
+    .set({
+      contentVersion: version,
+      templateKey: v.spec.theme.template_key,
+      status: 'AWAITING_REVIEW',
+      reviewNote: null,
+    })
+    .where(eq(t.websites.id, websiteId));
+  return version;
+}
+
+export async function currentVersion(tx: Tx, websiteId: string) {
+  const [row] = await tx
+    .select()
+    .from(t.websiteVersions)
+    .where(eq(t.websiteVersions.websiteId, websiteId))
+    .orderBy(desc(t.websiteVersions.version))
+    .limit(1);
+  return row;
+}
+
+async function loadInputs(run: JobRun, businessId: string) {
+  return inTenant(run, async (tx) => {
+    const [row] = await tx
+      .select({ business: t.businesses, owner: t.businessOwners, session: t.meetingSessions })
+      .from(t.businesses)
+      .innerJoin(t.businessOwners, eq(t.businessOwners.id, t.businesses.businessOwnerId))
+      .innerJoin(t.meetingSessions, eq(t.meetingSessions.id, t.businesses.meetingSessionId))
+      .where(and(eq(t.businesses.id, businessId), eq(t.businesses.tenantId, run.job.tenantId)));
+    if (!row) throw notFound('Business');
+    // Other names are used only to reject text that mentions them, never as input to the AI.
+    const others = await tx
+      .select({ name: t.businesses.name, owner: t.businessOwners.fullName })
+      .from(t.businesses)
+      .innerJoin(t.businessOwners, eq(t.businessOwners.id, t.businesses.businessOwnerId))
+      .where(
+        and(
+          eq(t.businesses.meetingSessionId, row.session.id),
+          eq(t.businesses.status, 'ACTIVE'),
+          ne(t.businesses.id, businessId),
+        ),
+      );
+    const accepted = await tx
+      .select({ field: t.researchSources.fieldKey, claim: t.researchSources.claim })
+      .from(t.researchSources)
+      .where(
+        and(eq(t.researchSources.businessId, businessId), isNotNull(t.researchSources.acceptedByUserId)),
+      );
+    return {
+      ...row,
+      accepted,
+      foreignNames: others.flatMap((o) => [o.name, o.owner]).filter((n): n is string => !!n),
+    };
+  });
+}
+
+/**
+ * Builds one business's website from that business's data alone. Every step stores its result
+ * before the next starts, so a retry continues instead of paying for the same work twice.
+ */
+export async function generateWebsite(
+  run: JobRun,
+  businessId: string,
+  stage: (s: JobStage) => Promise<void>,
+): Promise<string[]> {
+  const { ctx, job } = run;
+  const ai = ctx.providers.text;
+  if (!ai) {
+    throw new ProviderError(
+      'config',
+      'The AI text provider is not set up on the server.',
+      'no text provider',
+    );
+  }
+  const { business, owner, accepted, foreignNames } = await loadInputs(run, businessId);
+  // A business being started, or an idea for a digital product, may have no name yet: it gets
+  // suggested names below. Both are new: neither can claim a track record.
+  const startup = business.stage !== 'existing';
+  const idea = business.stage === 'idea';
+  const blocked = websiteReadiness(
+    business.name ?? (startup ? 'New business' : null),
+    business.structuredData,
+  );
+  if (blocked) throw new AppError(422, 'NOT_ENOUGH_DATA', blocked);
+  let name = business.name ?? '';
+  const warnings: string[] = [];
+  // The owner never said the name: the website uses a name made of facts until a person confirms one.
+  const provisional = business.flags.some((f) => f.code === NAME_NOT_CONFIRMED);
+
+  // A business being started: suggest names once, then check them in the research step.
+  let suggestions = business.nameSuggestions;
+  const freshNames = startup && !suggestions.length;
+  const saidName = startup && !provisional ? business.name : null;
+  if (freshNames) {
+    await stage('GENERATING_WEBSITE_PROMPTS');
+    suggestions = await suggestNames(run, businessId, factsFor(business.structuredData), saidName);
+  }
+
+  // Every identifiable business is looked up online. What its own pages state is used at once and
+  // listed for the operator, who can remove it; industry notes only shape the plan. A business being
+  // started is not looked up (it does not exist yet), only its trade and its suggested names.
+  await stage('RESEARCHING_BUSINESSES');
+  const found = await researchBusiness(
+    run,
+    business,
+    provisional && !startup ? owner : null,
+    startup ? { namesToCheck: freshNames ? suggestions.map((n) => n.name) : [] } : undefined,
+  );
+  if (found.message) warnings.push(found.message);
+  const research = await loadResearch(run, businessId);
+  void accepted;
+
+  if (freshNames) {
+    for (const check of found.nameChecks) {
+      const s = suggestions.find((n) => n.name.toLowerCase() === check.name.toLowerCase());
+      if (s && check.conflict) Object.assign(s, { conflict: true, conflictUrl: check.url });
+    }
+    // The name the person said is used; otherwise the first suggestion nobody else uses.
+    const chosen = saidName ?? (suggestions.find((n) => !n.conflict) ?? suggestions[0])?.name ?? name;
+    name = chosen;
+    const what = idea ? 'This is a business idea' : 'This is a new business';
+    const message = saidName
+      ? `${what}. We used '${chosen}', the name mentioned in the meeting. Choose or confirm a name before publishing.`
+      : `${what}. We suggested '${chosen}'. Choose or confirm a name before publishing.`;
+    await inTenant(run, (tx) =>
+      tx
+        .update(t.businesses)
+        .set({
+          name,
+          nameSuggestions: suggestions,
+          flags: [
+            ...business.flags.filter((f) => f.code !== NAME_NOT_CONFIRMED),
+            { code: NAME_NOT_CONFIRMED, field: 'business_name', message },
+          ],
+          reviewRequired: true,
+        })
+        .where(eq(t.businesses.id, businessId)),
+    );
+  }
+
+  // A name found online for this business replaces the provisional one; it still needs confirming.
+  const foundName = provisional && !startup ? research.names[0] : undefined;
+  if (foundName && foundName.name !== name) {
+    name = foundName.name;
+    await inTenant(run, (tx) =>
+      tx
+        .update(t.businesses)
+        .set({
+          name,
+          flags: [
+            ...business.flags.filter((f) => f.code !== NAME_NOT_CONFIRMED),
+            nameNotConfirmed(name, foundName.url),
+          ],
+          reviewRequired: true,
+        })
+        .where(eq(t.businesses.id, businessId)),
+    );
+  }
+
+  await stage('GENERATING_WEBSITE_PROMPTS');
+  const facts = factsFor(business.structuredData, research.claims);
+  const check: CheckContext = { businessName: name, facts, foreignNames, startup, idea };
+  const input = {
+    businessName: name,
+    facts,
+    preferences: business.structuredData.website_preferences,
+    industry: research.industry,
+    stage: business.stage,
+  };
+
+  const generate = async <T>(
+    task: string,
+    system: string,
+    user: string,
+    schema: z.ZodType<T>,
+  ): Promise<T> => {
+    const result = await metered(
+      ctx,
+      ai,
+      { tenantId: job.tenantId, operation: task, jobId: job.id, businessId },
+      () => withRetry(() => ai.generate({ task, system, user, schema })),
+      (r) => ({ usage: r.usage }),
+    );
+    return result.output;
+  };
+  /** Runs an AI step once per job and stores its prompt and output. */
+  const step = async <T>(
+    kind: 'PLAN' | 'CONTENT',
+    promptVersion: string,
+    produce: () => Promise<{ output: T; prompt: string; validation: string[] }>,
+  ): Promise<T> => {
+    const [saved] = await inTenant(run, (tx) =>
+      tx
+        .select({ output: t.websitePrompts.output })
+        .from(t.websitePrompts)
+        .where(
+          and(
+            eq(t.websitePrompts.jobId, job.id),
+            eq(t.websitePrompts.businessId, businessId),
+            eq(t.websitePrompts.kind, kind),
+          ),
+        ),
+    );
+    if (saved) return saved.output as T;
+    const { output, prompt, validation } = await produce();
+    await inTenant(run, (tx) =>
+      tx
+        .insert(t.websitePrompts)
+        .values({
+          tenantId: job.tenantId,
+          businessId,
+          jobId: job.id,
+          kind,
+          promptVersion,
+          promptContent: prompt,
+          inputDataVersion: business.dataVersion,
+          provider: ai.name,
+          model: ai.model,
+          output,
+          validation,
+        })
+        .onConflictDoNothing(),
+    );
+    return output;
+  };
+
+  await stage('PLANNING_IMAGES');
+  const plan = await step<WebsitePlan>('PLAN', PLAN_PROMPT_VERSION, async () => {
+    const max = ctx.config.IMAGE_MAX_PER_WEBSITE;
+    const system = planSystem(max);
+    const user = planUser(input);
+    const draft = await generate('website_plan', system, user, websitePlanSchema);
+    return { output: normalizePlan(draft, max, check), prompt: `${system}\n\n${user}`, validation: [] };
+  });
+
+  const website = await inTenant(run, async (tx) => {
+    await tx
+      .insert(t.websites)
+      .values({ tenantId: job.tenantId, businessId, slug: slugFor(name) })
+      .onConflictDoNothing({ target: t.websites.businessId });
+    const [row] = await tx.select().from(t.websites).where(eq(t.websites.businessId, businessId));
+    return row!;
+  });
+
+  await stage('GENERATING_IMAGES');
+  const assets: Record<string, string> = {};
+  for (const image of plan.images) {
+    const asset = await produceAsset(run, {
+      websiteId: website.id,
+      businessId,
+      assetKey: image.asset_key,
+      prompt: imagePrompt(image),
+      aspectRatio: image.aspect_ratio,
+      purpose: image.purpose,
+      altText: image.alt_text,
+    });
+    assets[image.asset_key] = asset.id;
+    if (asset.status === 'FAILED') warnings.push(imageWarning(image.asset_key, asset.safeErrorMessage));
+  }
+
+  await stage('GENERATING_WEBSITE_CONTENT');
+  const draft = await step<WebsiteDraft>('CONTENT', CONTENT_PROMPT_VERSION, async () => {
+    const user = contentUser({ ...input, plan });
+    let output = await generate('website_content', CONTENT_SYSTEM, user, websiteDraftSchema);
+    const problems = checkDraft(output, check);
+    if (problems.length) {
+      const repair = repairUser(user, output, problems);
+      output = await generate('website_content', CONTENT_SYSTEM, repair, websiteDraftSchema);
+    }
+    return { output, prompt: `${CONTENT_SYSTEM}\n\n${user}`, validation: problems };
+  });
+
+  await stage('VALIDATING_WEBSITE');
+  if (!draft.pages.length) {
+    throw new ProviderError(
+      'permanent',
+      'The AI did not produce any website pages. Please retry.',
+      'empty draft',
+    );
+  }
+  const phone = owner.contactPublic ? owner.contactNumberNormalized : null;
+  // What the AI added is listed to the reviewer from the spec itself (WebsiteDto.suggested).
+  const built = buildSpec(draft, plan, check, { phone });
+  warnings.push(...built.removed);
+  // The look is chosen in code to differ from the tenant's other websites, above all those of the
+  // same meeting and industry. A regeneration takes a fresh design, different from the current one.
+  const design = await inTenant(run, async (tx) => {
+    const used = await recentDesigns(tx, job.tenantId, businessId, business.meetingSessionId);
+    const current = (await currentVersion(tx, website.id))?.websiteSpecification.design;
+    // The plan's art direction says what suits the business; the variety rules still decide.
+    const prefer = {
+      look: plan.look,
+      palettes: plan.palettes,
+      heroes: plan.heroes,
+      fonts: plan.fonts,
+      motifs: plan.motifs,
+      services: plan.services_style ? [plan.services_style] : [],
+    };
+    return chooseDesign(built.spec.theme.template_key, businessId, used, { avoid: current, prefer });
+  });
+  const spec = websiteSpecSchema.parse({ ...built.spec, design });
+  // The repair round asked for a complete site; say so if the checks still left it short.
+  const short = depthProblems(spec.pages, idea);
+  if (short.length)
+    warnings.push(
+      `The website is shorter than usual: ${short.map((p) => p.replace('site depth: ', '')).join('; ')}.`,
+    );
+
+  await stage('CREATING_PREVIEWS');
+  for (const page of spec.pages)
+    renderSitePage({ spec, page: page.slug, basePath: '', assetUrl: () => null });
+  await inTenant(run, async (tx) => {
+    const [done] = await tx
+      .select({ id: t.websiteVersions.id })
+      .from(t.websiteVersions)
+      .where(and(eq(t.websiteVersions.websiteId, website.id), eq(t.websiteVersions.jobId, job.id)));
+    if (done) return;
+    const version = await addVersion(tx, website.id, {
+      spec,
+      assets,
+      dataVersion: business.dataVersion,
+      warnings,
+      source: 'GENERATED',
+      jobId: job.id,
+    });
+    await audit(tx, job.tenantId, job.createdByUserId, 'website.generated', 'website', website.id, {
+      version,
+    });
+  });
+  return warnings;
+}
+
+const imageWarning = (key: string, reason: string | null) =>
+  `Image “${key}” uses a neutral design placeholder. ${reason ?? ''}`.trim();
+
+interface AssetRequest {
+  websiteId: string;
+  businessId: string;
+  assetKey: string;
+  prompt: string;
+  aspectRatio: string;
+  purpose: string;
+  altText: string;
+}
+
+/** Creates one image at most once per job. A failure is recorded and never blocks the website. */
+async function produceAsset(run: JobRun, request: AssetRequest): Promise<Asset> {
+  const { ctx, job } = run;
+  const provider = ctx.providers.image;
+  const row = await inTenant(run, async (tx) => {
+    await tx
+      .insert(t.generatedAssets)
+      .values({ ...request, tenantId: job.tenantId, jobId: job.id, promptVersion: IMAGE_PROMPT_VERSION })
+      .onConflictDoNothing();
+    const [asset] = await tx
+      .select()
+      .from(t.generatedAssets)
+      .where(
+        and(
+          eq(t.generatedAssets.websiteId, request.websiteId),
+          eq(t.generatedAssets.assetKey, request.assetKey),
+          eq(t.generatedAssets.jobId, job.id),
+        ),
+      );
+    return asset!;
+  });
+  if (row.status === 'READY') return row;
+
+  let patch: Partial<Asset>;
+  try {
+    if (!provider) {
+      throw new ProviderError(
+        'config',
+        'The image provider is not set up on the server.',
+        'no image provider',
+      );
+    }
+    const aspectRatio = request.aspectRatio as AspectRatio;
+    const { data } = await metered(
+      ctx,
+      provider,
+      {
+        tenantId: job.tenantId,
+        operation: 'generate_image',
+        jobId: job.id,
+        businessId: request.businessId,
+      },
+      () => withRetry(() => provider.generateImage({ prompt: request.prompt, aspectRatio })),
+      () => ({ images: 1 }),
+    );
+    // Re-encoding proves it is an image, strips metadata and keeps pages fast.
+    const image = await sharp(data)
+      .rotate()
+      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer({ resolveWithObject: true })
+      .catch((err: unknown) => {
+        throw new ProviderError('permanent', 'The image provider returned an unreadable image.', String(err));
+      });
+    const storageKey = `${job.tenantId}/websites/${request.websiteId}/${row.id}.webp`;
+    await ctx.storage.put(storageKey, image.data, 'image/webp');
+    patch = {
+      status: 'READY',
+      storageKey,
+      mimeType: 'image/webp',
+      width: image.info.width,
+      height: image.info.height,
+      provider: provider.name,
+      model: provider.model,
+      safeErrorMessage: null,
+    };
+  } catch (err) {
+    run.assertOwned();
+    ctx.log.warn({ err, jobId: job.id, assetKey: request.assetKey }, 'image generation failed');
+    patch = { status: 'FAILED', safeErrorMessage: describeError(err).safe };
+  }
+  const [saved] = await inTenant(run, (tx) =>
+    tx.update(t.generatedAssets).set(patch).where(eq(t.generatedAssets.id, row.id)).returning(),
+  );
+  return saved!;
+}
+
+/** Suffixes a suggested name never carries, whatever the AI wrote. */
+const COMPANY_SUFFIX =
+  /[\s,]+(?:pvt\.?|private|ltd\.?|limited|llp|inc\.?|co\.?)(?:\s+(?:ltd\.?|limited))?\.?$/iu;
+
+/** Names for a business being started; the name the person said comes first. */
+async function suggestNames(
+  run: JobRun,
+  businessId: string,
+  facts: ReturnType<typeof factsFor>,
+  saidName: string | null,
+): Promise<NameSuggestion[]> {
+  const { ctx, job } = run;
+  const ai = ctx.providers.text!;
+  const result = await metered(
+    ctx,
+    ai,
+    { tenantId: job.tenantId, operation: 'name_suggestions', jobId: job.id, businessId },
+    () =>
+      withRetry(() =>
+        ai.generate({
+          task: 'name_suggestions',
+          system: NAMES_SYSTEM,
+          user: namesUser({ facts, saidName }),
+          schema: nameSuggestionsSchema,
+        }),
+      ),
+    (r) => ({ usage: r.usage }),
+  );
+  const clean = (s: string, max: number) => s.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const named = result.output.suggestions
+    .map((s) => ({
+      name: clean(s.name, 60).replace(COMPANY_SUFFIX, '').trim(),
+      reason: clean(s.reason, 200),
+    }))
+    .filter((s) => s.name.length >= 2 && !NOT_ENGLISH.test(s.name));
+  const list = saidName
+    ? [
+        { name: saidName, reason: 'Mentioned in the meeting' },
+        ...named.filter((n) => n.name.toLowerCase() !== saidName.toLowerCase()),
+      ]
+    : named;
+  const unique = [...new Map(list.map((n) => [n.name.toLowerCase(), n])).values()];
+  return unique.slice(0, 5).map((n) => ({ ...n, conflict: false }));
+}
+
+/** Industry notes are stored with the findings under these keys; they are never facts. */
+const INDUSTRY_KEYS = {
+  offerings: 'industry_offerings',
+  visitor_needs: 'industry_visitor_needs',
+  site_patterns: 'industry_site_patterns',
+} as const;
+
+/**
+ * Looks the business up online once. Claims tied to this business (two identity signals, a page the
+ * search returned, no conflict with the owner, not low confidence) are stored as accepted on behalf of
+ * the operator who started the job, so they are used now; the operator can remove any of them.
+ */
+async function researchBusiness(
+  run: JobRun,
+  business: Business,
+  /** Given when the business name was not said: the owner's name and phone identify it instead. */
+  owner: { fullName: string | null; contactNumberNormalized: string | null } | null,
+  /** A business being started: only its trade is researched, and its suggested names checked. */
+  startup?: { namesToCheck: string[] },
+): Promise<{ message: string | null; nameChecks: NameCheck[] }> {
+  const none = { message: null, nameChecks: [] };
+  const { ctx, job } = run;
+  const provider = ctx.providers.research;
+  const d = business.structuredData;
+  // Without a place, a product or a description, a name alone cannot identify the right business.
+  const identifiable =
+    (!!business.name || !!startup) &&
+    (d.locations.length > 0 || d.products_services.length > 0 || !!d.description);
+  if (!provider || !identifiable) return none;
+  const existing = await inTenant(run, (tx) =>
+    tx
+      .select({ id: t.researchSources.id })
+      .from(t.researchSources)
+      .where(eq(t.researchSources.businessId, business.id))
+      .limit(1),
+  );
+  if (existing.length && !startup?.namesToCheck.length) return none;
+  try {
+    const query = {
+      businessName: owner || startup ? '' : business.name!,
+      startup: !!startup,
+      namesToCheck: startup?.namesToCheck ?? [],
+      ownerName: owner?.fullName ?? null,
+      phone: owner?.contactNumberNormalized ?? null,
+      industry: business.industry,
+      locations: d.locations,
+      ownerStatements: [d.description, ...d.products_services, ...d.locations].filter(
+        (s): s is string => !!s,
+      ),
+    };
+    const result = await metered(
+      ctx,
+      provider,
+      { tenantId: job.tenantId, operation: 'research', jobId: job.id, businessId: business.id },
+      () => withRetry(() => provider.searchBusiness(query), 2),
+      (r) => ({ usage: r.usage }),
+    );
+    const safe = result.claims.filter((c) => /^https?:\/\//i.test(c.url)).slice(0, 20);
+    const usable = (c: (typeof safe)[number]) => c.conflict === 'none' && c.confidence !== 'low';
+    const notes = Object.entries(INDUSTRY_KEYS).flatMap(([k, fieldKey]) =>
+      (result.industry?.[k as keyof typeof INDUSTRY_KEYS] ?? []).map((claim) => ({ fieldKey, claim })),
+    );
+    const nameChecks = result.nameChecks ?? [];
+    if (existing.length) return { message: null, nameChecks };
+    if (!safe.length && !notes.length) return { message: null, nameChecks };
+    await inTenant(run, (tx) =>
+      tx
+        .insert(t.researchSources)
+        .values([
+          ...safe.map((c) => ({
+            tenantId: job.tenantId,
+            businessId: business.id,
+            url: c.url.slice(0, 1000),
+            sourceTitle: c.title.slice(0, 300),
+            fieldKey: c.field,
+            claim: c.claim.slice(0, 500),
+            confidence: c.confidence,
+            conflictStatus: c.conflict,
+            acceptedByUserId: usable(c) ? job.createdByUserId : null,
+          })),
+          ...notes.map((n) => ({
+            tenantId: job.tenantId,
+            businessId: business.id,
+            url: 'research:industry',
+            sourceTitle: 'Notes on the trade (not facts about this business)',
+            fieldKey: n.fieldKey,
+            claim: n.claim.slice(0, 300),
+            confidence: 'medium',
+            conflictStatus: 'none',
+          })),
+        ])
+        .onConflictDoNothing(),
+    );
+    const used = safe.filter(usable).length;
+    return {
+      message: used
+        ? `Found online and used: ${used} fact(s) from public pages about this business. Remove any that are wrong on the business page.`
+        : null,
+      nameChecks,
+    };
+  } catch (err) {
+    run.assertOwned();
+    ctx.log.warn({ err, jobId: job.id }, 'research failed');
+    return none; // research is optional
+  }
+}
+
+/** Accepted findings (facts) and the industry notes, as stored. */
+async function loadResearch(run: JobRun, businessId: string) {
+  const rows = await inTenant(run, (tx) =>
+    tx
+      .select({
+        field: t.researchSources.fieldKey,
+        claim: t.researchSources.claim,
+        url: t.researchSources.url,
+        accepted: t.researchSources.acceptedByUserId,
+      })
+      .from(t.researchSources)
+      .where(eq(t.researchSources.businessId, businessId)),
+  );
+  const keys = [...(Object.values(INDUSTRY_KEYS) as string[]), 'business_name'];
+  const note = (k: string) => rows.filter((r) => r.field === k).map((r) => r.claim);
+  return {
+    claims: rows
+      .filter((r) => r.accepted && !keys.includes(r.field))
+      .map((r) => ({ field: r.field, claim: r.claim, url: r.url })),
+    /** Names of the business found online (accepted), for a business whose name was not said */
+    names: rows
+      .filter((r) => r.accepted && r.field === 'business_name')
+      .map((r) => ({ name: r.claim.slice(0, 160), url: r.url })),
+    industry: {
+      offerings: note(INDUSTRY_KEYS.offerings),
+      visitor_needs: note(INDUSTRY_KEYS.visitor_needs),
+      site_patterns: note(INDUSTRY_KEYS.site_patterns),
+    },
+  };
+}
+
+/** An authorised regeneration of one website. */
+export async function runWebsite(run: JobRun): Promise<Outcome> {
+  await generateWebsite(run, run.job.businessId!, (s) => setJobStage(run, s));
+  await setJobStage(run, 'AWAITING_REVIEW');
+  return { status: 'COMPLETED', retry: false };
+}
+
+/** Regenerates one image and adds a version that uses it. The old image stays if this fails. */
+export async function runImage(run: JobRun): Promise<Outcome> {
+  const { job } = run;
+  const key = job.assetKey!;
+  await setJobStage(run, 'GENERATING_IMAGES');
+  const { website, version, previous } = await inTenant(run, async (tx) => {
+    const [website] = await tx.select().from(t.websites).where(eq(t.websites.businessId, job.businessId!));
+    const version = website && (await currentVersion(tx, website.id));
+    const id = version?.assets[key];
+    if (!website || !version || !id) throw notFound('Image');
+    const [previous] = await tx.select().from(t.generatedAssets).where(eq(t.generatedAssets.id, id));
+    return { website, version, previous: previous! };
+  });
+  if (version.jobId !== job.id) {
+    const asset = await produceAsset(run, {
+      websiteId: website.id,
+      businessId: previous.businessId,
+      assetKey: key,
+      prompt: previous.prompt,
+      aspectRatio: previous.aspectRatio,
+      purpose: previous.purpose,
+      altText: previous.altText,
+    });
+    if (asset.status !== 'READY') {
+      const safeError = asset.safeErrorMessage ?? undefined;
+      return { status: 'FAILED', retry: false, errorCode: 'IMAGE_FAILED', safeError };
+    }
+    await inTenant(run, async (tx) => {
+      await addVersion(tx, website.id, {
+        spec: version.websiteSpecification,
+        assets: { ...version.assets, [key]: asset.id },
+        dataVersion: version.dataVersion,
+        warnings: version.warnings.filter((w) => !w.startsWith(`Image “${key}”`)),
+        source: 'IMAGE',
+        jobId: job.id,
+      });
+      await audit(tx, job.tenantId, job.createdByUserId, 'website.image_regenerated', 'website', website.id);
+    });
+  }
+  await setJobStage(run, 'AWAITING_REVIEW');
+  return { status: 'COMPLETED', retry: false };
+}

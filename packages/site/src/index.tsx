@@ -1,0 +1,222 @@
+/** @jsxRuntime automatic */
+import { createHash } from 'node:crypto';
+import type { WebsiteSpec } from '@kenyx/shared';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Icon } from './icons.tsx';
+import { Accented, Backdrop, isVisible, PhoneIcon, REGISTRY, type SiteContext } from './sections.tsx';
+import { siteCss } from './styles.ts';
+import { isDark, PALETTE_COLORS, TEMPLATES } from './templates.ts';
+
+export { siteCss } from './styles.ts';
+export { REGISTRY } from './sections.tsx';
+export { TEMPLATES, PALETTE_COLORS } from './templates.ts';
+export { chooseDesign, type Preferences, type UsedDesign } from './designs.ts';
+export { MOTIF_KEYS as MOTIF_NAMES } from './motifs.tsx';
+
+export interface RenderInput {
+  spec: WebsiteSpec;
+  /** Page slug */
+  page: string;
+  /** Path the site is served under, without a trailing slash */
+  basePath: string;
+  /** Null when the image is not available */
+  assetUrl: (key: string) => string | null;
+  /** Absolute origin for canonical and Open Graph URLs. Omitted for previews, which are not indexed. */
+  publicOrigin?: string;
+}
+
+export const SITE_ASSETS = '/site-assets';
+const FONT_FILES = ['anek-latin', 'fraunces', 'bricolage-grotesque'];
+/** The stylesheet, built once, and a short hash of it. Pages link `site.css?v=<hash>`, so a new
+ * design reaches visitors at once while every version can be cached for a year. */
+export const SITE_CSS = siteCss();
+export const SITE_CSS_VERSION = createHash('sha256').update(SITE_CSS).digest('hex').slice(0, 10);
+/** Hero subheadlines up to this length double as the footer summary of sites made before profiles. */
+const SHORT_SUMMARY = 220;
+/** A one-page site links its first sections in the header; the page itself is one scroll. */
+const MAX_SECTION_LINKS = 5;
+/** A business name longer than this is set smaller in the header. */
+const LONG_NAME = 36;
+
+/** Classes that combine the template's character with the design's palette, fonts and treatments. */
+function bodyClass(spec: WebsiteSpec): string {
+  const { template_key, palette } = spec.theme;
+  const d = spec.design;
+  if (!d) {
+    const dark = isDark(PALETTE_COLORS[TEMPLATES[template_key].palettes[palette]].bg);
+    return `t-${template_key} p-${palette}${dark ? ' dk' : ''}`;
+  }
+  // An unknown palette name (from a future version) falls back to the template's classic palette.
+  const known = d.palette in PALETTE_COLORS;
+  const colours = known ? `pal-${d.palette}` : `p-${palette}`;
+  // Dark pages get glass cards, glows and gradient borders (see styles.ts, ".dk").
+  const bg = known
+    ? PALETTE_COLORS[d.palette as keyof typeof PALETTE_COLORS].bg
+    : PALETTE_COLORS[TEMPLATES[template_key].palettes[palette]].bg;
+  return `t-${template_key} ${colours} f-${d.fonts} sh-${d.shape} pr-${d.process} fq-${d.faq} d${isDark(bg) ? ' dk' : ''}`;
+}
+
+/**
+ * Renders one page of a validated specification to static HTML. There is no client-side
+ * JavaScript, so nothing the AI wrote can ever execute.
+ */
+export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOrigin }: RenderInput): string {
+  const page = spec.pages.find((p) => p.slug === slug);
+  if (!page) throw new Error(`Unknown page "${slug}"`);
+  const site: SiteContext = { spec, assetUrl };
+  const href = (s: string) => (s === 'home' ? basePath || '/' : `${basePath}/${s}`);
+  const sections = page.sections.filter((s) => isVisible(s, site));
+  const single = spec.pages.length === 1;
+  const allLinks = single
+    ? sections.flatMap((s, i) =>
+        'heading' in s && s.type !== 'contact' ? [{ href: `#s${i}`, label: s.heading, current: false }] : [],
+      )
+    : spec.pages.map((p) => ({ href: href(p.slug), label: p.nav_label, current: p.slug === slug }));
+  const links = single ? allLinks.slice(0, MAX_SECTION_LINKS) : allLinks;
+  const homeHero = spec.pages[0]!.sections[0];
+  const summary =
+    spec.profile?.summary ??
+    (homeHero?.type === 'hero' && homeHero.subheadline.length <= SHORT_SUMMARY ? homeHero.subheadline : null);
+  const area = spec.profile?.area ?? null;
+  const hasImages = Object.keys(spec.images).some((k) => assetUrl(k));
+  const hero = sections.find((s) => s.type === 'hero');
+  const ogImage = hero?.type === 'hero' && hero.image_key ? assetUrl(hero.image_key) : null;
+  const { phone } = spec.contact;
+  const brand = (
+    <a className={spec.business_name.length > LONG_NAME ? 'brand long' : 'brand'} href={href('home')}>
+      <span className="mark" aria-hidden="true" />
+      <span className="name">{spec.business_name}</span>
+    </a>
+  );
+
+  let plain = 0;
+  const html = renderToStaticMarkup(
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{page.seo_title}</title>
+        <meta name="description" content={page.seo_description} />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content={page.seo_title} />
+        <meta property="og:description" content={page.seo_description} />
+        <meta property="og:site_name" content={spec.business_name} />
+        {publicOrigin ? (
+          <>
+            <link rel="canonical" href={publicOrigin + href(slug)} />
+            <meta property="og:url" content={publicOrigin + href(slug)} />
+            {ogImage && <meta property="og:image" content={publicOrigin + ogImage} />}
+          </>
+        ) : (
+          <meta name="robots" content="noindex, nofollow" />
+        )}
+        {FONT_FILES.map((f) => (
+          <link key={f} rel="stylesheet" href={`${SITE_ASSETS}/fonts/${f}/index.css`} />
+        ))}
+        <link rel="stylesheet" href={`${SITE_ASSETS}/site.css?v=${SITE_CSS_VERSION}`} />
+      </head>
+      <body className={bodyClass(spec)}>
+        <a className="skip" href="#main">
+          Skip to content
+        </a>
+        <header className="top" id="top">
+          <div className="wrap">
+            {brand}
+            {links.length > 1 && (
+              <nav aria-label="Main">
+                <ul className="nav">
+                  {links.map((l) => (
+                    <li key={l.href}>
+                      <a href={l.href} aria-current={l.current ? 'page' : undefined}>
+                        {l.label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+            {phone && (
+              <a className="btn btn-sm" href={`tel:${phone}`}>
+                <PhoneIcon />
+                <span>
+                  Call<span className="num"> {phone}</span>
+                </span>
+              </a>
+            )}
+          </div>
+          <span className="progress" aria-hidden="true" />
+        </header>
+        <main id="main">
+          {slug !== 'home' && sections[0]?.type !== 'hero' && (
+            <div className="page-head">
+              <Backdrop site={site} />
+              <div className="wrap">
+                <h1>
+                  <Accented text={page.nav_label} />
+                </h1>
+              </div>
+            </div>
+          )}
+          {sections.map((s, i) => {
+            const Section = REGISTRY[s.type];
+            const alternate = s.type !== 'hero' && s.type !== 'contact' && plain++ % 2 === 1;
+            return <Section key={i} section={s} site={site} id={`s${i}`} alternate={alternate} />;
+          })}
+        </main>
+        <footer className="foot">
+          <div className="wrap">
+            <div className="foot-grid">
+              <div className="foot-brand">
+                {brand}
+                {summary && <p className="foot-sum">{summary}</p>}
+                {area && (
+                  <p className="foot-area">
+                    <Icon name="map_pin" />
+                    <span>{area}</span>
+                  </p>
+                )}
+              </div>
+              {allLinks.length > 1 && (
+                <nav aria-label="Footer" className="foot-nav">
+                  <h2 className="foot-h">{single ? 'On this page' : 'Pages'}</h2>
+                  <ul className={allLinks.length > 4 ? 'cols' : undefined}>
+                    {allLinks.map((l) => (
+                      <li key={l.href}>
+                        <a href={l.href}>{l.label}</a>
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
+              )}
+              {phone && (
+                <div className="foot-contact">
+                  <h2 className="foot-h">Contact</h2>
+                  <a className="foot-call" href={`tel:${phone}`}>
+                    <PhoneIcon />
+                    {phone}
+                  </a>
+                  <a className="btn btn-foot" href={`tel:${phone}`}>
+                    <PhoneIcon />
+                    <span>Call</span>
+                  </a>
+                </div>
+              )}
+            </div>
+            <div className="foot-base">
+              <span>{spec.business_name}</span>
+              {hasImages && <span>Images on this website are illustrative.</span>}
+              <a href="#top">Back to top</a>
+            </div>
+          </div>
+        </footer>
+        {phone && (
+          <a className="fab" href={`tel:${phone}`} aria-label={`Call ${phone}`}>
+            <PhoneIcon />
+            <span>Call</span>
+          </a>
+        )}
+      </body>
+    </html>,
+  );
+  return `<!DOCTYPE html>${html}`;
+}

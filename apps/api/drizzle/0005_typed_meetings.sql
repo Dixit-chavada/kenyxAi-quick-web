@@ -1,0 +1,2 @@
+ALTER TABLE "meeting_sessions" ADD COLUMN "creation_key" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "meeting_sessions_tenant_id_creation_key_index" ON "meeting_sessions" USING btree ("tenant_id","creation_key");
