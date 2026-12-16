@@ -1,5 +1,5 @@
 import { Pause, Play } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { duration } from '../lib/labels.ts';
 
 const SPEEDS = [1, 1.5, 2] as const;
@@ -50,6 +50,8 @@ export function Player({
         max={Math.max(length, 0.1)}
         step={0.1}
         value={Math.min(at, length || at)}
+        // How far it has played, for the filled part of the bar
+        style={{ '--at': `${length > 0 ? Math.min(100, (at / length) * 100) : 0}%` } as CSSProperties}
         aria-label={`Position in ${label.toLowerCase()}`}
         aria-valuetext={`${duration(at)} of ${duration(length)}`}
         onChange={(e) => {

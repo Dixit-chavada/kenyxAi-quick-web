@@ -591,6 +591,8 @@ export async function listPublishing(ctx: AppContext, actor: Actor): Promise<Pub
         normalized: t.businessOwners.contactNumberNormalized,
         heard: t.businessOwners.contactNumberOriginal,
         generatedAt: t.websiteVersions.createdAt,
+        meetingTitle: t.meetingSessions.title,
+        meetingAt: t.meetingSessions.createdAt,
       })
       .from(w)
       .innerJoin(b, eq(b.id, w.businessId))
@@ -617,6 +619,8 @@ export async function listPublishing(ctx: AppContext, actor: Actor): Promise<Pub
           publicUrl: publicUrl(ctx, r.w),
           stage: publishingStage(r.w),
           sessionId: r.sessionId,
+          meetingTitle: r.meetingTitle,
+          meetingAt: r.meetingAt.toISOString(),
           ownerName: r.owner?.trim() || null,
           mobile: normalized ? phoneLabel(normalized) : r.heard?.trim() || null,
           generatedAt: r.generatedAt?.toISOString() ?? null,

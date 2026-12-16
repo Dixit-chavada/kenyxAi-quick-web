@@ -30,9 +30,12 @@ describe('publishing list', () => {
         throw new ProviderError('permanent', 'Refused.', 'x');
       }
     };
-    const { results } = await admin.meeting(`${OWNER_1}\nNext Business Owner.\n${OWNER_2}\nNext Business Owner.\n${STEEL}`);
+    const { results } = await admin.meeting(
+      `${OWNER_1}\nNext Business Owner.\n${OWNER_2}\nNext Business Owner.\n${STEEL}`,
+    );
     h.text.intercept = () => undefined;
-    const card = (name: string) => results.cards.find((c: { businessName: string }) => c.businessName === name);
+    const card = (name: string) =>
+      results.cards.find((c: { businessName: string }) => c.businessName === name);
     const prime = card('Prime Engineering');
     const abc = card('ABC Industries');
     const steel = card('Shreenathji Steel');
@@ -111,6 +114,25 @@ describe('publishing list', () => {
     const nayna = rows.find((r) => r.ownerName === 'Nayna Joshi')!;
     expect(nayna.nameUnconfirmed).toBe(true);
     expect(nayna.stage).toBe('review');
+    expect(typeof nayna.meetingTitle).toBe('string');
+    expect(Date.parse(nayna.meetingAt)).not.toBeNaN();
+
+    // The Overview rows get the same facts, and the meeting of each website
+    const summary = await admin.ok('GET', '/api/meeting-sessions/summary');
+    const site = summary.websites.find(
+      (w: { businessName: string }) => w.businessName === 'Prime Engineering',
+    );
+    expect(site).toMatchObject({
+      sessionId: prime.sessionId,
+      ownerName: 'Rahul Patel',
+      mobile: '+91 98765 43210',
+      area: 'Rajkot',
+      meetingTitle: prime.meetingTitle,
+      meetingAt: prime.meetingAt,
+    });
+    expect(site.flagCount).toBeGreaterThan(0);
+    const name = summary.names.find((n: { ownerName: string }) => n.ownerName === 'Nayna Joshi');
+    expect(name).toMatchObject({ nameUnconfirmed: true, mobile: '+91 98980 11223', area: 'Bhavnagar' });
   });
 
   it('shows operators their own websites only, in the rows and in the counts', async () => {
@@ -125,7 +147,9 @@ describe('publishing list', () => {
     expect(all.counts).toEqual({ review: 2, approved: 0, online: 0 });
     // Operators still cannot approve or publish from here.
     const site = all.rows.find((r) => r.businessName === 'ABC Industries')!;
-    expect((await operator.fails('POST', `/api/websites/${site.id}/approve`, { version: 1 })).status).toBe(403);
+    expect((await operator.fails('POST', `/api/websites/${site.id}/approve`, { version: 1 })).status).toBe(
+      403,
+    );
     expect((await operator.fails('POST', `/api/websites/${site.id}/publish`)).status).toBe(403);
   });
 });

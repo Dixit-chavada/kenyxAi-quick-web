@@ -1,5 +1,6 @@
 import { reviseBlocked, type JobItemDto, type SessionDto, type TranscriptDto } from '@kenyx/shared';
 import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { SessionBadge } from '../../components/Badge.tsx';
@@ -166,49 +167,59 @@ function Manage({ session: s }: { session: SessionDto }) {
     () => setAsking(null),
   );
   return (
-    <Part title="Meeting">
-      <form
-        className="card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (title.trim() && title.trim() !== s.title) rename.mutate();
-        }}
-      >
-        <Field label="Meeting title">
-          <input value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} required />
-        </Field>
-        <Failure error={rename.error} />
-        <button disabled={rename.isPending || !title.trim() || title.trim() === s.title}>Save title</button>
-      </form>
+    <>
+      <Part title="Meeting">
+        <form
+          className="card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (title.trim() && title.trim() !== s.title) rename.mutate();
+          }}
+        >
+          <Field label="Meeting title">
+            <input value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} required />
+          </Field>
+          <Failure error={rename.error} />
+          <button disabled={rename.isPending || !title.trim() || title.trim() === s.title}>Save title</button>
+        </form>
+      </Part>
       {admin && (
-        <div className="actions">
-          {s.recordings.some((r) => r.audioAvailable) && (
-            <button className="danger" onClick={() => setAsking('audio')}>
-              Delete audio
+        <section className="adm-danger-zone" aria-labelledby="adm-danger-zone-title">
+          <div>
+            <h2 id="adm-danger-zone-title">
+              <AlertTriangle size={18} aria-hidden /> Danger zone
+            </h2>
+            <p className="muted small">Deleting cannot be undone.</p>
+          </div>
+          <div className="actions">
+            {s.recordings.some((r) => r.audioAvailable) && (
+              <button className="danger" onClick={() => setAsking('audio')}>
+                Delete audio
+              </button>
+            )}
+            <button className="danger" onClick={() => setAsking('meeting')}>
+              Delete meeting
             </button>
-          )}
-          <button className="danger" onClick={() => setAsking('meeting')}>
-            Delete meeting
-          </button>
-        </div>
+          </div>
+          <Confirm
+            title="Delete this meeting?"
+            text="The audio, transcript, owners, businesses and websites of this meeting are deleted for good."
+            label="Delete meeting"
+            action={remove}
+            open={asking === 'meeting'}
+            onClose={() => setAsking(null)}
+          />
+          <Confirm
+            title="Delete the audio?"
+            text="The transcript stays. The audio cannot be restored."
+            label="Delete audio"
+            action={removeAudio}
+            open={asking === 'audio'}
+            onClose={() => setAsking(null)}
+          />
+        </section>
       )}
-      <Confirm
-        title="Delete this meeting?"
-        text="The audio, transcript, owners, businesses and websites of this meeting are deleted for good."
-        label="Delete meeting"
-        action={remove}
-        open={asking === 'meeting'}
-        onClose={() => setAsking(null)}
-      />
-      <Confirm
-        title="Delete the audio?"
-        text="The transcript stays. The audio cannot be restored."
-        label="Delete audio"
-        action={removeAudio}
-        open={asking === 'audio'}
-        onClose={() => setAsking(null)}
-      />
-    </Part>
+    </>
   );
 }
 

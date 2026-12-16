@@ -11,8 +11,9 @@ import {
   type WebsiteDto,
 } from '@kenyx/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Badge, WebsiteBadge } from '../../components/Badge.tsx';
 import { JobNow } from '../../components/Pipeline.tsx';
 import { ShareButton } from '../../components/ShareButton.tsx';
@@ -80,7 +81,16 @@ function BusinessName({ b }: { b: BusinessDto }) {
   const unconfirmed = nameUnconfirmed(b.flags);
   const [typed, setTyped] = useState('');
   const use = useAction((name: string) => api.updateBusiness(b.id, { dataVersion: b.dataVersion, name }));
-  if (!startup && !unconfirmed) return null;
+  // Opened from "Confirm name": straight to the name
+  const { hash } = useLocation();
+  const field = useRef<HTMLInputElement>(null);
+  const shown = startup || unconfirmed;
+  useEffect(() => {
+    if (hash !== '#name' || !shown) return;
+    field.current?.scrollIntoView?.({ block: 'center' });
+    field.current?.focus({ preventScroll: true });
+  }, [hash, shown]);
+  if (!shown) return null;
   const other = (
     <form
       className="row"
@@ -90,7 +100,13 @@ function BusinessName({ b }: { b: BusinessDto }) {
       }}
     >
       <Field label="Another name">
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={120} />
+        <input
+          ref={field}
+          id="name"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          maxLength={120}
+        />
       </Field>
       <button disabled={use.isPending || !typed.trim()}>Use this name</button>
     </form>
@@ -242,7 +258,9 @@ function Details({
               </button>
             }
           >
-            <strong>Check these points</strong>
+            <strong className="adm-check-title">
+              <AlertTriangle size={18} aria-hidden /> Check these points
+            </strong>
             <ul>
               {b.flags.map((f, i) => (
                 <li key={i}>

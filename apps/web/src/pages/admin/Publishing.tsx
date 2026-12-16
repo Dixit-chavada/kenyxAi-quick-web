@@ -1,29 +1,41 @@
 import type { PublishingRow, PublishingStage } from '@kenyx/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { WebsiteBadge } from '../../components/Badge.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
 import { ShareButton } from '../../components/ShareButton.tsx';
-import { Cards, Tabs, useTab } from '../../components/Tabs.tsx';
+import { Calm, MeetingChip } from '../../components/BusinessRows.tsx';
+import { Cards, Tabs, useTab, type Card } from '../../components/Tabs.tsx';
 import { Failure, Spinner, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
 import { useBackState } from '../../lib/back.ts';
 import { dateTime } from '../../lib/labels.ts';
 import { useCanReview, useUser } from '../../lib/session.ts';
+import { BadgeCheck, Eye, Globe } from 'lucide-react';
 
-const TABS: { key: PublishingStage; label: string; empty: string }[] = [
+const TABS: { key: PublishingStage; label: string; empty: string; icon: ReactNode; note: Card['note'] }[] = [
   {
     key: 'review',
     label: 'Awaiting review',
     empty: 'No website is waiting for review.',
+    icon: <Eye />,
+    note: { some: 'Waiting for you', none: 'All clear' },
   },
   {
     key: 'approved',
     label: 'Approved',
     empty: 'No approved website is waiting to go online.',
+    icon: <BadgeCheck />,
+    note: { some: 'Ready to publish', none: 'Nothing waiting' },
   },
-  { key: 'online', label: 'Online', empty: 'No website is online yet.' },
+  {
+    key: 'online',
+    label: 'Online',
+    empty: 'No website is online yet.',
+    icon: <Globe />,
+    note: { some: 'Live for visitors' },
+  },
 ];
 
 /**
@@ -34,7 +46,13 @@ export function Publishing() {
   const { role } = useUser();
   const data = useQuery({ queryKey: ['publishing'], queryFn: api.publishing });
   const counts = data.data?.counts;
-  const tabs = TABS.map((t) => ({ key: t.key, label: t.label, count: counts?.[t.key] ?? 0 }));
+  const tabs: Card[] = TABS.map((t) => ({
+    key: t.key,
+    label: t.label,
+    count: counts?.[t.key] ?? 0,
+    icon: t.icon,
+    note: t.note,
+  }));
   const [selected, select] = useTab(tabs);
   const tab = TABS.find((t) => t.key === selected)!;
   const rows = data.data?.rows.filter((r) => r.stage === selected) ?? [];
@@ -54,13 +72,13 @@ export function Publishing() {
         {data.isPending && <Spinner />}
         {data.data &&
           (rows.length ? (
-            <div className="list">
+            <div className="list pub-list">
               {rows.map((r) => (
                 <Row key={r.id} row={r} back={back} />
               ))}
             </div>
           ) : (
-            <p className="muted tab-empty">{tab.empty}</p>
+            <Calm text={tab.empty} />
           ))}
       </Tabs>
     </>
@@ -97,21 +115,20 @@ function Row({ row: r, back }: { row: PublishingRow; back: Back }) {
         </h3>
         <p className="meta">
           <WebsiteBadge status={r.status} />
+          <MeetingChip sessionId={r.sessionId} title={r.meetingTitle} at={r.meetingAt} back={back} />
           {r.nameUnconfirmed && (
-            <Link className="button quiet name-blocker" to={`/admin/businesses/${r.businessId}`}>
+            <Link className="badge wait name-tag" to={`/admin/businesses/${r.businessId}#name`}>
               Name not confirmed
             </Link>
           )}
           {r.stage === 'review' && r.flagCount > 0 && (
-            <span className="warn-text">
+            <span className="attn-points">
               {r.flagCount === 1 ? '1 point to check' : `${r.flagCount} points to check`}
             </span>
           )}
         </p>
         <p className="meta pub-facts">
-          {(r.ownerName || r.mobile) && (
-            <span>{[r.ownerName, r.mobile].filter(Boolean).join(' · ')}</span>
-          )}
+          {(r.ownerName || r.mobile) && <span>{[r.ownerName, r.mobile].filter(Boolean).join(' · ')}</span>}
           {r.generatedAt && <span>made {dateTime(r.generatedAt)}</span>}
           <span>{r.demo ? 'Website + demo software' : 'Website'}</span>
           {online && r.publishedAt && <span>online since {dateTime(r.publishedAt)}</span>}

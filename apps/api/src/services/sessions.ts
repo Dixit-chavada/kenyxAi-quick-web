@@ -329,6 +329,7 @@ export async function meetingsSummary(ctx: AppContext, actor: Actor): Promise<Me
         sessionId: b.meetingSessionId,
         businessName: b.name,
         ownerName: o.fullName,
+        ...rowFacts,
       })
       .from(b)
       .innerJoin(o, eq(o.id, b.businessOwnerId))
@@ -346,9 +347,11 @@ export async function meetingsSummary(ctx: AppContext, actor: Actor): Promise<Me
       .select({
         websiteId: t.websites.id,
         businessId: b.id,
+        sessionId: b.meetingSessionId,
         status: t.websites.status,
         businessName: b.name,
         ownerName: o.fullName,
+        ...rowFacts,
       })
       .from(t.websites)
       .innerJoin(b, eq(b.id, t.websites.businessId))
@@ -363,8 +366,50 @@ export async function meetingsSummary(ctx: AppContext, actor: Actor): Promise<Me
       )
       .orderBy(desc(t.websites.updatedAt))
       .limit(100);
-    return { counts: Object.fromEntries(states.map((r) => [r.status, r.n])), names, websites };
+    return {
+      counts: Object.fromEntries(states.map((r) => [r.status, r.n])),
+      names: names.map(withFacts),
+      websites: websites.map(withFacts),
+    };
   });
+}
+
+/** What the Overview rows show of a business beside its name: owner's mobile, place, meeting, checks. */
+const rowFacts = {
+  normalized: t.businessOwners.contactNumberNormalized,
+  heard: t.businessOwners.contactNumberOriginal,
+  area: t.businesses.area,
+  locations: sql<unknown>`${t.businesses.structuredData}->'locations'`,
+  meetingTitle: t.meetingSessions.title,
+  meetingAt: t.meetingSessions.createdAt,
+  flags: t.businesses.flags,
+  reviewRequired: t.businesses.reviewRequired,
+};
+
+function withFacts<
+  T extends {
+    normalized: string | null;
+    heard: string | null;
+    area: string | null;
+    locations: unknown;
+    meetingTitle: string;
+    meetingAt: Date;
+    flags: unknown;
+    reviewRequired: boolean;
+  },
+>(r: T) {
+  const { normalized, heard, area, locations, meetingTitle, meetingAt, flags, reviewRequired, ...rest } = r;
+  const list = Array.isArray(flags) ? (flags as { code?: string }[]) : [];
+  const number = normalized?.trim() || null;
+  return {
+    ...rest,
+    mobile: number ? phoneLabel(number) : heard?.trim() || null,
+    area: area ?? placeOf(Array.isArray(locations) ? locations : []),
+    meetingTitle,
+    meetingAt: meetingAt.toISOString(),
+    flagCount: reviewRequired ? Math.max(1, list.length) : 0,
+    nameUnconfirmed: list.some((f) => f?.code === 'NAME_NOT_CONFIRMED'),
+  };
 }
 
 /**

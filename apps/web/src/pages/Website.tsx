@@ -136,12 +136,7 @@ function Preview({ site, lost }: { site: WebsiteDto; lost: boolean }) {
         </button>
       ) : (
         <div className="float-bar">
-          <Link
-            className="button quiet icon"
-            to={back}
-            aria-label={backLabel}
-            title={backLabel}
-          >
+          <Link className="button quiet icon" to={back} aria-label={backLabel} title={backLabel}>
             <ArrowLeft size={18} aria-hidden />
           </Link>
           <h1 title={site.businessName ?? undefined}>{site.businessName ?? 'Website'}</h1>

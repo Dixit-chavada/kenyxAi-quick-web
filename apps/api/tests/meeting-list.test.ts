@@ -402,8 +402,15 @@ describe('what the admin tabs count', () => {
       .update(t.businesses)
       .set({ flags: [{ code: 'NAME_NOT_CONFIRMED', field: 'business_name', message: 'Confirm it.' }] })
       .where(eq(t.businesses.id, prime!.id));
+    // The rows also carry what the Overview shows beside the name (mobile, place, meeting).
     expect((await admin.ok('GET', '/api/meeting-sessions/summary')).names).toEqual([
-      { businessId: prime!.id, sessionId: done, businessName: 'Prime Engineering', ownerName: 'Rahul Patel' },
+      expect.objectContaining({
+        businessId: prime!.id,
+        sessionId: done,
+        businessName: 'Prime Engineering',
+        ownerName: 'Rahul Patel',
+        nameUnconfirmed: true,
+      }),
     ]);
     // Archived businesses are not waiting for anyone.
     await db().update(t.businesses).set({ status: 'ARCHIVED' });

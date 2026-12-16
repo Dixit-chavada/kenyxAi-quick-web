@@ -118,8 +118,13 @@ test('from one microphone to two published-ready websites', async ({ page }) => 
   // The decisions are made in the admin panel, on the same full view with a bar.
   const websiteId = new URL(page.url()).pathname.split('/').pop()!;
   await page.goto('/admin');
-  // Exact: the meeting rows below name the businesses heard as well.
-  await page.getByRole('link', { name: 'ABC Valves', exact: true }).click();
+  // The row's name opens the business; its button opens the preview.
+  await page
+    .getByRole('region', { name: 'Websites to review' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: 'ABC Valves', exact: true }) })
+    .getByRole('link', { name: 'Open preview' })
+    .click();
   await expect(page).toHaveURL(new RegExp(`/admin/websites/${websiteId}$`));
   await expect(page.getByText('Awaiting review')).toBeVisible();
   await page.getByRole('button', { name: 'Hide the bar' }).click();
@@ -175,6 +180,9 @@ test('from one microphone to two published-ready websites', async ({ page }) => 
   await expect(page.getByLabel('Locations (one per line)')).toHaveValue('Surat\nVapi');
   await expect(page.getByText('The details changed after the website was made.')).toHaveCount(0);
   await page.goto('/admin/publishing');
+  // Every website made is listed; the other business still waits for review, this one is online.
+  await expect(page.getByRole('tab', { selected: true })).toContainText('Awaiting review');
+  await page.getByRole('tab', { name: /Online/ }).click();
   await shot(page, '10-publishing');
   await page.getByRole('button', { name: 'Unpublish' }).click();
   await expect(page.getByRole('button', { name: 'Unpublish' })).toHaveCount(0);

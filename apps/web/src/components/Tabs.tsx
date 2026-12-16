@@ -9,13 +9,16 @@ export interface Tab {
 
 /**
  * The selected tab, kept in the address (`?tab=`) so refreshing and going back keep it. Without one
- * in the address, the first tab with something in it (or else the first tab).
+ * in the address, `first` when given, else the first tab with something in it (or else the first tab).
  */
-export function useTab(tabs: Tab[]): [string, (key: string) => void] {
+export function useTab(tabs: Tab[], first?: string): [string, (key: string) => void] {
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
   const selected =
-    tabs.find((t) => t.key === asked)?.key ?? tabs.find((t) => t.count > 0)?.key ?? tabs[0]!.key;
+    tabs.find((t) => t.key === asked)?.key ??
+    (first && tabs.some((t) => t.key === first) ? first : undefined) ??
+    tabs.find((t) => t.count > 0)?.key ??
+    tabs[0]!.key;
   const select = (key: string) =>
     setParams(
       (p) => {
@@ -28,31 +31,57 @@ export function useTab(tabs: Tab[]): [string, (key: string) => void] {
   return [selected, select];
 }
 
-/** Counts at the top of a page; each opens its tab. A card with failures is tinted when not zero. */
+/** A summary card: an icon, the count, the label and a short line under it. */
+export interface Card extends Tab {
+  /** Tinted red while the count is not zero */
+  bad?: boolean;
+  icon?: ReactNode;
+  /** The line under the label: `some` while there is something, `none` (said calmly, in green) at zero */
+  note?: { some: string; none?: string };
+}
+
+/**
+ * Counts at the top of a page; each opens its tab. A card with failures is tinted when not zero; a
+ * card whose zero is good news says so.
+ */
 export function Cards({
   cards,
   selected,
   onSelect,
 }: {
-  cards: (Tab & { bad?: boolean })[];
+  cards: Card[];
   selected: string;
   onSelect: (key: string) => void;
 }) {
   return (
     <ul className="stat-cards">
-      {cards.map((c) => (
-        <li key={c.key}>
-          <button
-            type="button"
-            className={`stat-card${c.bad && c.count > 0 ? ' bad' : ''}${c.key === selected ? ' on' : ''}`}
-            onClick={() => onSelect(c.key)}
-            aria-label={`${c.label}: ${c.count}. Show them`}
-          >
-            <strong>{c.count}</strong>
-            <span>{c.label}</span>
-          </button>
-        </li>
-      ))}
+      {cards.map((c) => {
+        const clear = c.count === 0 && !!c.note?.none;
+        const tone = c.bad && c.count > 0 ? ' bad' : clear ? ' clear' : '';
+        return (
+          <li key={c.key}>
+            <button
+              type="button"
+              className={`stat-card${tone}${c.key === selected ? ' on' : ''}${c.icon ? ' with-icon' : ''}`}
+              onClick={() => onSelect(c.key)}
+              aria-label={`${c.label}: ${c.count}. Show them`}
+            >
+              {c.icon && (
+                <span className="stat-icon" aria-hidden>
+                  {c.icon}
+                </span>
+              )}
+              <strong>{c.count}</strong>
+              <span>{c.label}</span>
+              {c.note && (
+                <small className="stat-note" aria-hidden>
+                  {c.count > 0 ? c.note.some : (c.note.none ?? c.note.some)}
+                </small>
+              )}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }

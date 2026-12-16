@@ -2507,7 +2507,7 @@ audio {
  */
 .list.with-audio li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 7.5rem 11.5rem auto;
+  grid-template-columns: minmax(0, 1fr) auto 7.5rem 11.5rem auto;
   column-gap: var(--s4);
   margin-inline: calc(var(--s3) * -1);
 }
@@ -2521,14 +2521,32 @@ audio {
   grid-column: 1;
 }
 .list.with-audio li a .badge {
-  grid-column: 3;
+  grid-column: 4;
   justify-self: end;
 }
 .list.with-audio li a > svg:last-child {
+  grid-column: 5;
+}
+/* Lists without any audio leave out the play column */
+.list.with-audio.no-audio li {
+  grid-template-columns: minmax(0, 1fr) auto 11.5rem auto;
+}
+.list.with-audio.no-audio li a .badge {
+  grid-column: 3;
+}
+.list.with-audio.no-audio li a > svg:last-child {
   grid-column: 4;
 }
-.list-listen {
+/* The meeting's own page, beside the row's link */
+.list.with-audio li .list-meeting {
   grid-column: 2;
+  grid-row: 1;
+  z-index: 1;
+  align-self: center;
+  justify-self: end;
+}
+.list-listen {
+  grid-column: 3;
   grid-row: 1;
   z-index: 1;
   align-self: center;
@@ -2770,6 +2788,449 @@ td {
 }
 .log time {
   color: var(--muted);
+}
+
+/* Team page (Team.tsx): counts by role, the members in one panel, and the dialog to add a person.
+   Roles have their own colours here, apart from the status colours: blue administrators, violet
+   reviewers, teal operators, grey for disabled accounts */
+.team-summary,
+.team-row,
+.team-stat {
+  --role-bg: var(--plain-soft);
+  --role-fg: var(--muted);
+}
+:is(.team-stat, .team-avatar, .team-role).admin {
+  --role-bg: var(--busy-soft);
+  --role-fg: var(--blue-deep);
+}
+:is(.team-stat, .team-avatar, .team-role).reviewer {
+  --role-bg: #f0ebff;
+  --role-fg: #5a32c8;
+}
+:is(.team-stat, .team-avatar, .team-role).operator {
+  --role-bg: #e0f4f6;
+  --role-fg: #0b5f6e;
+}
+.team {
+  display: grid;
+  gap: var(--s5);
+  min-width: 0;
+  container-type: inline-size;
+}
+.team-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s3);
+  padding: 0;
+  list-style: none;
+}
+.team-stat {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(11 20 64 / 0.04);
+}
+.team-stat > span {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.team-stat .team-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--role-fg);
+}
+.team-stat strong {
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.team-panel {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(11 20 64 / 0.04);
+}
+.team-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s4) var(--s5);
+}
+.team-panel-head h2 {
+  font-size: var(--t-lg);
+}
+.team-panel-head .muted {
+  font-size: var(--t-sm);
+}
+.team-cols,
+.team-row,
+.team-skeleton-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 196px 112px 104px;
+  grid-template-areas: 'av who role status action';
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s5);
+}
+.team-cols {
+  padding-block: var(--s2);
+  border-top: 1px solid var(--line);
+  background: var(--tint);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.team-cols > :first-child {
+  grid-column: av / who;
+}
+.team-list {
+  padding: 0;
+  list-style: none;
+}
+.team-row {
+  border-top: 1px solid var(--line);
+  transition: background var(--fast);
+}
+.team-row:hover {
+  background: #fafbfe;
+}
+.team-avatar {
+  grid-area: av;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--role-bg);
+  color: var(--role-fg);
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
+.team-who {
+  grid-area: who;
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
+}
+.team-who strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  overflow-wrap: anywhere;
+}
+.team-who small {
+  overflow: hidden;
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.team-you {
+  padding: 0 8px;
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
+  color: var(--blue-deep);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+.team-role {
+  grid-area: role;
+  min-width: 0;
+}
+.team-role select {
+  min-height: 38px;
+  padding: 0 var(--s3);
+  border: 1px solid transparent;
+  border-radius: var(--r-full);
+  background: var(--role-bg);
+  color: var(--role-fg);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.team-role select:hover:not(:disabled) {
+  border-color: var(--role-fg);
+}
+/* Your own role cannot be changed: the same colours, without the arrow */
+.team-role select:disabled {
+  appearance: none;
+  border-color: transparent;
+  background: var(--role-bg);
+  color: var(--role-fg);
+  cursor: not-allowed;
+}
+.team-status {
+  grid-area: status;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--r-full);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.team-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.team-status.off {
+  background: var(--plain-soft);
+  color: var(--muted);
+}
+.team-action {
+  grid-area: action;
+}
+.team-action button {
+  width: 100%;
+  min-height: 38px;
+  font-size: var(--t-sm);
+}
+.team-disable:not(:disabled) {
+  border-color: #efc2c7;
+  color: var(--bad);
+}
+.team-disable:hover:not(:disabled) {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+}
+.team-enable:not(:disabled) {
+  border-color: #c3cdfb;
+  color: var(--blue-deep);
+}
+.team-enable:hover:not(:disabled) {
+  border-color: var(--blue);
+  background: var(--busy-soft);
+}
+/* A disabled account: grey picture and a lighter name, still readable */
+.team-row.off {
+  background: #fbfcfe;
+}
+.team-row.off :is(.team-avatar, .team-role) {
+  --role-bg: var(--plain-soft);
+  --role-fg: var(--muted);
+}
+.team-row.off .team-who strong {
+  color: var(--muted);
+}
+.team-alone {
+  padding: var(--s4) var(--s5);
+  border-top: 1px solid var(--line);
+  font-size: var(--t-sm);
+}
+.team-empty {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s7) var(--s5);
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.team-skeleton-row {
+  border-top: 1px solid var(--line);
+}
+.team-skeleton-row i {
+  display: block;
+  height: 14px;
+  border-radius: var(--r-full);
+  background: linear-gradient(90deg, var(--plain-soft) 30%, #f8f9fd 50%, var(--plain-soft) 70%) 0 0 / 200%
+    100%;
+  animation: sweep 1.4s linear infinite;
+}
+.team-skeleton-row > i.team-avatar {
+  height: 40px;
+  border-radius: 50%;
+}
+.team-skeleton-row > span {
+  display: grid;
+  gap: var(--s2);
+}
+.team-skeleton-row > span i:first-child {
+  width: 40%;
+}
+.team-skeleton-row > span i:last-child {
+  width: 60%;
+  height: 10px;
+}
+.team-skeleton-row > i:nth-child(3) {
+  height: 32px;
+}
+.team-skeleton-row > i:nth-child(4) {
+  height: 24px;
+  width: 80px;
+}
+/* Adding a person */
+dialog.team-dialog {
+  position: relative;
+  width: min(520px, calc(100vw - var(--s6)));
+  padding: var(--s6);
+  gap: var(--s2);
+}
+.team-dialog h2 {
+  margin-right: var(--s7);
+}
+.team-dialog-intro {
+  margin-bottom: var(--s3);
+}
+.team-close {
+  position: absolute;
+  top: var(--s4);
+  right: var(--s4);
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  color: var(--muted);
+}
+.team-close:hover:not(:disabled) {
+  color: var(--ink);
+}
+.team-form {
+  gap: var(--s4);
+}
+.team-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.team-field > label {
+  font-weight: 600;
+}
+.team-field.invalid :is(input, select),
+.team-field.invalid :is(input, select):hover {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 1px var(--bad);
+}
+.team-hint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s1) var(--s3);
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.team-progress {
+  font-weight: 600;
+}
+.team-progress.ok {
+  color: var(--ok);
+}
+.team-error {
+  color: var(--bad);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.team-password {
+  position: relative;
+  display: block;
+}
+.team-password input:not([type='checkbox']) {
+  padding-right: 52px;
+}
+.team-peek,
+.team-peek:hover:not(:disabled) {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 44px;
+  min-height: 40px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.team-peek:hover:not(:disabled) {
+  color: var(--ink);
+}
+.team-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.team-form-actions button {
+  min-width: 104px;
+}
+@container (max-width: 820px) {
+  .team-cols,
+  .team-row,
+  .team-skeleton-row {
+    grid-template-columns: 40px minmax(0, 1fr) 168px 104px 96px;
+    gap: var(--s2) var(--s3);
+  }
+}
+@container (max-width: 600px) {
+  .team-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s2);
+  }
+  .team-panel-head {
+    padding-inline: var(--s4);
+  }
+  .team-cols {
+    display: none;
+  }
+  .team-row,
+  .team-skeleton-row {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'av who status'
+      '. role action';
+    gap: var(--s3);
+    padding: var(--s4);
+  }
+  .team-action button {
+    width: auto;
+    min-height: var(--tap);
+  }
+  .team-role select {
+    min-height: var(--tap);
+  }
+  .team-skeleton-row > i:nth-child(3) {
+    grid-area: role;
+  }
+  .team-skeleton-row > i:nth-child(4) {
+    grid-area: status;
+  }
+  .team-alone,
+  .team-empty {
+    padding-inline: var(--s4);
+  }
+}
+/* On phones the dialog is a sheet at the bottom of the screen */
+@media (max-width: 719px) {
+  dialog.team-dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    padding: var(--s5) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
+    border-radius: var(--r-md) var(--r-md) 0 0;
+  }
+  .team-close {
+    top: var(--s3);
+    right: var(--s3);
+  }
+  .team-form-actions button {
+    flex: 1 1 0;
+  }
 }
 
 /* ---------- 14. Smaller screens ---------- */
@@ -3015,36 +3476,45 @@ td {
   .list li svg:last-child {
     grid-area: 1 / 2 / span 2;
   }
-  /* Phones: the play control and the status share the second line, play first */
-  .list.with-audio li {
+  /* Phones: the meeting link on its own line, then the play control and the status, play first */
+  .list.with-audio li,
+  .list.with-audio.no-audio li {
     grid-template-columns: auto auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
+    grid-template-rows: auto auto auto;
     column-gap: var(--s2);
   }
   .list.with-audio li a {
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
     grid-template-rows: subgrid;
   }
   .list.with-audio li .list-main {
     grid-column: 1 / 4;
     grid-row: 1;
   }
-  .list.with-audio li a .badge {
+  .list.with-audio li .list-meeting {
     grid-column: 1 / 4;
     grid-row: 2;
+    justify-self: start;
+    margin-left: var(--s3);
+  }
+  .list.with-audio li a .badge,
+  .list.with-audio.no-audio li a .badge {
+    grid-column: 1 / 4;
+    grid-row: 3;
     justify-self: start;
     align-self: start;
   }
   .list.with-audio li.has-audio a .badge {
     grid-column: 2 / 4;
   }
-  .list.with-audio li a > svg:last-child {
+  .list.with-audio li a > svg:last-child,
+  .list.with-audio.no-audio li a > svg:last-child {
     grid-column: 4;
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
   }
   .list-listen {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 3;
     align-self: start;
     justify-self: start;
     margin-left: var(--s3);
@@ -3318,5 +3788,1182 @@ td {
   ::backdrop {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ---------- 16. Admin lists and summaries (Overview, Meetings, Publishing) ---------- */
+/* A very light tint behind the admin pages, so the white panels stand out */
+.page.work {
+  min-height: 100dvh;
+  background: #f7f8fc;
+}
+.rail {
+  border-right: 1px solid var(--line);
+}
+/* Summary cards: an icon in a tinted circle, the count, the label and a short line */
+.stat-card {
+  position: relative;
+  padding: var(--s4);
+  box-shadow: 0 1px 2px rgb(11 20 64 / 0.04);
+  transition:
+    transform var(--fast),
+    box-shadow var(--fast),
+    border-color var(--fast),
+    background var(--fast);
+}
+.stat-card.with-icon {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--s3);
+  row-gap: 0;
+  align-items: center;
+}
+.stat-card .stat-icon {
+  grid-row: 1 / span 3;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
+  color: var(--blue);
+}
+.stat-card .stat-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.stat-card strong {
+  font-size: 1.75rem;
+}
+.stat-card .stat-note {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.stat-card.clear .stat-note {
+  color: var(--ok);
+}
+.stat-card.clear .stat-icon {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.stat-card.bad .stat-icon {
+  background: var(--paper);
+  color: var(--bad);
+}
+.stat-card.bad .stat-note {
+  color: var(--bad);
+}
+.stat-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+}
+/* The card of the tab shown: tinted, with an accent on its left edge */
+.stat-card.on,
+.stat-card.on:hover:not(:disabled) {
+  box-shadow:
+    inset 4px 0 0 var(--blue),
+    var(--shadow);
+}
+.stat-card.bad.on,
+.stat-card.bad.on:hover:not(:disabled) {
+  box-shadow:
+    inset 4px 0 0 var(--bad),
+    var(--shadow);
+}
+.stat-card:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* Rows sit in rounded white panels with lines between them */
+.tab-panel > .list,
+.tab-rows > .list,
+.tab-rows > .attn-list,
+.group-panel > .list,
+.group-panel > .attn-list,
+.pub-list {
+  margin: 0;
+  padding: var(--s1) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(11 20 64 / 0.04);
+  list-style: none;
+}
+.pub-list {
+  padding-inline: var(--s5);
+}
+/* Publishing rows read like the other rows: the name bold, underlined only on hover */
+.pub-list .pubrow h3 a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.pub-list .pubrow h3 a:hover {
+  color: var(--blue-deep);
+  text-decoration: underline;
+}
+.badge.name-tag {
+  text-decoration: none;
+}
+.badge.name-tag:hover {
+  text-decoration: underline;
+}
+.tab-note {
+  margin: 0;
+  font-size: var(--t-sm);
+}
+/* The All tab of the Overview: one group per kind of work */
+.groups {
+  display: grid;
+  gap: var(--s6);
+}
+.group-panel {
+  display: grid;
+  gap: var(--s3);
+}
+.group-panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+}
+.group-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-lg);
+}
+.see-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--blue-deep);
+  font-weight: 600;
+  text-decoration: none;
+}
+.see-all:hover {
+  text-decoration: underline;
+}
+/* Nothing in a tab: a calm mark and a friendly line */
+.calm-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s3);
+  padding: var(--s7) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  color: var(--muted);
+  text-align: center;
+}
+.calm-empty svg {
+  width: 40px;
+  height: 40px;
+  padding: 8px;
+  border-radius: var(--r-full);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.calm-empty p {
+  margin: 0;
+}
+
+/* The meeting a row belongs to: a small link of its own */
+.meeting-chip {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 28ch;
+  min-height: 36px;
+  padding: 2px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  background: var(--paper);
+  color: var(--muted);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.meeting-chip svg {
+  flex: none;
+}
+.meeting-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meeting-chip:hover {
+  border-color: var(--blue);
+  color: var(--blue-deep);
+}
+/* In a meeting row the chip is a link beside the row's link: not laid out like it */
+.list li a.meeting-chip {
+  display: inline-flex;
+  grid-template-columns: none;
+  margin-inline: 0;
+  padding: 2px 12px;
+  border-radius: var(--r-full);
+  color: var(--muted);
+}
+.list li a.meeting-chip:hover {
+  background: var(--paper);
+  color: var(--blue-deep);
+}
+.list li a.meeting-chip svg {
+  color: inherit;
+}
+
+/* A business that needs a person: [initials] [name, owner] [meeting] [state] [next step] [>] */
+.attn-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attn-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  min-height: 72px;
+  padding: var(--s3);
+  margin-inline: calc(var(--s3) * -1);
+  border-radius: var(--r-sm);
+  transition: background var(--fast);
+}
+.attn-row + .attn-row {
+  border-top: 1px solid var(--line);
+}
+.attn-row:hover {
+  background: var(--tint);
+}
+.row-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
+  color: var(--blue-deep);
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
+.attn-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.attn-main > * {
+  overflow-wrap: anywhere;
+}
+/* The name is the row's link; it covers the whole row, under the links beside it */
+.attn-name {
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+.attn-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-sm);
+}
+.attn-name:focus-visible {
+  outline: none;
+}
+.attn-row:has(.attn-name:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: -3px;
+}
+.attn-meeting,
+.attn-action {
+  position: relative;
+  z-index: 1;
+}
+.attn-meeting:empty {
+  display: none;
+}
+.attn-meeting {
+  min-width: 0;
+}
+.attn-meeting .meeting-chip {
+  max-width: min(28ch, 100%);
+}
+.attn-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.attn-points {
+  color: var(--wait);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.attn-chevron {
+  color: var(--edge);
+}
+/* Middle widths: a meeting row puts its meeting link, play control and state on a second line */
+@media (min-width: 721px) and (max-width: 1100px) {
+  .list.with-audio li,
+  .list.with-audio.no-audio li {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    row-gap: var(--s1);
+  }
+  .list.with-audio li a {
+    grid-row: 1 / span 2;
+    grid-template-rows: subgrid;
+  }
+  .list.with-audio li .list-main {
+    grid-column: 1 / 4;
+    grid-row: 1;
+  }
+  .list.with-audio li .list-meeting {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    margin-left: var(--s3);
+  }
+  .list-listen {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+  .list.with-audio li a .badge,
+  .list.with-audio.no-audio li a .badge {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: start;
+  }
+  .list.with-audio li a > svg:last-child,
+  .list.with-audio.no-audio li a > svg:last-child {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
+}
+/* Narrower windows: the cards two by two, and a row's meeting, state and next step on a second line */
+@media (max-width: 1100px) {
+  .stat-cards:has(.with-icon) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .attn-row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  }
+  .row-avatar {
+    grid-row: 1;
+  }
+  .attn-main {
+    grid-column: 2 / 5;
+    grid-row: 1;
+  }
+  .attn-chevron {
+    grid-column: 5;
+    grid-row: 1 / span 3;
+  }
+  .attn-meeting {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    justify-self: start;
+  }
+  .attn-status {
+    grid-column: 2 / 4;
+    grid-row: 3;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .attn-action {
+    grid-column: 4;
+    grid-row: 2 / span 2;
+  }
+}
+@media (max-width: 720px) {
+  .page.work {
+    background: #f7f8fc;
+  }
+  .pub-list {
+    padding-inline: var(--s4);
+  }
+  /* Phones: the name, the meeting, the state and the next step one under another */
+  .attn-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    row-gap: var(--s2);
+  }
+  .row-avatar {
+    grid-row: 1;
+  }
+  .attn-main,
+  .attn-meeting,
+  .attn-status,
+  .attn-action {
+    grid-column: 2;
+    grid-row: auto;
+  }
+  .attn-status {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .attn-chevron {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+  }
+  .meeting-chip {
+    max-width: 100%;
+  }
+  .stat-card .stat-icon {
+    width: 36px;
+    height: 36px;
+  }
+  .stat-card.with-icon {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stat-card.with-icon .stat-icon {
+    grid-row: auto;
+    margin-bottom: var(--s1);
+  }
+  .stat-card strong {
+    font-size: var(--t-xl);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stat-card:hover:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* ---------- 17. Admin polish: shell, System, meeting page, business body, preview bar ---------- */
+/* The pages styled here are marked on <main data-view> by AdminLayout.tsx. */
+:root {
+  --panel-r: 14px;
+  --panel-shadow: 0 1px 2px rgb(11 20 64 / 0.04), 0 10px 28px -18px rgb(11 20 64 / 0.22);
+  --ring: 0 0 0 3px rgb(47 75 255 / 0.2);
+}
+
+/* The navigation: a quiet surface, a clear pill with an accent for the section shown */
+@media (min-width: 721px) {
+  .rail {
+    gap: var(--s3);
+    padding: var(--s5) var(--s3) var(--s4);
+    background: #fbfcff;
+  }
+  .rail .rail-brand {
+    display: block;
+    padding: 0 var(--s2) var(--s4);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .rail .leave {
+    justify-content: flex-start;
+    min-height: 40px;
+    margin-top: var(--s1);
+    border-color: var(--line);
+    background: var(--paper);
+    color: var(--muted);
+    font-size: var(--t-sm);
+    box-shadow: 0 1px 2px rgb(11 20 64 / 0.04);
+  }
+  .rail .leave:hover {
+    color: var(--ink);
+  }
+  .rail nav {
+    gap: 2px;
+    margin-top: var(--s2);
+  }
+  .rail nav a {
+    position: relative;
+    min-height: 42px;
+    color: var(--muted);
+  }
+  .rail nav a:hover {
+    background: var(--plain-soft);
+    color: var(--ink);
+  }
+  .rail nav a:hover svg {
+    color: var(--ink);
+  }
+  .rail nav a.active,
+  .rail nav a.active:hover {
+    background: var(--busy-soft);
+    color: var(--blue-deep);
+    box-shadow: none;
+  }
+  .rail nav a.active::before {
+    content: '';
+    position: absolute;
+    top: 9px;
+    bottom: 9px;
+    left: calc(var(--s3) * -1);
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--blue);
+  }
+  .rail nav a.active svg {
+    color: var(--blue);
+  }
+  .who {
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+  }
+  .who button {
+    color: var(--muted);
+  }
+  .who button:hover:not(:disabled) {
+    background: var(--bad-soft);
+    color: var(--bad);
+  }
+}
+
+/* The top bar: frosted over the tinted page, a soft line below */
+.work > .topbar {
+  border-bottom-color: rgb(11 20 64 / 0.07);
+  background: rgb(255 255 255 / 0.78);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+.crumbs > span[aria-hidden] {
+  color: #aab2cf;
+}
+.new-meeting:not(:disabled) {
+  box-shadow: 0 8px 18px -10px rgb(47 75 255 / 0.7);
+}
+
+/* Who is signed in: a chip that opens to the account and Sign out */
+.me-menu {
+  position: relative;
+}
+.me-menu > summary.me {
+  width: auto;
+  max-width: 270px;
+  min-height: var(--tap);
+  margin: 0;
+  padding: 3px var(--s2) 3px 3px;
+  border: 1px solid transparent;
+  border-radius: var(--r-full);
+  font-weight: 400;
+}
+.me-menu > summary::before {
+  content: none;
+}
+.me-menu .me > span:not(.avatar) {
+  display: grid;
+  min-width: 0;
+}
+.me-menu > summary:hover,
+.me-menu[open] > summary {
+  border-color: var(--line);
+  background: var(--paper);
+}
+.me-caret {
+  flex: none;
+  color: var(--muted);
+}
+.me-menu[open] .me-caret {
+  rotate: 180deg;
+}
+.me-panel {
+  position: absolute;
+  top: calc(100% + var(--s2));
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: var(--s2);
+  width: 260px;
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-r);
+  background: var(--paper);
+  box-shadow: var(--shadow-high);
+}
+.me-panel p {
+  display: grid;
+  gap: 2px;
+  padding: var(--s2) var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.me-email {
+  font-weight: 600;
+}
+.me-role {
+  justify-self: start;
+  margin-top: var(--s1);
+  padding: 1px var(--s2);
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
+  color: var(--blue-deep);
+  font-weight: 600;
+}
+.me-panel button {
+  justify-content: flex-start;
+  width: 100%;
+}
+.me-panel button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+/* White panels on the pages styled here */
+:is([data-view='system'], [data-view='meeting']) > .part,
+[data-view='meeting'] > .page-head,
+[data-view='business'] .evidence .card,
+[data-view='business'] .names {
+  padding: var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-r);
+  background: var(--paper);
+  box-shadow: var(--panel-shadow);
+}
+:is([data-view='system'], [data-view='meeting']) > .part {
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+:is([data-view='system'], [data-view='meeting']) > .part > div:first-child p {
+  font-size: var(--t-sm);
+}
+/* Inputs: one height, a soft border, a clear ring on focus */
+:is([data-view='system'], [data-view='meeting'], [data-view='business'])
+  :is(input:not([type='checkbox']), select, textarea) {
+  border-color: #c5cce2;
+  border-radius: var(--r-sm);
+}
+:is([data-view='system'], [data-view='meeting'], [data-view='business'])
+  :is(input:not([type='checkbox']), select):not(textarea) {
+  min-height: var(--tap);
+}
+:is([data-view='system'], [data-view='meeting'], [data-view='business'])
+  :is(input:not([type='checkbox']), select, textarea):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 0;
+  border-color: var(--blue);
+  box-shadow: var(--ring);
+}
+
+/* System: one card per service and the background work */
+.adm-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: var(--s3);
+}
+.adm-health-card {
+  --accent: var(--edge);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-r);
+  background: var(--paper);
+  box-shadow:
+    inset 0 3px 0 var(--accent),
+    var(--panel-shadow);
+}
+.adm-health-card.ok {
+  --accent: #2fae6c;
+}
+.adm-health-card.bad {
+  --accent: var(--bad);
+}
+.adm-health-card.wait {
+  --accent: #e0a100;
+}
+.adm-health-card.busy {
+  --accent: var(--blue);
+}
+.adm-health-card > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm-health-card .badge {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.adm-health-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--plain-soft);
+  color: var(--muted);
+}
+.adm-health-card.ok .adm-health-icon {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.adm-health-card.bad .adm-health-icon {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.adm-health-card.wait .adm-health-icon {
+  background: var(--wait-soft);
+  color: var(--wait);
+}
+.adm-health-card.busy .adm-health-icon {
+  background: var(--busy-soft);
+  color: var(--blue-deep);
+}
+[data-view='system'] .figures {
+  gap: var(--s3);
+}
+[data-view='system'] .figures > div {
+  min-width: 120px;
+  padding: var(--s3) var(--s4);
+  border-radius: 12px;
+  background: var(--tint);
+}
+[data-view='system'] .figures dt::first-letter {
+  text-transform: uppercase;
+}
+[data-view='system'] .rows li:has(> .actions) {
+  padding: var(--s3) var(--s4);
+  border: 1px solid #f3c6cb;
+  border-radius: 12px;
+  background: #fff8f8;
+}
+[data-view='system'] .rows li:has(> .actions) + li {
+  margin-top: var(--s2);
+}
+[data-view='system'] .scroll {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+[data-view='system'] table :is(th, td):first-child {
+  padding-left: var(--s4);
+}
+[data-view='system'] th {
+  padding-top: var(--s3);
+  background: var(--tint);
+  font-size: 0.8125rem;
+  letter-spacing: 0.02em;
+}
+[data-view='system'] tbody tr:hover {
+  background: #fafbff;
+}
+[data-view='system'] .log li {
+  padding-inline: var(--s3);
+  border-radius: var(--r-sm);
+}
+[data-view='system'] .log li:nth-child(odd) {
+  background: var(--tint);
+}
+
+/* Meeting page: the header and the steps on one card, the recording, transcript and owners below */
+[data-view='meeting'] > .page-head {
+  padding-bottom: var(--s4);
+}
+[data-view='meeting'] > .page-head + .track {
+  margin-top: calc(var(--s5) * -1 - 1px);
+  padding: var(--s3) var(--s5) var(--s5);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 var(--panel-r) var(--panel-r);
+  background: var(--paper);
+  box-shadow: var(--panel-shadow);
+}
+[data-view='meeting'] > .page-head:has(+ .track) {
+  border-bottom: 0;
+  border-radius: var(--panel-r) var(--panel-r) 0 0;
+  box-shadow: none;
+}
+.meeting-recording .player {
+  gap: var(--s3);
+  padding: var(--s2) var(--s3) var(--s2) var(--s2);
+  border-color: var(--line);
+  background: linear-gradient(180deg, #fbfcff, var(--tint));
+}
+.player-play {
+  box-shadow: 0 6px 14px -6px rgb(47 75 255 / 0.7);
+}
+.player-play:focus-visible,
+.player-speed:focus-visible {
+  outline-offset: 3px;
+}
+.player-speed {
+  min-width: 52px;
+  background: var(--busy-soft);
+  border-color: transparent;
+  color: var(--blue-deep);
+}
+.player-speed:hover:not(:disabled) {
+  background: #dbe1ff;
+  border-color: transparent;
+}
+/* The seek bar: a thin track, filled up to where it has played (--at, see Player.tsx) */
+.player .player-seek,
+.player .player-seek:hover {
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+.player-seek::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--r-full);
+  background: linear-gradient(var(--blue), var(--blue)) 0 0 / var(--at, 0%) 100% no-repeat #d9def0;
+}
+.player-seek::-moz-range-track {
+  height: 6px;
+  border-radius: var(--r-full);
+  background: #d9def0;
+}
+.player-seek::-moz-range-progress {
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--blue);
+}
+.player-seek::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 1px 4px rgb(11 20 64 / 0.35);
+  appearance: none;
+}
+.player-seek::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 1px 4px rgb(11 20 64 / 0.35);
+}
+.player-seek:focus-visible {
+  outline: none;
+}
+.player-seek:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--ring);
+}
+/* The transcript reads like a page: a light inner card, labels as chips, comfortable lines */
+[data-view='meeting'] .transcript {
+  gap: var(--s4);
+  padding: var(--s4) var(--s5);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fcfdff;
+}
+[data-view='meeting'] .transcript > h3 {
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+[data-view='meeting'] .transcript > h3:not(:first-child) {
+  margin-top: var(--s3);
+}
+[data-view='meeting'] .transcript-text {
+  gap: var(--s4);
+  max-width: 75ch;
+}
+[data-view='meeting'] .transcript-part h4 {
+  width: fit-content;
+  margin-bottom: var(--s2);
+  padding: 1px 10px;
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
+  color: var(--blue-deep);
+  font-size: 0.8125rem;
+}
+[data-view='meeting'] .transcript-part p {
+  line-height: 1.75;
+}
+/* Owners: one card each, with the colour of its state on the left edge */
+[data-view='meeting'] .owners {
+  gap: var(--s3);
+}
+[data-view='meeting'] .owners > li {
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--edge);
+  border-radius: 12px;
+  background: var(--paper);
+}
+[data-view='meeting'] .owners > li + li {
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+[data-view='meeting'] .owners > li.ok {
+  border-left-color: #2fae6c;
+}
+[data-view='meeting'] .owners > li.bad {
+  border-left-color: var(--bad);
+}
+[data-view='meeting'] .owners > li.wait {
+  border-left-color: #e0a100;
+}
+[data-view='meeting'] .owners > li.busy {
+  border-left-color: var(--blue);
+}
+[data-view='meeting'] .owners .task header {
+  align-items: center;
+}
+[data-view='meeting'] .owners h3 {
+  font-size: var(--t-lg);
+}
+/* Deleting, set apart at the bottom in an outlined red section */
+.adm-danger-zone {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s4);
+  margin-top: var(--s3);
+  padding: var(--s5);
+  border: 1px solid #efb9bf;
+  border-radius: var(--panel-r);
+  background: #fff8f8;
+}
+.adm-danger-zone > div:first-child {
+  display: grid;
+  gap: var(--s1);
+}
+.adm-danger-zone h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--bad);
+  font-size: var(--t-md);
+}
+.adm-danger-zone .danger:not(:disabled) {
+  border-color: #e3a3aa;
+  background: var(--paper);
+  color: var(--bad);
+}
+.adm-danger-zone .danger:hover:not(:disabled) {
+  border-color: var(--bad);
+  background: var(--bad);
+  color: #fff;
+}
+
+/* Business page body: every section is a card with its title over a line */
+[data-view='business'] .columns,
+[data-view='business'] .columns > div {
+  gap: var(--s5);
+}
+[data-view='business'] .evidence .card > h2,
+[data-view='business'] .names > h2 {
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+[data-view='business'] .proof > div:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+[data-view='business'] .original {
+  padding: var(--s3) var(--s4);
+  border-left: 3px solid var(--line);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: var(--tint);
+  color: var(--muted);
+  line-height: 1.7;
+}
+/* "Check these points": a warning card with its icon; the button beside the list, or below it */
+.check-points > .notice.warn {
+  align-items: center;
+  padding: var(--s4) var(--s5);
+  border: 1px solid #f0d58c;
+  border-left: 4px solid #e0a100;
+  border-radius: var(--panel-r);
+  background: #fffaeb;
+  box-shadow: var(--panel-shadow);
+}
+.check-points > .notice ul {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--s2);
+}
+.adm-check-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--wait);
+}
+.adm-check-title svg {
+  flex: none;
+}
+.check-points > .notice > button:not(:disabled) {
+  border-color: #e7c66a;
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(11 20 64 / 0.06);
+}
+.check-points > .notice > button:hover:not(:disabled) {
+  border-color: var(--wait);
+  background: #fff4d1;
+}
+
+/* Website preview: one floating toolbar of even buttons; it wraps to two rows before it can overflow */
+.float-bar {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid rgb(11 20 64 / 0.08);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.94);
+  box-shadow:
+    0 1px 2px rgb(11 20 64 / 0.06),
+    0 14px 36px -14px rgb(11 20 64 / 0.32);
+}
+.float-bar :is(button, .button, select) {
+  min-height: 40px;
+}
+.float-bar .icon {
+  width: 40px;
+}
+.float-bar h1 {
+  padding-inline: var(--s1);
+}
+.float-bar .tabs {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--plain-soft);
+}
+.float-bar .tabs button {
+  width: 36px;
+  min-height: 34px;
+  border-radius: 9px;
+}
+.float-bar .tabs [aria-pressed='true'],
+.float-bar .tabs [aria-pressed='true']:hover:not(:disabled) {
+  background: var(--paper);
+  color: var(--blue-deep);
+  box-shadow: 0 1px 3px rgb(11 20 64 / 0.18);
+}
+.float-actions {
+  gap: 6px;
+  margin-left: 2px;
+  padding-left: var(--s2);
+  border-left: 1px solid var(--line);
+}
+.float-actions .primary:not(:disabled) {
+  box-shadow: 0 8px 18px -10px rgb(47 75 255 / 0.8);
+}
+.float-actions .warn-text {
+  border-radius: var(--r-sm);
+  background: var(--wait-soft);
+}
+@media (max-width: 1360px) {
+  .float-bar {
+    left: var(--s2);
+    right: var(--s2);
+    translate: none;
+    width: auto;
+  }
+  .float-bar h1 {
+    flex: 0 1 auto;
+  }
+  /* Hide the bar: at the end of the first row */
+  .float-bar > button:last-child {
+    margin-left: auto;
+  }
+  .float-actions {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+    padding: 6px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .full.phone .full-frame {
+    height: calc(100% - 140px);
+    margin-top: 120px;
+  }
+}
+
+/* Phones: no account chip; the navigation at the lower edge, frosted, with a tinted pill */
+@media (max-width: 720px) {
+  .me-menu {
+    display: none;
+  }
+  :is([data-view='system'], [data-view='meeting']) > .part,
+  [data-view='meeting'] > .page-head,
+  [data-view='business'] .evidence .card,
+  [data-view='business'] .names {
+    padding: var(--s4);
+  }
+  :is([data-view='system'], [data-view='meeting']) > .part {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-view='meeting'] > .page-head + .track {
+    margin-top: calc(var(--s5) * -1 - 1px);
+    padding: var(--s2) var(--s4) var(--s4);
+  }
+  [data-view='meeting'] .transcript {
+    padding: var(--s3) var(--s4);
+  }
+  [data-view='meeting'] .owners .task header {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  [data-view='meeting'] .owners .task header > .button {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .adm-health-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+    gap: var(--s2);
+  }
+  .adm-health-card {
+    padding: var(--s3);
+  }
+  .float-actions {
+    justify-content: flex-start;
+  }
+  .rail nav {
+    background: rgb(255 255 255 / 0.94);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 -10px 28px -20px rgb(11 20 64 / 0.4);
+  }
+  .rail nav a {
+    border-radius: 12px;
+    color: var(--muted);
+  }
+  .rail nav a.active {
+    background: var(--busy-soft);
+    color: var(--blue-deep);
+  }
+  .rail nav a.active svg {
+    color: var(--blue);
+  }
+}
+@media (max-width: 1000px) {
+  :is([data-view='system'], [data-view='meeting']) > .part {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Small movements only for those who have not asked for less */
+@media (prefers-reduced-motion: no-preference) {
+  .rail nav a,
+  .me-caret,
+  .adm-health-card,
+  .player-play,
+  .player-speed {
+    transition:
+      background var(--fast),
+      color var(--fast),
+      border-color var(--fast),
+      rotate var(--fast),
+      translate var(--fast) var(--ease),
+      box-shadow var(--fast);
+  }
+  .adm-health-card:hover {
+    translate: 0 -1px;
   }
 }

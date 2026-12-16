@@ -1,14 +1,25 @@
 import { isDateTitle, type MeetingBusiness, type SessionStatus, type SessionSummary } from '@kenyx/shared';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Pause, Play, Search } from 'lucide-react';
+import {
+  ChevronRight,
+  ClipboardList,
+  FileText,
+  Globe,
+  LoaderCircle,
+  Pause,
+  Play,
+  Search,
+  TriangleAlert,
+} from 'lucide-react';
 import { Fragment, useDeferredValue, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { SessionBadge } from '../../components/Badge.tsx';
 import { Mark } from '../../components/Mark.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
-import { Cards, Tabs, useTab } from '../../components/Tabs.tsx';
+import { Cards, Tabs, useTab, type Card } from '../../components/Tabs.tsx';
 import { Failure, Spinner } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
+import { useBackState } from '../../lib/back.ts';
 import { dateTime, duration } from '../../lib/labels.ts';
 import { useMeetings } from '../../lib/run.ts';
 import { useUser } from '../../lib/session.ts';
@@ -31,6 +42,14 @@ export const MEETING_TABS: { key: string; label: string; states: SessionStatus[]
   },
   { key: 'cancelled', label: 'Cancelled', states: ['CANCELLED'] },
 ];
+
+/** The icon and the line under the count of each summary card. */
+const CARD_LOOK: Record<string, Pick<Card, 'icon' | 'note'>> = {
+  review: { icon: <FileText />, note: { some: 'Waiting for you', none: 'All clear' } },
+  processing: { icon: <LoaderCircle />, note: { some: 'In progress', none: 'Nothing running' } },
+  ready: { icon: <Globe />, note: { some: 'Ready to share' } },
+  failed: { icon: <TriangleAlert />, note: { some: 'Needs a look', none: 'All clear' } },
+};
 
 /** Adds up the meetings per state for each tab. */
 export function countIn(counts: Partial<Record<SessionStatus, number>>, states: SessionStatus[] | null) {
@@ -70,7 +89,9 @@ export function Meetings() {
         <p className="muted">{role === 'OPERATOR' ? 'Your meetings' : 'All meetings of your organization'}</p>
       </PageHeader>
       <Cards
-        cards={tabs.filter((t) => t.key !== 'all' && t.key !== 'cancelled')}
+        cards={tabs
+          .filter((t) => t.key !== 'all' && t.key !== 'cancelled')
+          .map((t) => ({ ...t, ...CARD_LOOK[t.key] }))}
         selected={selected}
         onSelect={select}
       />
@@ -107,12 +128,33 @@ export function Meetings() {
 
 /** Leads to the admin entry of each meeting, or with `open` to the meeting itself. */
 export function MeetingList({ meetings, open }: { meetings: SessionSummary[]; open?: boolean }) {
+  const back = useBackState(useBackLabel());
+  const audio = meetings.some((m) => m.audio?.length);
   return (
-    <ul className={meetings.some((m) => m.audio?.length) ? 'list with-audio' : 'list'}>
+    <ul className={`list with-audio${audio ? '' : ' no-audio'}`}>
       {meetings.map((m) => (
-        <Row key={m.id} meeting={m} to={`${open ? '' : '/admin'}/meetings/${m.id}`} />
+        <Row key={m.id} meeting={m} to={`${open ? '' : '/admin'}/meetings/${m.id}`} back={back} />
       ))}
     </ul>
+  );
+}
+
+/** What the way back from a meeting says, by the page the list is on. */
+function useBackLabel() {
+  const { pathname } = useLocation();
+  return pathname.startsWith('/admin/meetings') ? 'Back to meetings' : 'Back to overview';
+}
+
+/**
+ * The meeting's own page in the admin panel, as a small link of its own beside the row's link (never
+ * inside it), in the same place as the meeting link of a business row.
+ */
+export function MeetingDetailsLink({ id, back }: { id: string; back?: unknown }) {
+  return (
+    <Link className="meeting-chip list-meeting" to={`/admin/meetings/${id}`} state={back}>
+      <ClipboardList size={16} aria-hidden />
+      <span>Meeting details</span>
+    </Link>
   );
 }
 
@@ -171,7 +213,7 @@ function Owners({ list, lead }: { list: MeetingBusiness[]; lead: boolean }) {
  * only the date, otherwise the title a person typed with the owners below it. The date and who ran
  * the meeting stay on the last line; a failure says why.
  */
-function Row({ meeting: m, to }: { meeting: SessionSummary; to: string }) {
+function Row({ meeting: m, to, back }: { meeting: SessionSummary; to: string; back: unknown }) {
   const heard = m.businesses ?? [];
   const byOwners = heard.length > 0 && isDateTitle(m.title);
   return (
@@ -193,6 +235,7 @@ function Row({ meeting: m, to }: { meeting: SessionSummary; to: string }) {
         <SessionBadge status={m.status} />
         <ChevronRight size={20} aria-hidden />
       </Link>
+      <MeetingDetailsLink id={m.id} back={back} />
       {!!m.audio?.length && <Listen title={m.title} recordings={m.audio} />}
     </li>
   );

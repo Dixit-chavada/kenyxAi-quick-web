@@ -89,15 +89,33 @@ export interface MeetingsSummaryDto {
   /** Meetings per state; states without meetings are left out */
   counts: Partial<Record<SessionStatus, number>>;
   /** Businesses whose name nobody has confirmed yet, newest first */
-  names: { businessId: string; sessionId: string; businessName: string | null; ownerName: string | null }[];
+  names: ({
+    businessId: string;
+    sessionId: string;
+    businessName: string | null;
+    ownerName: string | null;
+  } & SummaryFacts)[];
   /** Websites waiting for a decision, newest first */
-  websites: {
+  websites: ({
     websiteId: string;
     businessId: string;
+    /** The meeting the business was heard in. Optional until the server fills it. */
+    sessionId?: string;
     status: WebsiteStatus;
     businessName: string | null;
     ownerName: string | null;
-  }[];
+  } & SummaryFacts)[];
+}
+/** What an Overview row shows beside the business name. Optional until the server fills it. */
+export interface SummaryFacts {
+  /** The owner's mobile number as written for people */
+  mobile?: string | null;
+  area?: string | null;
+  meetingTitle?: string;
+  meetingAt?: string;
+  /** Points to check on the business page; 0 when none */
+  flagCount?: number;
+  nameUnconfirmed?: boolean;
 }
 export interface RecordingDto {
   id: string;
@@ -347,6 +365,9 @@ export interface PublishingRow extends WebsiteSummary {
   publicUrl: string | null;
   stage: PublishingStage;
   sessionId: string;
+  /** The title of the meeting the business was heard in, and when it was held */
+  meetingTitle: string;
+  meetingAt: string;
   ownerName: string | null;
   /** The owner's mobile number as written for people; null when none was heard */
   mobile: string | null;

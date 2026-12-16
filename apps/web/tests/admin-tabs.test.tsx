@@ -141,49 +141,111 @@ it('tabs move with the arrow keys, Home and End', async () => {
   expect(screen.getAllByRole('tab').filter((t) => t.tabIndex === 0)).toHaveLength(1);
 });
 
-it('Overview: cards and tabs for what needs attention, the first tab with something in it', async () => {
+it('Overview: All first and shown by default, then a tab per kind of work', async () => {
   show('/admin', <Overview />);
   const tabs = await screen.findByRole('tablist', { name: 'What needs attention' });
-  await screen.findByText('Visit a');
+  await screen.findAllByText('Visit a');
   expect(
     within(tabs)
       .getAllByRole('tab')
       .map((t) => t.textContent),
   ).toEqual([
+    'All4',
     'Transcripts to review1',
     'Names to confirm1',
     'Websites to review1',
     'Failed work1',
     'Recent meetings5',
   ]);
-  expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Transcripts to review1');
-  // A transcript to review leads to the meeting itself.
-  expect(screen.getByRole('link', { name: /Visit a/ }).getAttribute('href')).toBe('/meetings/a');
+  expect(screen.getByRole('tab', { selected: true }).textContent).toBe('All4');
+  // No card stands for All, so none is marked.
+  expect(
+    screen.getAllByRole('button', { name: /Show them/ }).filter((b) => b.className.includes(' on')),
+  ).toEqual([]);
+  // The groups in order, each with its rows; a meeting row opens the meeting's admin page.
+  const groups = within(screen.getByRole('tabpanel')).getAllByRole('region');
+  expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual([
+    'Transcripts to review',
+    'Names to confirm',
+    'Websites to review',
+    'Failed work',
+    'Recent meetings',
+  ]);
+  expect(
+    within(groups[0]!)
+      .getByRole('link', { name: /Visit a/ })
+      .getAttribute('href'),
+  ).toBe('/admin/meetings/a');
+  expect(within(groups[0]!).getByRole('link', { name: 'Meeting details' }).getAttribute('href')).toBe(
+    '/admin/meetings/a',
+  );
+  // Five recent meetings fit; no "See all" for them.
+  expect(screen.queryByRole('button', { name: /See all/ })).toBeNull();
 
   await userEvent.click(screen.getByRole('button', { name: 'Names to confirm: 1. Show them' }));
   expect(at).toBe('/admin?tab=names');
+  expect(screen.getByText('Approval waits until a person has confirmed the business name.')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Nayna Joshi Khakhra' }).getAttribute('href')).toBe(
     '/admin/businesses/b1',
+  );
+  expect(screen.getByRole('link', { name: 'Confirm name' }).getAttribute('href')).toBe(
+    '/admin/businesses/b1#name',
   );
 
   await userEvent.click(screen.getByRole('tab', { name: /Websites to review/ }));
   expect(screen.getByRole('link', { name: 'Shree Khodiyar Dairy' }).getAttribute('href')).toBe(
-    '/admin/websites/w1',
+    '/admin/businesses/b2',
   );
+  expect(screen.getByRole('link', { name: 'Open preview' }).getAttribute('href')).toBe('/admin/websites/w1');
 
   await userEvent.click(screen.getByRole('tab', { name: /Failed work/ }));
   expect(screen.getByRole('tabpanel').textContent).toContain('Visit d');
   expect(await screen.findByText('No background work has failed.')).toBeTruthy();
+
+  // Older addresses keep working.
+  cleanup();
+  show('/admin?tab=transcripts', <Overview />);
+  await screen.findByText('Visit a');
+  expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Transcripts to review1');
 });
 
-it('Overview: calm lines when nothing waits, and Recent meetings is first with something', async () => {
+it('Overview: a group longer than five rows leads to its tab', async () => {
+  vi.mocked(api.meetings).mockResolvedValue(
+    ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => meeting(id, 'COMPLETED')),
+  );
+  vi.mocked(api.meetingsSummary).mockResolvedValue({ counts: { COMPLETED: 7 }, names: [], websites: [] });
+  show('/admin', <Overview />);
+  await screen.findByText('Visit a');
+  const recent = screen.getByRole('region', { name: 'Recent meetings' });
+  expect(recent.querySelectorAll('.list li')).toHaveLength(5);
+  await userEvent.click(within(recent).getByRole('button', { name: 'See all 7' }));
+  expect(at).toBe('/admin?tab=recent');
+});
+
+it('Overview: calm lines when nothing waits', async () => {
   vi.mocked(api.meetings).mockResolvedValue([meeting('b', 'COMPLETED')]);
   vi.mocked(api.meetingsSummary).mockResolvedValue({ counts: { COMPLETED: 1 }, names: [], websites: [] });
   show('/admin', <Overview />, 'OPERATOR');
   await screen.findByText('Visit b');
-  expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Recent meetings1');
+  expect(screen.getByRole('tab', { selected: true }).textContent).toBe('All0');
+  // Only the recent meetings are shown under All.
+  expect(
+    within(screen.getByRole('tabpanel'))
+      .getAllByRole('region')
+      .map((g) => g.getAttribute('aria-label')),
+  ).toEqual(['Recent meetings']);
   expect(screen.getByText(/your meetings/)).toBeTruthy();
   await userEvent.click(screen.getByRole('tab', { name: /Websites to review/ }));
   expect(screen.getByText('No website is waiting for a decision.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Failed work: 0. Show them' }).className).not.toContain('bad');
+  const failed = screen.getByRole('button', { name: 'Failed work: 0. Show them' });
+  expect(failed.className).not.toContain('bad');
+  expect(failed.className).toContain('clear');
+
+  cleanup();
+  vi.mocked(api.meetings).mockResolvedValue([]);
+  vi.mocked(api.meetingsSummary).mockResolvedValue({ counts: {}, names: [], websites: [] });
+  show('/admin', <Overview />);
+  expect(
+    await screen.findByText('Nothing needs you right now. Record a meeting to get started.'),
+  ).toBeTruthy();
 });

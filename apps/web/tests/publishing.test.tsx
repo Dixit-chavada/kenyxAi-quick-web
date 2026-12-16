@@ -37,6 +37,8 @@ const row = (over: Partial<PublishingRow>): PublishingRow => ({
   publicUrl: null,
   stage: 'review',
   sessionId: 'm1',
+  meetingTitle: 'Visit at Vadodara GIDC',
+  meetingAt: '2026-12-15T09:00:00.000Z',
   ownerName: 'Jignesh Desai',
   mobile: '+91 98250 44556',
   generatedAt: '2026-12-15T10:30:00.000Z',
@@ -102,7 +104,14 @@ const business = {
   facts: [],
   research: [],
   sourceText: null,
-  website: { id: 'w1', status: 'AWAITING_REVIEW', slug: 's', version: 1, approvedVersion: null, publishedVersion: null },
+  website: {
+    id: 'w1',
+    status: 'AWAITING_REVIEW',
+    slug: 's',
+    version: 1,
+    approvedVersion: null,
+    publishedVersion: null,
+  },
 } as unknown as BusinessDto;
 
 let at = '';
@@ -202,8 +211,12 @@ it('lists generated websites in three tabs with the server’s counts', async ()
   expect(steel.textContent).toContain('2 points to check');
   expect(steel.textContent).toContain('Website');
   expect(within(steel).getByRole('link', { name: 'Name not confirmed' }).getAttribute('href')).toBe(
-    '/admin/businesses/b1',
+    '/admin/businesses/b1#name',
   );
+  // The meeting it came from, as a link of its own beside the row's links
+  const chip = within(steel).getByRole('link', { name: /Visit at Vadodara GIDC/ });
+  expect(chip.getAttribute('href')).toBe('/admin/meetings/m1');
+  expect(chip.parentElement!.closest('a')).toBeNull();
   expect(within(steel).getByRole('link', { name: 'Open preview' }).getAttribute('href')).toBe(
     '/admin/websites/w1',
   );
@@ -258,7 +271,7 @@ it('leads back from the preview to the Publishing tab it was opened from', async
 
 it('leads back to the overview tab', async () => {
   show('/admin?tab=websites');
-  await userEvent.click(await screen.findByRole('link', { name: 'Shreenathji Steel' }));
+  await userEvent.click(await screen.findByRole('link', { name: 'Open preview' }));
   expect(await backLink('Back to overview')).toBe('/admin?tab=websites');
 });
 
@@ -284,4 +297,35 @@ it('leads back to the business, and shows its whole path in the top bar', async 
 it('leads to the meetings when the preview was opened directly', async () => {
   show('/admin/websites/w1');
   expect(await backLink('Back to meetings')).toBe('/admin/meetings');
+});
+
+it('shows the meeting of each business as a link of its own, beside the row’s link', async () => {
+  vi.mocked(api.meetingsSummary).mockResolvedValue({
+    counts: {},
+    names: [
+      {
+        businessId: 'b1',
+        sessionId: 'm1',
+        businessName: 'Shreenathji Steel',
+        ownerName: 'Jignesh Desai',
+        mobile: '+91 98250 44556',
+        area: 'Vadodara',
+        meetingTitle: 'Meeting 2026-12-15 10:30',
+        meetingAt: '2026-12-15T05:00:00.000Z',
+        flagCount: 1,
+        nameUnconfirmed: true,
+      },
+    ],
+    websites: [],
+  });
+  show('/admin?tab=names');
+  const row = (await screen.findByRole('link', { name: 'Shreenathji Steel' })).closest('li')!;
+  expect(row.textContent).toContain('Jignesh Desai · +91 98250 44556 · Vadodara');
+  expect(row.textContent).toContain('1 point to check');
+  // A title that is only a date reads as the meeting and its date.
+  const chip = within(row).getByRole('link', { name: /^Meeting, / });
+  expect(chip.getAttribute('href')).toBe('/admin/meetings/m1');
+  expect(document.querySelector('a a')).toBeNull();
+  await userEvent.click(chip);
+  expect(at).toBe('/admin/meetings/m1');
 });

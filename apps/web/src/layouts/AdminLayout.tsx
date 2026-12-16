@@ -1,5 +1,5 @@
-import { Activity, ArrowLeft, Globe, House, Plus, Rows3, Users } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Activity, ArrowLeft, ChevronDown, Globe, House, Plus, Rows3, Users } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { PageTitle, type Heading } from '../lib/pageTitle.ts';
 import { useUser } from '../lib/session.ts';
@@ -23,13 +23,42 @@ function sectionOf(pathname: string) {
   );
 }
 
-/** The work tool for the team: its own navigation, a top bar, and a way back to recording. */
-export function AdminLayout() {
-  const { pathname } = useLocation();
+/** The kind of page shown, for page-specific styling: system, meeting, business, or the section. */
+function viewOf(pathname: string) {
+  if (/^\/admin\/meetings\/[^/]+/.test(pathname)) return 'meeting';
+  if (pathname.startsWith('/admin/businesses/')) return 'business';
+  return pathname.split('/')[2] || 'overview';
+}
+
+const ROLE_NAMES: Record<string, string> = {
+  ADMIN: 'Administrator',
+  REVIEWER: 'Reviewer',
+  OPERATOR: 'Operator',
+};
+
+/** Who is signed in, in the top bar; it opens to the account's email, role and Sign out. */
+function UserMenu() {
   const me = useUser();
-  const [heading, setHeading] = useState<Heading | null>(null);
-  const section = sectionOf(pathname);
-  const deeper = pathname.replace(/\/$/, '') !== section.to;
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: PointerEvent | KeyboardEvent) => {
+      const el = menu.current;
+      if (!el?.open) return;
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return;
+        el.open = false;
+        el.querySelector('summary')?.focus();
+      } else if (!el.contains(e.target as Node)) {
+        el.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, []);
   const initials = me.name
     .split(/\s+/)
     .map((w) => w[0])
@@ -37,9 +66,40 @@ export function AdminLayout() {
     .slice(0, 2)
     .toUpperCase();
   return (
+    <details ref={menu} className="me-menu">
+      <summary className="me" title={`${me.name}, ${me.organization}`}>
+        <span className="avatar" aria-hidden>
+          {initials}
+        </span>
+        <span>
+          <strong>{me.name}</strong>
+          <small>{me.organization}</small>
+        </span>
+        <ChevronDown className="me-caret" size={16} aria-hidden />
+      </summary>
+      <div className="me-panel">
+        <p>
+          <small className="muted">Signed in as</small>
+          <span className="me-email">{me.email}</span>
+          <small className="me-role">{ROLE_NAMES[me.role] ?? me.role}</small>
+        </p>
+        <SignOut />
+      </div>
+    </details>
+  );
+}
+
+/** The work tool for the team: its own navigation, a top bar, and a way back to recording. */
+export function AdminLayout() {
+  const { pathname } = useLocation();
+  const me = useUser();
+  const [heading, setHeading] = useState<Heading | null>(null);
+  const section = sectionOf(pathname);
+  const deeper = pathname.replace(/\/$/, '') !== section.to;
+  return (
     <>
       <header className="rail">
-        <Link to="/admin">
+        <Link className="rail-brand" to="/admin">
           <img src="/logo-horizontal.png" alt="KenyxAI admin panel" className="logo" />
         </Link>
         <RecordingLink />
@@ -57,7 +117,7 @@ export function AdminLayout() {
           <SignOut />
         </div>
       </header>
-      <main id="main" className="page work" tabIndex={-1}>
+      <main id="main" className="page work" data-view={viewOf(pathname)} tabIndex={-1}>
         <div className="topbar">
           <nav className="crumbs" aria-label="You are here">
             {deeper ? (
@@ -83,15 +143,7 @@ export function AdminLayout() {
               <Plus size={18} aria-hidden />
               <span>Record a meeting</span>
             </Link>
-            <p className="me" title={`${me.name}, ${me.organization}`}>
-              <span className="avatar" aria-hidden>
-                {initials}
-              </span>
-              <span>
-                <strong>{me.name}</strong>
-                <small>{me.organization}</small>
-              </span>
-            </p>
+            <UserMenu />
           </div>
         </div>
         <PageTitle value={setHeading}>

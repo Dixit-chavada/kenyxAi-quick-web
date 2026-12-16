@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AudioLines, ImageIcon, Layers, MessageCircle, PenLine, type LucideIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '../../components/Badge.tsx';
 import { Failure, Field, Part, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
-import { dateTime } from '../../lib/labels.ts';
+import { dateTime, type Tone } from '../../lib/labels.ts';
 import { PageHeader } from '../../components/PageHeader.tsx';
 
 export function System() {
@@ -13,6 +14,7 @@ export function System() {
       <PageHeader title="System">
         <p className="muted">Settings, services, background work, usage and the audit log.</p>
       </PageHeader>
+      <Health />
       <Settings />
       <WhatsAppSender />
       <Providers />
@@ -20,6 +22,84 @@ export function System() {
       <Usage />
       <Audit />
     </>
+  );
+}
+
+/** One service at a glance: an icon, its name, its state and one line about it. */
+function HealthCard({
+  Icon,
+  name,
+  tone,
+  state,
+  note,
+}: {
+  Icon: LucideIcon;
+  name: string;
+  tone: Tone;
+  state: string;
+  note: string;
+}) {
+  return (
+    <li className={`adm-health-card ${tone}`}>
+      <span className="adm-health-icon" aria-hidden>
+        <Icon size={20} />
+      </span>
+      <div>
+        <h3>{name}</h3>
+        <p className="muted small">{note}</p>
+      </div>
+      <Badge tone={tone} text={state} />
+    </li>
+  );
+}
+
+/** The state of every service and of the background work, read from the same answers as below. */
+function Health() {
+  const features = useQuery({ queryKey: ['features'], queryFn: api.features });
+  const wa = useQuery({ queryKey: ['whatsapp'], queryFn: api.whatsapp });
+  const queue = useQuery({ queryKey: ['queue'], queryFn: api.queue, refetchInterval: 10_000 });
+  if (!features.data && !wa.data && !queue.data) return null;
+  const f = features.data;
+  const service = (Icon: LucideIcon, name: string, x: NonNullable<typeof f>['stt'], needed: boolean) => (
+    <HealthCard
+      key={name}
+      Icon={Icon}
+      name={name}
+      tone={x.configured ? 'ok' : needed ? 'bad' : 'wait'}
+      state={x.configured ? 'Working' : 'Not set up'}
+      note={x.configured ? (x.provider ?? 'Connected') : needed ? 'Needed to make websites' : 'Optional'}
+    />
+  );
+  const count = (status: string) => queue.data?.counts.find((c) => c.status === status)?.count ?? 0;
+  const failed = count('FAILED') + count('PARTIALLY_COMPLETED');
+  const waiting = count('QUEUED') + count('RUNNING');
+  const slow = (queue.data?.oldestQueuedSeconds ?? 0) > 120;
+  return (
+    <section className="adm-health" aria-label="System health">
+      <ul className="adm-health-grid">
+        {f && service(AudioLines, 'Speech to text', f.stt, true)}
+        {f && service(PenLine, 'Website text', f.text, true)}
+        {f && service(ImageIcon, 'Images', f.image, false)}
+        {wa.data && (
+          <HealthCard
+            Icon={MessageCircle}
+            name="WhatsApp sender"
+            tone={wa.data.configured ? 'ok' : 'plain'}
+            state={wa.data.configured ? 'Set up' : 'Not set up'}
+            note={wa.data.configured ? (wa.data.senderDisplay ?? 'Business number') : 'Links open WhatsApp'}
+          />
+        )}
+        {queue.data && (
+          <HealthCard
+            Icon={Layers}
+            name="Background work"
+            tone={failed ? 'bad' : slow ? 'wait' : waiting ? 'busy' : 'ok'}
+            state={failed ? `${failed} failed` : slow ? 'Slow' : waiting ? `${waiting} working` : 'All done'}
+            note={`${count('COMPLETED')} finished${waiting ? ` · ${waiting} waiting or working` : ''}`}
+          />
+        )}
+      </ul>
+    </section>
   );
 }
 
