@@ -21,7 +21,8 @@ Fastify, PostgreSQL with Drizzle, and a job queue in PostgreSQL (no Redis to ope
    No website AI runs before the transcript is final.
 4. **Submit.** The transcript version is frozen and exactly one job is created (idempotency key).
 5. **Process.** For each owner separately: extract facts with quotes, check every quote against the
-   transcript, plan, create images, write content, check content, render a preview.
+   transcript, plan, create images, write content, check content, render a preview. Steps that do
+   not need each other run side by side (see Speed below).
 6. **Approve and publish.** Only reviewers and administrators. A published version stays fixed while a new
    one is prepared.
 
@@ -45,13 +46,28 @@ for services firms or product ideas, and only with an image provider: without on
 A failed photo is a warning and leaves that card with its icon; picture cards are used when more than
 half of a catalog's products have a picture.
 
+## Details nobody said
+
+Extraction (`extract-v7`) reads what the business does from every clue when the owner did not name
+the trade (goods, machines, customers, how the work runs), quoted and marked `medium` or `low` like
+any fact; names, products, numbers, places and prices are never made up this way. A website needs
+only what the business sells, makes or does (`missingDetails`: a description, a product or a trade).
+The name is not needed (a name made of facts is used, as the trade alone when no owner or place was
+said, flagged until confirmed), and neither is a phone number. A section about a business (its name,
+customers, workings, history, a plan or software to run it) without that detail is kept: its business
+is saved without a website, and the meeting screen asks the person who ran it only for what is
+missing (`POST /api/businesses/:id/details`). The answer is stored as an `operator_edit` fact, and the
+website, with demo software when the owner needs it, is then made. Only a section with nothing about a
+business is skipped; when every section is, the meeting screen says why and offers to edit the text.
+
 ## Demo software
 
 Extraction (`extract-v6`) also reads whether the owner needs software to run the business: quoted
 evidence, checked against the owner's section like every fact, gives `businesses.software`
 (`need`: `website`, `software` or `both`, default `website`). Only the team sees it, on the business
 page, where a reviewer can change it. For `software` or `both`, a separate structured call
-(`demo-v2`, operation `demo_app`) runs after the website content and returns a demo admin panel:
+(`demo-v2`, operation `demo_app`) starts as soon as the facts are known, runs beside the plan, the
+pictures and the copy, is joined into the same website version, and returns a demo admin panel:
 three to six business menus built from fixed blocks (KPIs, line, bar and donut charts, tables,
 status boards, kanban, schedule, timeline, progress, details, forms) with sample data only. Code
 fixes the sidebar (Dashboard first, Reports and Settings last), validates every block and stores the
@@ -73,9 +89,35 @@ and downloads as Markdown from the business page.
 
 - A fact is kept only if its quote is in that owner's section.
 - Phone digits come from the transcript. A missing number is `null`, and a number is public only if someone allows it.
-- Numbers, awards, certificates, history, guarantees and superlatives need a supporting fact.
+- Numbers, awards, certificates, history, guarantees and superlatives need a supporting fact. A time of
+  day counts as supported when the facts state the same time in any form ("6 AM" for "six in the
+  morning", "6 pm" for "18:00", "9:30" for "half past nine"); other numbers must appear as digits.
 - One owner's request never contains another owner's section.
 - The AI returns structured data. Trusted components render it; generated sites contain no scripts.
+
+## Speed
+
+A website with demo software used to take about five minutes, mostly waiting for one step after
+another. Now:
+
+- **Pictures beside the copy.** The plan's pictures need only the plan, so they are made while the
+  content is written. Product photos are made together once the copy is checked. At most
+  `IMAGE_CONCURRENCY` images (default 4, 1 to 8) are made at once per worker process, for all
+  websites together; a "too many requests" answer (HTTP 429) halves that number for a while (it grows
+  back after successes) and the image is tried again after a few seconds. Each image is still made at
+  most once per job, and a failed one is still a warning, never a failed website.
+- **Demo beside the website.** The demo software starts as soon as the facts are known and is joined
+  at the final save. A job that fails waits for work it started before it ends, so nothing writes
+  for a failed job and a retry finds the stored results.
+- **Cheaper checks.** When the content checks find problems, code first fixes what needs no writing
+  and changes nothing the website says (`pipeline/repair.ts`): a sentence repeated in a second
+  section is removed there, a question wrongly marked as added is unmarked when it cites a fact, a
+  third call-to-action band and questions beyond ten are dropped, details of an added product are
+  cleared. Each fix is kept only when the checks then find fewer problems and none they did not
+  find before; the checks themselves are as strict as ever. What is left goes back to Claude once:
+  only the sections the problems are in (and the page's SEO texts when they are named) when every
+  problem can be placed in one section and they are at most half of the website, otherwise the whole
+  website as before. An answer that does not fit those sections is replaced by the full repair.
 
 ## Tenant isolation
 

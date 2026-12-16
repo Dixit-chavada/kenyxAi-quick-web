@@ -3,7 +3,7 @@ import type { SessionDto } from '@kenyx/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
 import { Link, Outlet, useLocation, useMatch } from 'react-router-dom';
-import { Aurora, Backdrop, type Mood } from '../components/Backdrop.tsx';
+import { Aurora, Backdrop, useWorkShown, type Mood } from '../components/Backdrop.tsx';
 import { WORKING } from '../lib/run.ts';
 import { useUser } from '../lib/session.ts';
 import { recorder } from '../recorder/recorder.ts';
@@ -21,11 +21,14 @@ function useMood(): Mood {
   const meeting = useMatch('/meetings/:id')?.params.id;
   const status = useLoaded<SessionDto>(['meeting', meeting])?.status;
   const rec = useSyncExternalStore(recorder.subscribe, recorder.getState);
+  // The orb is on screen however the meeting was opened (a link, the admin panel, a reload, a transcript
+  // sent on by itself), so the background works with it.
+  const orb = useWorkShown();
   if (meeting && rec.sessionId === meeting) {
     if (rec.status === 'RECORDING') return 'listen';
     if (rec.status === 'STOPPING' || rec.status === 'FINALIZING_AUDIO') return 'work';
   }
-  if (status && WORKING.includes(status)) return 'work';
+  if (orb || (status && WORKING.includes(status))) return 'work';
   return !meeting || status === 'IDLE' ? 'calm' : 'still';
 }
 

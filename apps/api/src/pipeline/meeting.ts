@@ -1,4 +1,10 @@
-import { normalizeSections, ownerExtractionSchema, stripMarkers, suggestSections } from '@kenyx/shared';
+import {
+  normalizeSections,
+  ownerExtractionSchema,
+  placeOf,
+  stripMarkers,
+  suggestSections,
+} from '@kenyx/shared';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import { audit, metered } from '../context.ts';
 import * as t from '../db/schema.ts';
@@ -286,6 +292,7 @@ async function extractOwner(run: JobRun, item: JobItem, fullText: string): Promi
         description: record.data.description,
         industry: record.data.industry,
         structuredData: record.data,
+        area: placeOf(record.data.locations),
         stage: record.stage,
         software: record.software,
         reviewRequired: flags.length > 0,
@@ -307,10 +314,14 @@ async function extractOwner(run: JobRun, item: JobItem, fullText: string): Promi
       );
     }
     // A business being started, or an idea, gets suggested names when its website is made.
-    const blocked = websiteReadiness(
-      record.businessName ?? (record.stage !== 'existing' ? 'New business' : null),
-      record.data,
-    );
+    // Details nobody said are asked of the person who ran the meeting (the results show the
+    // questions); the website is made once they are added. Until then no website job runs for it.
+    const blocked = record.missing.length
+      ? `Waiting for details that were not said: ${record.missing.map((m) => m.question).join(' ')} They are asked on the meeting screen.`
+      : websiteReadiness(
+          record.businessName ?? (record.stage !== 'existing' ? 'New business' : null),
+          record.data,
+        );
     // Shown on the item at once; a website is still made, which keeps them (heardWarnings).
     const warnings = [...(blocked ? [blocked] : []), ...heard.map((f) => f.message)];
     await tx

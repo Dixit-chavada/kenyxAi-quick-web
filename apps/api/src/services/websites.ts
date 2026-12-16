@@ -1,10 +1,13 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import {
+  DEMO_ENTRY_PAGE,
   demoPages,
+  phoneLabel,
   suggestedItems,
   type AssetDto,
   type AuditDto,
-  type PublishingRow,
+  type PublishingDto,
+  type PublishingStage,
   type ReviewFlag,
   type ShareLinkDto,
   type UsageDto,
@@ -19,7 +22,7 @@ import * as t from '../db/schema.ts';
 import { AppError, conflict, notFound } from '../errors.ts';
 import { HEARD_NUMBER } from '../pipeline/heard.ts';
 import { currentVersion } from '../pipeline/website.ts';
-import { websiteReadiness } from '../pipeline/extraction.ts';
+import { NAME_NOT_CONFIRMED, websiteReadiness } from '../pipeline/extraction.ts';
 import { loadBusiness } from './businesses.ts';
 import { websiteSummary } from './jobs.ts';
 import { visibleTo } from './sessions.ts';
@@ -114,8 +117,12 @@ export async function websiteDetail(ctx: AppContext, actor: Actor, id: string): 
     const { w, b } = await loadWebsite(tx, actor, id);
     const version = await currentVersion(tx, id);
     const assetIds = Object.values(version?.assets ?? {});
+    // In the version's order (the plan's pictures, then products as a visitor meets them), however the
+    // images were made, side by side or one after another.
     const assets = assetIds.length
-      ? await tx.select().from(t.generatedAssets).where(inArray(t.generatedAssets.id, assetIds))
+      ? (await tx.select().from(t.generatedAssets).where(inArray(t.generatedAssets.id, assetIds))).sort(
+          (a, b) => assetIds.indexOf(a.id) - assetIds.indexOf(b.id),
+        )
       : [];
     const [job] = await tx
       .select({ id: t.processingJobs.id })
@@ -191,7 +198,11 @@ export async function requestGeneration(
   }
   return ctx.db.tenant(actor.tenantId, async (tx) => {
     const { b, w } = await loadBusiness(tx, actor, businessId);
-    const blocked = websiteReadiness(b.name, b.structuredData);
+    // A business being started may have no name yet: it gets suggested names, as in the meeting.
+    const blocked = websiteReadiness(
+      b.name ?? (b.stage !== 'existing' ? 'New business' : null),
+      b.structuredData,
+    );
     if (blocked) throw conflict('NOT_ENOUGH_DATA', blocked);
     if (b.status !== 'ACTIVE')
       throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
@@ -397,10 +408,17 @@ export async function shareWebsite(ctx: AppContext, actor: Actor, id: string): P
   const base = ctx.config.APP_BASE_URL.replace(/\/$/, '');
   return ctx.db.tenant(actor.tenantId, async (tx) => {
     const { w } = await loadWebsite(tx, actor, id, true);
+    // The demo software, when the version the link shows has one, opens under the same link.
+    const demo = (url: string, spec: WebsiteSpec | undefined) =>
+      spec?.demo_app ? { demoUrl: `${url}/app/${DEMO_ENTRY_PAGE}` } : {};
     const published = publicUrl(ctx, w);
     if (published) {
       await audit(tx, actor.tenantId, actor.userId, 'website.shared', 'website', id, { kind: 'published' });
-      return { url: published, expiresAt: null, kind: 'published' };
+      const [live] = await tx
+        .select({ spec: t.websiteVersions.websiteSpecification })
+        .from(t.websiteVersions)
+        .where(and(eq(t.websiteVersions.websiteId, id), eq(t.websiteVersions.version, w.publishedVersion!)));
+      return { url: published, expiresAt: null, kind: 'published', ...demo(published, live?.spec) };
     }
     const version = await currentVersion(tx, id);
     if (!version) throw conflict('INVALID_STATE', 'The website has not been generated yet.');
@@ -439,10 +457,12 @@ export async function shareWebsite(ctx: AppContext, actor: Actor, id: string): P
       version: version.version,
       reused: !!open,
     });
+    const url = `${base}/s/${shareToken(ctx, share!.id)}`;
     return {
-      url: `${base}/s/${shareToken(ctx, share!.id)}`,
+      url,
       expiresAt: share!.expiresAt.toISOString(),
       kind: 'share',
+      ...demo(url, version.websiteSpecification),
     };
   });
 }
@@ -518,29 +538,93 @@ export async function readSharedImage(ctx: AppContext, token: string, assetKey: 
   return ctx.storage.get(key);
 }
 
-export async function listPublishing(ctx: AppContext, actor: Actor): Promise<PublishingRow[]> {
+/**
+ * The stage of a website on the Publishing page. A website with a version online is online, even
+ * while a newer version waits for review; otherwise its current version is approved or not.
+ */
+export function publishingStage(w: Pick<Website, 'contentVersion' | 'approvedVersion' | 'publishedVersion'>) {
+  if (w.publishedVersion !== null) return 'online' as const;
+  return w.approvedVersion !== null && w.approvedVersion === w.contentVersion
+    ? ('approved' as const)
+    : ('review' as const);
+}
+
+/** How many rows the Publishing page lists; the counts are always over all of them. */
+export const PUBLISHING_LIMIT = 300;
+
+/**
+ * Every website generated successfully at least once (a website whose first generation failed or is
+ * still running has no version yet), at its latest version. Only current businesses: a business a
+ * corrected transcript replaced is left out, unless a version of its website is still online, so
+ * that it can still be taken offline here.
+ */
+export async function listPublishing(ctx: AppContext, actor: Actor): Promise<PublishingDto> {
   return ctx.db.tenant(actor.tenantId, async (tx) => {
+    const w = t.websites;
+    const b = t.businesses;
+    const where = and(
+      visibleTo(actor),
+      gt(w.contentVersion, 0),
+      or(eq(b.status, 'ACTIVE'), isNotNull(w.publishedVersion)),
+    );
+    const stage = sql<PublishingStage>`case
+      when ${w.publishedVersion} is not null then 'online'
+      when ${w.approvedVersion} = ${w.contentVersion} then 'approved'
+      else 'review' end`;
+    const tally = await tx
+      .select({ stage, n: count() })
+      .from(w)
+      .innerJoin(b, eq(b.id, w.businessId))
+      .innerJoin(t.meetingSessions, eq(t.meetingSessions.id, b.meetingSessionId))
+      .where(where)
+      .groupBy(stage);
+    const counts: Record<PublishingStage, number> = { review: 0, approved: 0, online: 0 };
+    for (const r of tally) counts[r.stage] = Number(r.n);
     const rows = await tx
-      .select({ w: t.websites, name: t.businesses.name })
-      .from(t.websites)
-      .innerJoin(t.businesses, eq(t.businesses.id, t.websites.businessId))
-      .innerJoin(t.meetingSessions, eq(t.meetingSessions.id, t.businesses.meetingSessionId))
-      .where(
-        and(
-          visibleTo(actor),
-          or(isNotNull(t.websites.approvedVersion), isNotNull(t.websites.publishedVersion)),
-        ),
+      .select({
+        w,
+        name: b.name,
+        sessionId: b.meetingSessionId,
+        reviewRequired: b.reviewRequired,
+        flags: b.flags,
+        owner: t.businessOwners.fullName,
+        normalized: t.businessOwners.contactNumberNormalized,
+        heard: t.businessOwners.contactNumberOriginal,
+        generatedAt: t.websiteVersions.createdAt,
+      })
+      .from(w)
+      .innerJoin(b, eq(b.id, w.businessId))
+      .innerJoin(t.meetingSessions, eq(t.meetingSessions.id, b.meetingSessionId))
+      .innerJoin(t.businessOwners, eq(t.businessOwners.id, b.businessOwnerId))
+      .leftJoin(
+        t.websiteVersions,
+        and(eq(t.websiteVersions.websiteId, w.id), eq(t.websiteVersions.version, w.contentVersion)),
       )
-      .orderBy(desc(t.websites.updatedAt))
-      .limit(200);
-    return rows.map(({ w, name }) => ({
-      ...websiteSummary(w),
-      businessId: w.businessId,
-      businessName: name,
-      approvedAt: w.approvedAt?.toISOString() ?? null,
-      publishedAt: w.publishedAt?.toISOString() ?? null,
-      publicUrl: publicUrl(ctx, w),
-    }));
+      .where(where)
+      .orderBy(desc(sql`coalesce(${t.websiteVersions.createdAt}, ${w.updatedAt})`), desc(w.id))
+      .limit(PUBLISHING_LIMIT);
+    return {
+      counts,
+      rows: rows.map((r) => {
+        const flags = Array.isArray(r.flags) ? r.flags : [];
+        const normalized = r.normalized?.trim() || null;
+        return {
+          ...websiteSummary(r.w),
+          businessId: r.w.businessId,
+          businessName: r.name,
+          approvedAt: r.w.approvedAt?.toISOString() ?? null,
+          publishedAt: r.w.publishedAt?.toISOString() ?? null,
+          publicUrl: publicUrl(ctx, r.w),
+          stage: publishingStage(r.w),
+          sessionId: r.sessionId,
+          ownerName: r.owner?.trim() || null,
+          mobile: normalized ? phoneLabel(normalized) : r.heard?.trim() || null,
+          generatedAt: r.generatedAt?.toISOString() ?? null,
+          flagCount: r.reviewRequired ? Math.max(1, flags.length) : 0,
+          nameUnconfirmed: flags.some((f) => f?.code === NAME_NOT_CONFIRMED),
+        };
+      }),
+    };
   });
 }
 

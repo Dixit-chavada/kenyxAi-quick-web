@@ -5,11 +5,14 @@ import { Badge } from '../../components/Badge.tsx';
 import { Failure, Field, Part, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
 import { dateTime } from '../../lib/labels.ts';
+import { PageHeader } from '../../components/PageHeader.tsx';
 
 export function System() {
   return (
     <>
-      <h1>System</h1>
+      <PageHeader title="System">
+        <p className="muted">Settings, services, background work, usage and the audit log.</p>
+      </PageHeader>
       <Settings />
       <WhatsAppSender />
       <Providers />

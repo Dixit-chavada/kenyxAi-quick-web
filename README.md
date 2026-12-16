@@ -63,17 +63,29 @@ meetings, retrying a failed transcription, publishing, the team and the system a
 
 ## Commands
 
-| Command                          | What it does                                                                    |
-| -------------------------------- | ------------------------------------------------------------------------------- |
-| `npm run check`                  | Format, lint, types, tests and build                                            |
-| `npm run test:e2e`               | Browser tests with a fake microphone (first: `npx playwright install chromium`) |
-| `npm run build` then `npm start` | Built app on `PORT`, web interface included                                     |
-| `npm run start:worker`           | Separate background worker (needs `DATABASE_URL`)                               |
-| `npm run db:generate`            | New migration after editing `apps/api/src/db/schema.ts`                         |
+| Command                          | What it does                                                                                        |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `npm run check`                  | Format, lint, types, tests and build                                                                |
+| `npm run test:e2e`               | Browser tests with a fake microphone (first: `npx playwright install chromium`), then `test:layout` |
+| `npm run test:layout`            | Layout QA of generated websites: every design variant at four widths, about 3 minutes               |
+| `npm run build` then `npm start` | Built app on `PORT`, web interface included                                                         |
+| `npm run start:worker`           | Separate background worker (needs `DATABASE_URL`)                                                   |
+| `npm run db:generate`            | New migration after editing `apps/api/src/db/schema.ts`                                             |
+
+The layout QA (`packages/site/qa`) renders a matrix of websites (each services style with the
+other design choices rotating, short and long text, few and many items, with and without pictures,
+plus saved real websites in `packages/site/qa/fixtures`) at 1440, 1024, 768 and 390 pixels with
+reduced motion, and measures each page in the browser: no sideways scrolling, readable text in every
+card, no tall empty cards, no clipped or overlapping text, no automatic hyphens in headings, and
+marquees that stand still as a plain row unless they really overflow. Failing sections are saved as
+pictures to `test-results/layout-qa/`. `QA_ONLY=<pattern>` runs some cases; `QA_SHOTS=<folder>` also
+saves full pages.
 
 The worker runs up to `WORKER_CONCURRENCY` jobs at once (default 3, 1 to 16), in the API or in each
 separate worker process. Transcriptions go first and, with more than one slot, one slot is kept for them,
 so the next customer's transcript is never stuck behind another customer's websites.
+Each process makes up to `IMAGE_CONCURRENCY` images at once (default 4, 1 to 8), for all websites
+together, and fewer for a while after the image provider answers "too many requests".
 
 Set `TEST_DATABASE_URL` to run the API tests on a real PostgreSQL server instead of the embedded one.
 The user needs the `CREATEDB` and `CREATEROLE` permissions; every test creates and drops its own database.

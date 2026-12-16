@@ -1,5 +1,9 @@
 import {
+  businessDataOf,
   JOB_STAGES,
+  missingDetails,
+  softwareInfoOf,
+  softwareUnclear,
   stageProgress,
   stripMarkers,
   type JobDto,
@@ -13,7 +17,12 @@ import { audit, type Actor, type AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { conflict, notFound } from '../errors.ts';
-import { getSession, latestTranscript } from './sessions.ts';
+import { explainFailure, failureText } from '../failures.ts';
+import { getSession, latestTranscript, setStatus } from './sessions.ts';
+
+/** The first `max` characters of a text, cut after a whole word. */
+const clipWords = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max).replace(/\s+\S*$/, '')}…`;
 
 const stageOrder = (stage: JobStage) => (JOB_STAGES as readonly string[]).indexOf(stage);
 
@@ -52,7 +61,7 @@ export async function jobDetail(ctx: AppContext, actor: Actor, id: string): Prom
       stage,
       progress: stageProgress(stage),
       attempts: job.attempts,
-      error: job.safeErrorMessage,
+      error: plain({ ...job, technical: job.technicalError }),
       canRetry: job.status === 'FAILED' || job.status === 'PARTIALLY_COMPLETED',
       items: items.map(({ item, business, owner }) => ({
         id: item.id,
@@ -62,12 +71,25 @@ export async function jobDetail(ctx: AppContext, actor: Actor, id: string): Prom
         businessId: item.businessId,
         status: item.status,
         stage: item.currentStage,
-        error: item.safeErrorMessage,
+        error: plain({ ...item, kind: job.kind }),
         warnings: item.warnings,
       })),
     };
   });
 }
+
+/** A stored error as a plain reason with what to do; null when nothing failed. */
+const plain = (e: {
+  errorCode: string | null;
+  safeErrorMessage: string | null;
+  technical?: string | null;
+  kind: string;
+}) =>
+  e.safeErrorMessage
+    ? failureText(
+        explainFailure({ code: e.errorCode, safe: e.safeErrorMessage, technical: e.technical, kind: e.kind }),
+      )
+    : null;
 
 /** Runs a failed job again. Finished owners and stored results are kept. */
 export async function retryJob(ctx: AppContext, actor: Actor, id: string): Promise<void> {
@@ -84,6 +106,9 @@ export async function retryJob(ctx: AppContext, actor: Actor, id: string): Promi
       if (latest?.id !== job.transcriptId) {
         throw conflict('SUPERSEDED', 'A newer transcript version replaced this submission.');
       }
+      // The meeting shows that it is working again at once, not "failed" until the worker starts.
+      const session = await getSession(tx, actor, job.meetingSessionId, true);
+      if (session.status !== 'PROCESSING') await setStatus(tx, session, 'PROCESSING');
     }
     await tx
       .update(t.processingJobs)
@@ -144,6 +169,35 @@ export async function sessionResults(ctx: AppContext, actor: Actor, sessionId: s
         s.uncertainStatements.forEach((u) => unassigned.push({ text: u.quote, reason: u.reason }));
       }
     }
+    // Details a website still needs and the interview did not give, asked on the meeting screen,
+    // with the start of the owner's own words; and websites being made after they were added.
+    const asking = rows.filter(({ b, w }) => !w && missingDetails(businessDataOf(b.structuredData)).length);
+    const words = new Map<string, string>();
+    for (const { b, s } of asking) {
+      const [tr] = await tx
+        .select({ text: t.transcripts.reviewedText })
+        .from(t.transcripts)
+        .where(eq(t.transcripts.id, s.transcriptId));
+      const said = stripMarkers(tr?.text.slice(s.startOffset, s.endOffset) ?? '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (said) words.set(b.id, clipWords(said, 220));
+    }
+    const making = rows.length
+      ? await tx
+          .select({ businessId: t.processingJobs.businessId })
+          .from(t.processingJobs)
+          .where(
+            and(
+              inArray(
+                t.processingJobs.businessId,
+                rows.map((r) => r.b.id),
+              ),
+              eq(t.processingJobs.kind, 'WEBSITE'),
+              inArray(t.processingJobs.status, ['QUEUED', 'RUNNING']),
+            ),
+          )
+      : [];
     return {
       sessionId,
       title: session.title,
@@ -161,6 +215,12 @@ export async function sessionResults(ctx: AppContext, actor: Actor, sessionId: s
         reviewRequired: b.reviewRequired,
         flags: b.flags,
         website: w ? websiteSummary(w) : null,
+        ...(softwareUnclear(softwareInfoOf(b.software)) && { askSoftware: true }),
+        ...(asking.some((r) => r.b.id === b.id) && {
+          missing: missingDetails(businessDataOf(b.structuredData)),
+          ...(words.has(b.id) && { heard: words.get(b.id) }),
+        }),
+        ...(making.some((m) => m.businessId === b.id) && { generating: true }),
       })),
       unassigned,
     };
@@ -185,7 +245,9 @@ export async function queueState(ctx: AppContext, actor: Actor): Promise<QueueDt
       .select({
         id: j.id,
         kind: j.kind,
-        error: j.safeErrorMessage,
+        code: j.errorCode,
+        safe: j.safeErrorMessage,
+        technical: j.technicalError,
         at: j.updatedAt,
         sessionId: j.meetingSessionId,
       })
@@ -196,7 +258,11 @@ export async function queueState(ctx: AppContext, actor: Actor): Promise<QueueDt
     return {
       counts,
       oldestQueuedSeconds: oldest?.at ? Math.round((Date.now() - oldest.at.getTime()) / 1000) : null,
-      failed: failed.map((f) => ({ ...f, at: f.at.toISOString() })),
+      failed: failed.map(({ code, safe, technical, ...f }) => ({
+        ...f,
+        error: plain({ errorCode: code, safeErrorMessage: safe, technical, kind: f.kind }),
+        at: f.at.toISOString(),
+      })),
     };
   });
 }

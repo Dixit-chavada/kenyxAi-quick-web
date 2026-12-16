@@ -17,12 +17,12 @@ describe('the WhatsApp message', () => {
       link: { url: SHARE, kind: 'share' },
     });
     expect(text).toBe(
-      `Hello Rahul, your website for Prime & Sons is ready: ${SHARE}\nThis preview link works for 7 days.`,
+      `Hello Rahul, we have prepared a website for Prime & Sons. Take a look: ${SHARE}\n\nIf you like it, we can make it live for your business. Learn more about us: https://www.kenyxai.com/\n\nThank you`,
     );
     const url = whatsappUrl('+91 98765-43210', text);
     expect(url.startsWith('https://wa.me/919876543210?text=')).toBe(true);
     expect(url).toContain('Prime%20%26%20Sons');
-    expect(url).toContain('%0AThis%20preview');
+    expect(url).toContain('%0A%0AIf%20you%20like');
     expect(decodeURIComponent(url.split('?text=')[1]!)).toBe(text);
   });
 
@@ -32,7 +32,9 @@ describe('the WhatsApp message', () => {
       businessName: 'Prime',
       link: { url: 'https://app.example/sites/prime', kind: 'published' },
     });
-    expect(text).toBe('Hello there, your website for Prime is ready: https://app.example/sites/prime');
+    expect(text).toBe(
+      'Hello there, we have prepared a website for Prime. Take a look: https://app.example/sites/prime\n\nIf you like it, we can make it live for your business. Learn more about us: https://www.kenyxai.com/\n\nThank you',
+    );
     expect(whatsappUrl(null, text)).toMatch(/^https:\/\/wa\.me\/\?text=Hello%20there/);
   });
 
@@ -42,7 +44,8 @@ describe('the WhatsApp message', () => {
       businessName: 'B'.repeat(500),
       link: { url: SHARE, kind: 'share' },
     });
-    expect(text.length).toBeLessThan(300);
+    // The template's fixed words add about 150 characters; the names stay capped.
+    expect(text.length).toBeLessThan(450);
   });
 });
 
@@ -118,7 +121,7 @@ describe('the Send on WhatsApp panel', () => {
     expect(screen.queryByText('Number not confirmed')).toBeNull();
     const message = screen.getByLabelText('Message');
     expect(message.textContent).toBe(
-      'Hello Rahul, your website for Prime Engineering is ready: [website link]\nThis preview link works for 7 days.',
+      'Hello Rahul, we have prepared a website for Prime Engineering. Take a look: [website link]\n\nIf you like it, we can make it live for your business. Learn more about us: https://www.kenyxai.com/\n\nThank you',
     );
     await userEvent.clear(field('Owner name'));
     await userEvent.type(field('Owner name'), 'Amit');
@@ -134,7 +137,7 @@ describe('the Send on WhatsApp panel', () => {
     show();
     await openPanel();
     expect(screen.getByLabelText('Message').textContent).toBe(
-      'Hello Rahul, your website for Prime Engineering is ready: https://app.example/sites/prime',
+      'Hello Rahul, we have prepared a website for Prime Engineering. Take a look: https://app.example/sites/prime\n\nIf you like it, we can make it live for your business. Learn more about us: https://www.kenyxai.com/\n\nThank you',
     );
   });
 
@@ -190,7 +193,7 @@ describe('the Send on WhatsApp panel', () => {
     expect(tab.opener).toBeNull();
     await waitFor(() => expect(tab.location.href).toMatch(/^https:\/\/wa\.me\/919876543210\?text=/));
     expect(decodeURIComponent(tab.location.href)).toContain(
-      `Hello Rahul, your website for Prime Engineering is ready: ${SHARE}`,
+      `Hello Rahul, we have prepared a website for Prime Engineering. Take a look: ${SHARE}\n\nIf you like it, we can make it live for your business. Learn more about us: https://www.kenyxai.com/\n\nThank you`,
     );
     expect(save).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -324,7 +327,7 @@ describe('sending from the WhatsApp Business number', () => {
     expect(screen.getByText(/Sent from \+91 98250 00000/)).toBeTruthy();
     // The approved template has no line about 7 days.
     expect(screen.getByLabelText('Message').textContent).toBe(
-      'Hello Rahul, your website for Prime Engineering is ready: [website link]',
+      'Hello Rahul, we have prepared a website for Prime Engineering. Take a look: [website link]\n\nIf you like it, we can make it live for your business. Learn more about us: https://www.kenyxai.com/\n\nThank you',
     );
     await userEvent.click(panelSend());
     expect(send).toHaveBeenCalledWith('w1', { to: '+919876543210', ownerName: 'Rahul Patel' });
@@ -351,7 +354,7 @@ describe('sending from the WhatsApp Business number', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open in WhatsApp instead' }));
     expect(open).toHaveBeenCalledWith('about:blank', '_blank');
     await waitFor(() => expect(tab.location.href).toMatch(/^https:\/\/wa\.me\/919876543210\?text=/));
-    expect(decodeURIComponent(tab.location.href)).toContain('This preview link works for 7 days.');
+    expect(decodeURIComponent(tab.location.href)).toContain('Learn more about us: https://www.kenyxai.com/');
   });
 
   it('keeps opening WhatsApp when the server has no sender set up', async () => {

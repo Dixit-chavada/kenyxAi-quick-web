@@ -34,7 +34,9 @@ test('sends the website on WhatsApp with a link that opens without sign-in', asy
   const number = panel.getByLabel('Mobile number');
   await expect(number).toHaveValue('');
   await expect(number).toBeFocused();
-  await expect(panel.getByLabel('Message')).toContainText('Hello Rahul, your website for Prime Engineering');
+  await expect(panel.getByLabel('Message')).toContainText(
+    'Hello Rahul, we have prepared a website for Prime Engineering. Take a look: [website link]',
+  );
   const submit = panel.getByRole('button', { name: 'Send on WhatsApp' });
   await number.fill('12345');
   await submit.click();
@@ -45,9 +47,9 @@ test('sends the website on WhatsApp with a link that opens without sign-in', asy
   await popup.waitForURL(/^https:\/\/wa\.me\/919825012345\?text=/);
   const sent = new URL(popup.url());
   const text = sent.searchParams.get('text')!;
-  expect(text).toMatch(/^Hello Rahul, your website for Prime Engineering is ready: /);
+  expect(text).toMatch(/^Hello Rahul, we have prepared a website for Prime Engineering\. Take a look: /);
   const shareUrl = /(http:\/\/127\.0\.0\.1:8190\/s\/[\w-]+)/.exec(text)![1]!;
-  expect(text).toContain('This preview link works for 7 days.');
+  expect(text).toContain('Learn more about us: https://www.kenyxai.com/');
   await popup.close();
   await expect(panel).toHaveCount(0);
   // Saved to the business: the panel now starts with that number. Escape closes it.

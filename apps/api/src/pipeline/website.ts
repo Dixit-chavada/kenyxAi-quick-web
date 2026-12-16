@@ -20,7 +20,7 @@ import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { AppError, describeError, notFound, ProviderError } from '../errors.ts';
 import type { NameCheck } from '../providers/types.ts';
-import { withRetry } from '../retry.ts';
+import { AdaptiveLimit, withRetry } from '../retry.ts';
 import {
   buildSpec,
   NOT_ENGLISH,
@@ -32,6 +32,7 @@ import {
 } from './checks.ts';
 import { assertRenders, demoWarning, generateDemo, wantsDemo, type DemoOutput } from './demo.ts';
 import { NAME_NOT_CONFIRMED, nameNotConfirmed, websiteReadiness } from './extraction.ts';
+import { fixDraft, mergeRepair, repairTargets } from './repair.ts';
 import { recentDesigns } from '../services/websites.ts';
 import { inTenant, setJobStage, type JobRun, type Outcome } from './job.ts';
 import {
@@ -49,6 +50,7 @@ import {
   PRODUCT_IMAGE_PROMPT_VERSION,
   productImagePrompt,
   repairUser,
+  sectionRepairUser,
 } from './prompts.ts';
 
 type Asset = typeof t.generatedAssets.$inferSelect;
@@ -261,249 +263,330 @@ export async function generateWebsite(
     stage: business.stage,
   };
 
-  // Tokens this generation used for the plan and the content, recorded with the version it made
-  const spent = { inputTokens: 0, outputTokens: 0, calls: 0 };
-  const generate = async <T>(
-    task: string,
-    system: string,
-    user: string,
-    schema: z.ZodType<T>,
-  ): Promise<T> => {
-    const result = await metered(
-      ctx,
-      ai,
-      { tenantId: job.tenantId, operation: task, jobId: job.id, businessId },
-      () => withRetry(() => ai.generate({ task, system, user, schema })),
-      (r) => ({ usage: r.usage }),
+  // Work that runs beside the next steps. Whatever happens, the job ends only after it has settled,
+  // so nothing keeps writing for a job that already failed, and a retry finds its results stored.
+  const pending: Promise<unknown>[] = [];
+  const early = <T>(work: Promise<T>): Promise<Settled<T>> => {
+    const settled = work.then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error }),
     );
-    spent.inputTokens += result.usage.inputTokens;
-    spent.outputTokens += result.usage.outputTokens;
-    spent.calls++;
-    return result.output;
+    pending.push(settled);
+    return settled;
   };
-  /** Runs an AI step once per job and stores its prompt and output. */
-  const step = async <T>(
-    kind: 'PLAN' | 'CONTENT',
-    promptVersion: string,
-    produce: () => Promise<{ output: T; prompt: string; validation: string[] }>,
-  ): Promise<T> => {
-    const [saved] = await inTenant(run, (tx) =>
-      tx
-        .select({ output: t.websitePrompts.output })
-        .from(t.websitePrompts)
-        .where(
-          and(
-            eq(t.websitePrompts.jobId, job.id),
-            eq(t.websitePrompts.businessId, businessId),
-            eq(t.websitePrompts.kind, kind),
-          ),
-        ),
-    );
-    if (saved) return saved.output as T;
-    const { output, prompt, validation } = await produce();
-    await inTenant(run, (tx) =>
-      tx
-        .insert(t.websitePrompts)
-        .values({
-          tenantId: job.tenantId,
+  // Demo software (an admin panel with sample data), only when the owner needs software. It needs
+  // only the facts, so it is made while the website is planned and written, and joined at the end.
+  const demoRun = wantsDemo(business.software)
+    ? early(
+        generateDemo(run, {
           businessId,
-          jobId: job.id,
-          kind,
-          promptVersion,
-          promptContent: prompt,
-          inputDataVersion: business.dataVersion,
-          provider: ai.name,
-          model: ai.model,
-          output,
-          validation,
-        })
-        .onConflictDoNothing(),
-    );
-    return output;
-  };
-
-  await stage('PLANNING_IMAGES');
-  const plan = await step<WebsitePlan>('PLAN', PLAN_PROMPT_VERSION, async () => {
-    const max = ctx.config.IMAGE_MAX_PER_WEBSITE;
-    const system = planSystem(max);
-    const user = planUser(input);
-    const draft = await generate('website_plan', system, user, websitePlanSchema);
-    return { output: normalizePlan(draft, max, check), prompt: `${system}\n\n${user}`, validation: [] };
-  });
-
-  const website = await inTenant(run, async (tx) => {
-    await tx
-      .insert(t.websites)
-      .values({ tenantId: job.tenantId, businessId, slug: slugFor(name) })
-      .onConflictDoNothing({ target: t.websites.businessId });
-    const [row] = await tx.select().from(t.websites).where(eq(t.websites.businessId, businessId));
-    return row!;
-  });
-
-  await stage('GENERATING_IMAGES');
-  const assets: Record<string, string> = {};
-  for (const image of plan.images) {
-    const asset = await produceAsset(run, {
-      websiteId: website.id,
-      businessId,
-      assetKey: image.asset_key,
-      prompt: imagePrompt(image),
-      aspectRatio: image.aspect_ratio,
-      purpose: image.purpose,
-      altText: image.alt_text,
-    });
-    assets[image.asset_key] = asset.id;
-    if (asset.status === 'FAILED') warnings.push(imageWarning(image.asset_key, asset.safeErrorMessage));
-  }
-
-  await stage('GENERATING_WEBSITE_CONTENT');
-  const draft = await step<WebsiteDraft>('CONTENT', CONTENT_PROMPT_VERSION, async () => {
-    const user = contentUser({ ...input, plan });
-    let output = await generate('website_content', CONTENT_SYSTEM, user, websiteDraftSchema);
-    const problems = checkDraft(output, check);
-    if (problems.length) {
-      const repair = repairUser(user, output, problems);
-      output = await generate('website_content', CONTENT_SYSTEM, repair, websiteDraftSchema);
-    }
-    return { output, prompt: `${CONTENT_SYSTEM}\n\n${user}`, validation: problems };
-  });
-
-  if (!draft.pages.length) {
-    throw new ProviderError(
-      'permanent',
-      'The AI did not produce any website pages. Please retry.',
-      'empty draft',
-    );
-  }
-  const phone = owner.contactPublic ? owner.contactNumberNormalized : null;
-  // What the AI added is listed to the reviewer from the spec itself (WebsiteDto.suggested).
-  const built = buildSpec(draft, plan, check, { phone });
-  warnings.push(...built.removed);
-
-  // A photo for each product card, in one style, made once the products are known. Only with an
-  // image provider: without one the cards keep their icons and nothing else changes. A failed photo
-  // leaves its card with the icon and never fails the website.
-  if (ctx.providers.image) {
-    const products = productPictures(built.spec, {
-      max: ctx.config.PRODUCT_IMAGE_MAX,
-      idea,
-      taken: plan.images.map((i) => i.asset_key),
-    });
-    if (products.pictures.length) {
-      await stage('GENERATING_IMAGES');
-      for (const p of products.pictures) {
-        const asset = await produceAsset(run, {
-          websiteId: website.id,
-          businessId,
-          assetKey: p.asset_key,
-          prompt: productImagePrompt(p),
-          aspectRatio: '4:3',
-          purpose: 'product card',
-          altText: p.alt,
-          promptVersion: PRODUCT_IMAGE_PROMPT_VERSION,
-        });
-        assets[p.asset_key] = asset.id;
-        if (asset.status === 'FAILED') warnings.push(imageWarning(p.asset_key, asset.safeErrorMessage));
-      }
-      built.spec = products.spec;
-    }
-  }
-
-  await stage('VALIDATING_WEBSITE');
-  // The plan's art direction says what suits the business; the variety rules still decide.
-  const prefer = {
-    look: plan.look,
-    palettes: plan.palettes,
-    heroes: plan.heroes,
-    fonts: plan.fonts,
-    motifs: plan.motifs,
-    services: plan.services_style ? [plan.services_style] : [],
-  };
-
-  // Demo software (an admin panel with sample data), only when the owner needs software. Its failure
-  // never fails the website: the reviewer is told, and can ask for the demo again.
-  let demo: DemoOutput | null = null;
-  if (wantsDemo(business.software)) {
-    try {
-      demo = await generateDemo(run, {
-        businessId,
-        businessName: name,
-        facts,
-        software: business.software!,
-        industry: research.industry,
-        stage: business.stage,
-        dataVersion: business.dataVersion,
-      });
-    } catch (err) {
-      run.assertOwned();
-      ctx.log.warn({ err, jobId: job.id }, 'demo software failed');
-      warnings.push(demoWarning(describeError(err).safe));
-    }
-  }
-
-  await stage('CREATING_PREVIEWS');
-  // The look is chosen in code to differ from the tenant's other websites, above all those of the
-  // same meeting and industry. A regeneration takes a fresh design, different from the current one.
-  // Websites are generated at the same time (owners of one meeting, other meetings), so the design is
-  // chosen and stored in one transaction under a lock per organization: each choice sees the ones
-  // made before it. Only database work and code run inside it, no provider call.
-  await inTenant(run, async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`website-design:${job.tenantId}`}))`);
-    const used = await recentDesigns(tx, job.tenantId, businessId, business.meetingSessionId);
-    const current = (await currentVersion(tx, website.id))?.websiteSpecification.design;
-    const design = chooseDesign(built.spec.theme.template_key, businessId, used, { avoid: current, prefer });
-    let spec = websiteSpecSchema.parse({ ...built.spec, design });
-    if (demo) {
-      try {
-        const withDemo = websiteSpecSchema.parse({ ...spec, demo_app: demo.app });
-        assertRenders(withDemo);
-        spec = withDemo;
-      } catch (err) {
-        ctx.log.warn({ err, jobId: job.id }, 'demo software could not be drawn');
-        demo = null;
-        warnings.push(demoWarning('it could not be drawn.'));
-      }
-    }
-    // The repair round asked for a complete site; say so if the checks still left it short.
-    const short = depthProblems(spec.pages, idea);
-    if (short.length)
-      warnings.push(
-        `The website is shorter than usual: ${short.map((p) => p.replace('site depth: ', '')).join('; ')}.`,
+          businessName: name,
+          facts,
+          software: business.software!,
+          industry: research.industry,
+          stage: business.stage,
+          dataVersion: business.dataVersion,
+        }),
+      )
+    : null;
+  try {
+    // Tokens this generation used for the plan and the content, recorded with the version it made
+    const spent = { inputTokens: 0, outputTokens: 0, calls: 0 };
+    const generate = async <T>(
+      task: string,
+      system: string,
+      user: string,
+      schema: z.ZodType<T>,
+    ): Promise<T> => {
+      const result = await metered(
+        ctx,
+        ai,
+        { tenantId: job.tenantId, operation: task, jobId: job.id, businessId },
+        () => withRetry(() => ai.generate({ task, system, user, schema })),
+        (r) => ({ usage: r.usage }),
       );
-    for (const page of spec.pages)
-      renderSitePage({ spec, page: page.slug, basePath: '', assetUrl: () => null });
-    const [done] = await tx
-      .select({ id: t.websiteVersions.id })
-      .from(t.websiteVersions)
-      .where(and(eq(t.websiteVersions.websiteId, website.id), eq(t.websiteVersions.jobId, job.id)));
-    if (done) return;
-    const version = await addVersion(tx, website.id, {
-      spec,
-      assets,
-      dataVersion: business.dataVersion,
-      warnings,
-      source: 'GENERATED',
-      jobId: job.id,
+      spent.inputTokens += result.usage.inputTokens;
+      spent.outputTokens += result.usage.outputTokens;
+      spent.calls++;
+      return result.output;
+    };
+    /** Runs an AI step once per job and stores its prompt and output. */
+    const step = async <T>(
+      kind: 'PLAN' | 'CONTENT',
+      promptVersion: string,
+      produce: () => Promise<{ output: T; prompt: string; validation: string[] }>,
+    ): Promise<T> => {
+      const [saved] = await inTenant(run, (tx) =>
+        tx
+          .select({ output: t.websitePrompts.output })
+          .from(t.websitePrompts)
+          .where(
+            and(
+              eq(t.websitePrompts.jobId, job.id),
+              eq(t.websitePrompts.businessId, businessId),
+              eq(t.websitePrompts.kind, kind),
+            ),
+          ),
+      );
+      if (saved) return saved.output as T;
+      const { output, prompt, validation } = await produce();
+      await inTenant(run, (tx) =>
+        tx
+          .insert(t.websitePrompts)
+          .values({
+            tenantId: job.tenantId,
+            businessId,
+            jobId: job.id,
+            kind,
+            promptVersion,
+            promptContent: prompt,
+            inputDataVersion: business.dataVersion,
+            provider: ai.name,
+            model: ai.model,
+            output,
+            validation,
+          })
+          .onConflictDoNothing(),
+      );
+      return output;
+    };
+
+    await stage('PLANNING_IMAGES');
+    const plan = await step<WebsitePlan>('PLAN', PLAN_PROMPT_VERSION, async () => {
+      const max = ctx.config.IMAGE_MAX_PER_WEBSITE;
+      const system = planSystem(max);
+      const user = planUser(input);
+      const draft = await generate('website_plan', system, user, websitePlanSchema);
+      return { output: normalizePlan(draft, max, check), prompt: `${system}\n\n${user}`, validation: [] };
     });
-    if (demo) {
+
+    const website = await inTenant(run, async (tx) => {
       await tx
-        .update(t.businesses)
-        .set({ software: { ...business.software!, requirements: demo.requirements } })
-        .where(eq(t.businesses.id, businessId));
-    }
-    await audit(tx, job.tenantId, job.createdByUserId, 'website.generated', 'website', website.id, {
-      version,
-      aiCalls: spent.calls,
-      inputTokens: spent.inputTokens,
-      outputTokens: spent.outputTokens,
-      ...(demo && {
-        demoCalls: demo.tokens.calls,
-        demoInputTokens: demo.tokens.inputTokens,
-        demoOutputTokens: demo.tokens.outputTokens,
-      }),
+        .insert(t.websites)
+        .values({ tenantId: job.tenantId, businessId, slug: slugFor(name) })
+        .onConflictDoNothing({ target: t.websites.businessId });
+      const [row] = await tx.select().from(t.websites).where(eq(t.websites.businessId, businessId));
+      return row!;
     });
-  });
-  return warnings;
+
+    // The plan's pictures need only the plan, so they are made while the copy is written.
+    let scenesDone = false;
+    const scenes = early(
+      settleAll(
+        plan.images.map((image) =>
+          produceAsset(run, {
+            websiteId: website.id,
+            businessId,
+            assetKey: image.asset_key,
+            prompt: imagePrompt(image),
+            aspectRatio: image.aspect_ratio,
+            purpose: image.purpose,
+            altText: image.alt_text,
+          }),
+        ),
+      ).finally(() => (scenesDone = true)),
+    );
+
+    await stage('GENERATING_WEBSITE_CONTENT');
+    const draft = await step<WebsiteDraft>('CONTENT', CONTENT_PROMPT_VERSION, async () => {
+      const user = contentUser({ ...input, plan });
+      let output: WebsiteDraft = await generate('website_content', CONTENT_SYSTEM, user, websiteDraftSchema);
+      const problems = checkDraft(output, check);
+      if (problems.length) {
+        // What code can fix needs no second call. The rest goes back to the AI once: only the sections
+        // it is in when that is safe, otherwise the whole website as before.
+        const fixed = fixDraft(output, check, problems);
+        output = fixed.draft;
+        let repair: 'none' | 'sections' | 'website' = 'none';
+        if (fixed.problems.length) {
+          const targets = repairTargets(output, fixed.problems);
+          const answer =
+            targets &&
+            (await generate(
+              'website_content',
+              CONTENT_SYSTEM,
+              sectionRepairUser(user, output, fixed.problems, targets),
+              websiteDraftSchema,
+            ));
+          const merged = targets && answer ? mergeRepair(output, answer, targets) : null;
+          repair = merged ? 'sections' : 'website';
+          output =
+            merged ??
+            (await generate(
+              'website_content',
+              CONTENT_SYSTEM,
+              repairUser(user, output, fixed.problems),
+              websiteDraftSchema,
+            ));
+        }
+        ctx.log.info(
+          { jobId: job.id, businessId, problems: problems.length, fixedInCode: fixed.fixed, repair },
+          'website content checked',
+        );
+      }
+      return { output, prompt: `${CONTENT_SYSTEM}\n\n${user}`, validation: problems };
+    });
+
+    if (!scenesDone) await stage('GENERATING_IMAGES');
+    const made = await scenes;
+    if (!made.ok) throw made.error;
+    const assets: Record<string, string> = {};
+    plan.images.forEach((image, i) => {
+      const asset = made.value[i]!;
+      assets[image.asset_key] = asset.id;
+      if (asset.status === 'FAILED') warnings.push(imageWarning(image.asset_key, asset.safeErrorMessage));
+    });
+
+    if (!draft.pages.length) {
+      throw new ProviderError(
+        'permanent',
+        'The AI did not produce any website pages. Please retry.',
+        'empty draft',
+      );
+    }
+    const phone = owner.contactPublic ? owner.contactNumberNormalized : null;
+    // What the AI added is listed to the reviewer from the spec itself (WebsiteDto.suggested).
+    const built = buildSpec(draft, plan, check, { phone });
+    warnings.push(...built.removed);
+
+    // A photo for each product card, in one style, made once the products are known. Only with an
+    // image provider: without one the cards keep their icons and nothing else changes. A failed photo
+    // leaves its card with the icon and never fails the website.
+    if (ctx.providers.image) {
+      const products = productPictures(built.spec, {
+        max: ctx.config.PRODUCT_IMAGE_MAX,
+        idea,
+        taken: plan.images.map((i) => i.asset_key),
+      });
+      if (products.pictures.length) {
+        await stage('GENERATING_IMAGES');
+        // At the same time, as many as the image limit allows; listed in the order a visitor meets them.
+        const photos = await settleAll(
+          products.pictures.map((p) =>
+            produceAsset(run, {
+              websiteId: website.id,
+              businessId,
+              assetKey: p.asset_key,
+              prompt: productImagePrompt(p),
+              aspectRatio: '4:3',
+              purpose: `Product: ${p.title}`,
+              altText: p.alt,
+              promptVersion: PRODUCT_IMAGE_PROMPT_VERSION,
+            }),
+          ),
+        );
+        products.pictures.forEach((p, i) => {
+          const asset = photos[i]!;
+          assets[p.asset_key] = asset.id;
+          if (asset.status === 'FAILED') warnings.push(imageWarning(p.asset_key, asset.safeErrorMessage));
+        });
+        built.spec = products.spec;
+      }
+    }
+
+    await stage('VALIDATING_WEBSITE');
+    // The plan's art direction says what suits the business; the variety rules still decide.
+    const prefer = {
+      look: plan.look,
+      palettes: plan.palettes,
+      heroes: plan.heroes,
+      fonts: plan.fonts,
+      motifs: plan.motifs,
+      services: plan.services_style ? [plan.services_style] : [],
+    };
+
+    // The demo software started above. Its failure never fails the website: the reviewer is told, and
+    // can ask for the demo again.
+    let demo: DemoOutput | null = null;
+    if (demoRun) {
+      const result = await demoRun;
+      if (result.ok) demo = result.value;
+      else {
+        run.assertOwned();
+        ctx.log.warn({ err: result.error, jobId: job.id }, 'demo software failed');
+        warnings.push(demoWarning(describeError(result.error).safe));
+      }
+    }
+
+    await stage('CREATING_PREVIEWS');
+    // The look is chosen in code to differ from the tenant's other websites, above all those of the
+    // same meeting and industry. A regeneration takes a fresh design, different from the current one.
+    // Websites are generated at the same time (owners of one meeting, other meetings), so the design is
+    // chosen and stored in one transaction under a lock per organization: each choice sees the ones
+    // made before it. Only database work and code run inside it, no provider call.
+    await inTenant(run, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`website-design:${job.tenantId}`}))`);
+      const used = await recentDesigns(tx, job.tenantId, businessId, business.meetingSessionId);
+      const current = (await currentVersion(tx, website.id))?.websiteSpecification.design;
+      const design = chooseDesign(built.spec.theme.template_key, businessId, used, {
+        avoid: current,
+        prefer,
+      });
+      let spec = websiteSpecSchema.parse({ ...built.spec, design });
+      if (demo) {
+        try {
+          const withDemo = websiteSpecSchema.parse({ ...spec, demo_app: demo.app });
+          assertRenders(withDemo);
+          spec = withDemo;
+        } catch (err) {
+          ctx.log.warn({ err, jobId: job.id }, 'demo software could not be drawn');
+          demo = null;
+          warnings.push(demoWarning('it could not be drawn.'));
+        }
+      }
+      // The repair round asked for a complete site; say so if the checks still left it short.
+      const short = depthProblems(spec.pages, idea);
+      if (short.length)
+        warnings.push(
+          `The website is shorter than usual: ${short.map((p) => p.replace('site depth: ', '')).join('; ')}.`,
+        );
+      for (const page of spec.pages)
+        renderSitePage({ spec, page: page.slug, basePath: '', assetUrl: () => null });
+      const [done] = await tx
+        .select({ id: t.websiteVersions.id })
+        .from(t.websiteVersions)
+        .where(and(eq(t.websiteVersions.websiteId, website.id), eq(t.websiteVersions.jobId, job.id)));
+      if (done) return;
+      const version = await addVersion(tx, website.id, {
+        spec,
+        assets,
+        dataVersion: business.dataVersion,
+        warnings,
+        source: 'GENERATED',
+        jobId: job.id,
+      });
+      if (demo) {
+        await tx
+          .update(t.businesses)
+          .set({ software: { ...business.software!, requirements: demo.requirements } })
+          .where(eq(t.businesses.id, businessId));
+      }
+      await audit(tx, job.tenantId, job.createdByUserId, 'website.generated', 'website', website.id, {
+        version,
+        aiCalls: spent.calls,
+        inputTokens: spent.inputTokens,
+        outputTokens: spent.outputTokens,
+        ...(demo && {
+          demoCalls: demo.tokens.calls,
+          demoInputTokens: demo.tokens.inputTokens,
+          demoOutputTokens: demo.tokens.outputTokens,
+        }),
+      });
+    });
+    return warnings;
+  } finally {
+    await Promise.all(pending);
+  }
+}
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/** Waits for every promise; then fails with the first failure, if any. */
+async function settleAll<T>(list: Promise<T>[]): Promise<T[]> {
+  const results = await Promise.allSettled(list);
+  const failed = results.find((r) => r.status === 'rejected');
+  if (failed) throw failed.reason;
+  return results.map((r) => (r as PromiseFulfilledResult<T>).value);
 }
 
 const imageWarning = (key: string, reason: string | null) =>
@@ -519,6 +602,17 @@ interface AssetRequest {
   altText: string;
   /** The prompt's version, when it is not the plan's scene prompt */
   promptVersion?: string;
+}
+
+/**
+ * Images made at the same time by this process, per image provider and for all websites together, so
+ * that several websites at once do not run into the provider's rate limit.
+ */
+const imageLimits = new WeakMap<object, AdaptiveLimit>();
+function imageLimit(provider: object, max: number): AdaptiveLimit {
+  let limit = imageLimits.get(provider);
+  if (!limit) imageLimits.set(provider, (limit = new AdaptiveLimit(max)));
+  return limit;
 }
 
 /** Creates one image at most once per job. A failure is recorded and never blocks the website. */
@@ -568,7 +662,16 @@ async function produceAsset(run: JobRun, request: AssetRequest): Promise<Asset> 
         jobId: job.id,
         businessId: request.businessId,
       },
-      () => withRetry(() => provider.generateImage({ prompt: request.prompt, aspectRatio })),
+      () => {
+        const limit = imageLimit(provider, ctx.config.IMAGE_CONCURRENCY);
+        // A rate limit waits seconds before the next try, and lowers the number of images at once.
+        return withRetry(
+          () => limit.run(() => provider.generateImage({ prompt: request.prompt, aspectRatio })),
+          3,
+          800,
+          5_000,
+        );
+      },
       () => ({ images: 1 }),
     );
     // Re-encoding proves it is an image, strips metadata and keeps pages fast.

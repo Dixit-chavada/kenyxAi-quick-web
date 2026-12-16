@@ -22,7 +22,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:e2e": "npm run build -w @kenyx/web && playwright test",
+    "test:e2e": "npm run build -w @kenyx/web && playwright test && npm run test:layout",
+    "test:layout": "playwright test -c playwright.layout.config.ts",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {

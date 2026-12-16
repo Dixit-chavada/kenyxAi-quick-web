@@ -45,6 +45,9 @@ const envSchema = z.object({
   IMAGE_MAX_PER_WEBSITE: int(4),
   // Product photos for catalog cards, made after the copy; 0 turns them off. Each is one more image.
   PRODUCT_IMAGE_MAX: z.preprocess(blank, z.coerce.number().int().min(0).max(16).default(8)),
+  // Images made at the same time by one worker process, for all websites together (1-8). Fewer are
+  // sent for a while after the image provider answers "too many requests".
+  IMAGE_CONCURRENCY: z.preprocess(blank, z.coerce.number().int().min(1).max(8).default(4)),
   // Optional search of public web pages about each business, with Claude. Costs extra.
   BUSINESS_RESEARCH: flag(false),
   BUSINESS_RESEARCH_MODEL: str,
@@ -71,6 +74,14 @@ const envSchema = z.object({
       .string()
       .regex(/^[a-z0-9_]+$/)
       .optional(),
+  ),
+  /** Sent instead when the website has demo software: four values, the demo link last. Same language. */
+  WHATSAPP_TEMPLATE_SOFTWARE_NAME: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^[a-z0-9_]+$/)
+      .default('kenyx_ai_web_software'),
   ),
   WHATSAPP_TEMPLATE_LANGUAGE: z.preprocess(blank, z.string().default('en')),
   WHATSAPP_API_VERSION: z.preprocess(

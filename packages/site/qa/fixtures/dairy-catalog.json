@@ -1,0 +1,296 @@
+{
+  "pages": [
+    {
+      "slug": "home",
+      "sections": [
+        {
+          "type": "hero",
+          "eyebrow": "Dairy in Lunawada",
+          "fact_ids": ["f1", "f3", "f4", "f5", "f6"],
+          "headline": "Milk and milk products for homes in Lunawada",
+          "image_key": "hero_main",
+          "subheadline": "Gokul Dairy is a local dairy in Lunawada for daily milk and milk products. The shop is open in the morning and the evening, so you can pick up what you need around your day."
+        },
+        {
+          "type": "catalog",
+          "intro": "Milk and milk products are what Gokul Dairy is about. Here are the kinds of dairy items a Lunawada household looks for every day.",
+          "items": [
+            {
+              "icon": "droplet",
+              "title": "Milk",
+              "category": "Milk",
+              "fact_ids": ["f3"],
+              "image_key": "product_1",
+              "description": "Everyday milk for tea, coffee, a glass for the children and cooking at home. The staple of the dairy counter."
+            },
+            {
+              "icon": "utensils",
+              "title": "Dahi",
+              "category": "Curd and drinks",
+              "fact_ids": ["f4"],
+              "image_key": "product_2",
+              "suggested": true,
+              "description": "Set curd eaten with meals, used in raitas and kadhi, and as the base for chaas and lassi."
+            },
+            {
+              "icon": "coffee",
+              "title": "Chaas",
+              "category": "Curd and drinks",
+              "fact_ids": ["f4"],
+              "image_key": "product_3",
+              "suggested": true,
+              "description": "Thin spiced buttermilk made from curd, served with lunch and drunk to cool down on hot days."
+            },
+            {
+              "icon": "coffee",
+              "title": "Lassi",
+              "category": "Curd and drinks",
+              "fact_ids": ["f4"],
+              "image_key": "product_4",
+              "suggested": true,
+              "description": "A thick, sweet or salted curd drink, enjoyed on its own."
+            },
+            {
+              "icon": "sun",
+              "title": "Ghee",
+              "category": "Ghee and butter",
+              "fact_ids": ["f4"],
+              "image_key": "product_5",
+              "suggested": true,
+              "description": "Clarified butter used for tadka, on rotis and dal, and in making sweets."
+            },
+            {
+              "icon": "layers",
+              "title": "Butter",
+              "category": "Ghee and butter",
+              "fact_ids": ["f4"],
+              "image_key": "product_6",
+              "suggested": true,
+              "description": "White or table butter spread on rotis, parathas and bread, and used in cooking."
+            },
+            {
+              "icon": "package",
+              "title": "Paneer",
+              "category": "Paneer and mawa",
+              "fact_ids": ["f4"],
+              "image_key": "product_7",
+              "suggested": true,
+              "description": "Cottage cheese made by curdling milk, cooked in sabzis, parathas and snacks."
+            },
+            {
+              "icon": "package",
+              "title": "Mawa",
+              "category": "Paneer and mawa",
+              "fact_ids": ["f4"],
+              "image_key": "product_8",
+              "suggested": true,
+              "description": "Milk reduced slowly to a thick solid, the base for pedas, halwa and many festive sweets."
+            },
+            {
+              "icon": "heart",
+              "title": "Shrikhand",
+              "category": "Sweets",
+              "fact_ids": ["f4"],
+              "suggested": true,
+              "description": "Strained curd sweetened and flavoured with cardamom or saffron, eaten in Gujarat with puri."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Peda",
+              "category": "Sweets",
+              "fact_ids": ["f4"],
+              "suggested": true,
+              "description": "A milk sweet made from mawa and sugar, offered at puja and shared on happy occasions."
+            },
+            {
+              "icon": "heart",
+              "title": "Basundi",
+              "category": "Sweets",
+              "fact_ids": ["f4"],
+              "suggested": true,
+              "description": "Sweetened milk simmered until thick, served chilled as a dessert."
+            }
+          ],
+          "heading": "Milk, curd, ghee and paneer at the counter",
+          "fact_ids": ["f3", "f4"]
+        },
+        {
+          "type": "industries",
+          "labels": [
+            "Families",
+            "Households",
+            "Tea stalls",
+            "Small eateries",
+            "Sweet makers",
+            "Hostels and PG homes"
+          ],
+          "heading": "Dairy for every kitchen in Lunawada",
+          "fact_ids": ["f1", "f5"],
+          "suggested": true
+        },
+        {
+          "type": "about",
+          "heading": "Your neighbourhood dairy in Lunawada",
+          "fact_ids": ["f1", "f3", "f4", "f5", "f6"],
+          "image_key": "about_1",
+          "paragraphs": [
+            "Gokul Dairy is a dairy in Lunawada selling milk and milk products. It is a simple, local place to pick up the milk your household needs each day, along with the dairy products that go into your meals.",
+            "The shop is open in the morning and in the evening, so you can stop by before the day starts or on your way home. Milk for morning tea and products for the evening meal can both be picked up close to home in Lunawada."
+          ]
+        },
+        {
+          "text": "Get in touch with Gokul Dairy or stop by the shop in Lunawada in the morning or evening.",
+          "type": "cta",
+          "heading": "Need milk for the house today?",
+          "fact_ids": ["f5", "f6"]
+        },
+        {
+          "type": "materials",
+          "labels": ["Milk", "Curd", "Cream", "Butter", "Ghee", "Paneer", "Mawa"],
+          "heading": "Everything starts with milk",
+          "fact_ids": ["f3", "f4"],
+          "suggested": true
+        },
+        {
+          "type": "differentiators",
+          "items": [
+            {
+              "title": "Right here in Lunawada",
+              "fact_ids": ["f5"],
+              "description": "The dairy is in Lunawada, so your daily milk is close to home."
+            },
+            {
+              "title": "Open morning and evening",
+              "fact_ids": ["f6"],
+              "description": "The shop is open in the morning and again in the evening, the two times of day many homes need milk."
+            },
+            {
+              "title": "Milk and milk products together",
+              "fact_ids": ["f3", "f4"],
+              "description": "Pick up milk and milk products in one visit instead of going to different shops."
+            }
+          ],
+          "heading": "A Lunawada dairy that fits your day",
+          "fact_ids": ["f3", "f4", "f5", "f6"]
+        },
+        {
+          "text": "Drop by Gokul Dairy in Lunawada in the morning or evening, or get in touch to ask what is on the counter.",
+          "type": "cta",
+          "heading": "Your daily milk, morning or evening",
+          "fact_ids": ["f5", "f6"]
+        },
+        {
+          "type": "faq",
+          "items": [
+            {
+              "title": "What does Gokul Dairy sell?",
+              "fact_ids": ["f3", "f4"],
+              "description": "Gokul Dairy sells milk and milk products."
+            },
+            {
+              "title": "When is the shop open?",
+              "fact_ids": ["f6"],
+              "description": "The shop is open in the morning and in the evening. Get in touch if you would like to confirm the timings for a particular day."
+            },
+            {
+              "title": "Where is the dairy?",
+              "fact_ids": ["f5"],
+              "description": "Gokul Dairy is in Lunawada. Get in touch and we will help you find the shop."
+            },
+            {
+              "title": "Which milk products can I buy?",
+              "fact_ids": ["f4"],
+              "description": "Ask at the counter or get in touch, and we will tell you which milk products are on the counter."
+            },
+            {
+              "title": "Can I ask about larger quantities for a function at home?",
+              "fact_ids": ["f3", "f4"],
+              "description": "Share what you need and when, and we will let you know what we can arrange."
+            },
+            {
+              "title": "Can I stop by on my way home?",
+              "fact_ids": ["f6"],
+              "description": "The shop is open in the evening as well as the morning. Get in touch to confirm the timings that suit you."
+            }
+          ],
+          "heading": "Questions about Gokul Dairy",
+          "fact_ids": ["f3", "f4", "f5", "f6"]
+        },
+        {
+          "text": "Come by the shop in Lunawada in the morning or evening for milk and milk products, or get in touch with any question.",
+          "type": "contact",
+          "heading": "Visit Gokul Dairy in Lunawada",
+          "fact_ids": ["f5", "f6"]
+        }
+      ],
+      "nav_label": "Home",
+      "seo_title": "Gokul Dairy, Lunawada: Milk and Milk Products",
+      "seo_description": "Gokul Dairy in Lunawada sells milk and milk products. The shop is open in the morning and evening for your daily dairy needs."
+    }
+  ],
+  "theme": {
+    "palette": "primary",
+    "hero_layout": "full",
+    "template_key": "retail"
+  },
+  "design": {
+    "faq": "boxed",
+    "hero": "full",
+    "about": "left",
+    "fonts": "modern",
+    "motif": "none",
+    "shape": "round",
+    "story": "panel",
+    "points": "checks",
+    "palette": "meadow",
+    "process": "timeline",
+    "services": "showcase"
+  },
+  "images": {
+    "about_1": {
+      "alt": "A person seen from behind pouring milk in a clean, well-organised dairy shop"
+    },
+    "hero_main": {
+      "alt": "Stainless-steel milk cans and bottles of milk on a clean dairy counter in morning light"
+    },
+    "product_1": {
+      "alt": "Illustrative photo of Milk"
+    },
+    "product_2": {
+      "alt": "Illustrative photo of Dahi"
+    },
+    "product_3": {
+      "alt": "Illustrative photo of Chaas"
+    },
+    "product_4": {
+      "alt": "Illustrative photo of Lassi"
+    },
+    "product_5": {
+      "alt": "Illustrative photo of Ghee"
+    },
+    "product_6": {
+      "alt": "Illustrative photo of Butter"
+    },
+    "product_7": {
+      "alt": "Illustrative photo of Paneer"
+    },
+    "product_8": {
+      "alt": "Illustrative photo of Mawa"
+    },
+    "service_1": {
+      "alt": "Glass bottles and a glass of fresh milk beside a steel jug"
+    },
+    "service_2": {
+      "alt": "Bowls and jars of curd, paneer, ghee and buttermilk on a clean counter"
+    }
+  },
+  "contact": {
+    "phone": "+919800000002"
+  },
+  "profile": {
+    "area": "Lunawada",
+    "summary": "A dairy in Lunawada selling milk and milk products"
+  },
+  "business_name": "Gokul Dairy",
+  "schema_version": 1
+}

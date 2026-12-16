@@ -1,9 +1,34 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { recorder } from '../recorder/recorder.ts';
 import { agents, dots, ribbon, type Area, type Scene } from './backdrops.ts';
 
 /** calm: waiting. listen: follows the microphone. work: the server is busy. still: someone reads or decides. */
 export type Mood = 'calm' | 'listen' | 'work' | 'still';
+
+// What is on screen decides that the AI is at work, not how the page was reached: a meeting opened from a
+// link or the admin panel, or a transcript sent on by itself, shows the orb without a recording before it.
+let atWork = 0;
+const told = new Set<() => void>();
+const tell = () => told.forEach((changed) => changed());
+const follow = (changed: () => void) => {
+  told.add(changed);
+  return () => void told.delete(changed);
+};
+
+/** Called by what shows the AI at work (the orb): while it is shown, the background works too. */
+export function useShowsWork() {
+  useEffect(() => {
+    atWork++;
+    tell();
+    return () => {
+      atWork--;
+      tell();
+    };
+  }, []);
+}
+
+/** Whether something on screen shows the AI at work. */
+export const useWorkShown = () => useSyncExternalStore(follow, () => atWork > 0);
 
 const DRAWINGS = { a: agents, b: dots, c: ribbon };
 
@@ -229,7 +254,7 @@ export function Backdrop({ mood }: { mood: Mood }) {
     };
   }, []);
 
-  return <canvas ref={canvas} className="backdrop" aria-hidden />;
+  return <canvas ref={canvas} className="backdrop" data-mood={mood} aria-hidden />;
 }
 
 /** Soft colour in the corners of the page, under the drawing. Shown only with the glow (lib/glow.ts). */

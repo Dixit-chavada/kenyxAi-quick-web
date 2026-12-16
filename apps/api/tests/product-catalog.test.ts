@@ -260,6 +260,29 @@ describe('design rules a senior web designer would check', () => {
     );
   });
 
+  it('keeps the hero headline short and one idea, never a product list', () => {
+    const heroProblems = (headline: string, c: CheckContext = ctx) =>
+      designProblems([page('home', [hero(headline), contact])], c).filter((p) => p.startsWith('home / hero'));
+    expect(heroProblems('Fresh cow and buffalo milk, curd and sweets in Rajkot')).toEqual([
+      'home / hero: the headline has 10 words; keep it to 9 at most',
+      'home / hero: the headline "Fresh cow and buffalo milk, curd and sweets in Rajkot" reads like a product list; write one short idea naming at most two goods, and move the full range to the subheadline',
+    ]);
+    // Short, but still a list
+    expect(heroProblems('Milk, curd, ghee and sweets in Rajkot')).toEqual([
+      expect.stringContaining('reads like a product list'),
+    ]);
+    expect(heroProblems('Fresh milk and sweets for Lunawada homes')).toEqual([]);
+    expect(
+      heroProblems('Fresh milk, dahi and ghee delivered to homes across Lunawada every morning'),
+    ).toEqual([expect.stringContaining('the headline has 12 words; keep it to 9 at most')]);
+    // An "&" or "and" in the business name is not a list of goods
+    const prime = { ...ctx, businessName: 'Prime & Sons' };
+    expect(heroProblems('Prime & Sons: fresh milk, ghee and paneer', prime)).toEqual([]);
+    expect(heroProblems('Prime & Sons: milk, curd, ghee and sweets', prime)).toEqual([
+      expect.stringContaining('reads like a product list'),
+    ]);
+  });
+
   it('is part of the content checks, so the repair round fixes it', () => {
     const draft: WebsiteDraft = { pages: [page('home', [hero('Welcome to our world'), cta(), contact])] };
     expect(checkDraft(draft, ctx).some((p) => p.includes('does not say what is offered'))).toBe(true);

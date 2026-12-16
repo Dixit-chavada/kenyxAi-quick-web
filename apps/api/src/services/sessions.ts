@@ -1,10 +1,17 @@
 import { createHash } from 'node:crypto';
 import {
+  asciiDigits,
   canTransition,
   joinTurns,
   normalizeSections,
+  phoneLabel,
+  placeOf,
+  reviseBlocked,
   sourcesFor,
   suggestSections,
+  type MeetingBusiness,
+  type MeetingFailure,
+  type MeetingsSummaryDto,
   type OwnerSection,
   type Role,
   type SessionDto,
@@ -12,11 +19,12 @@ import {
   type SessionSummary,
   type TranscriptDto,
 } from '@kenyx/shared';
-import { and, asc, count, desc, eq, ilike, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { audit, metered, type Actor, type AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { AppError, badRequest, conflict, notFound } from '../errors.ts';
+import { explainFailure } from '../failures.ts';
 import { isMachineTyped } from '../providers/latin.ts';
 import { writeNumbers } from '../providers/numbers.ts';
 import { display } from '../providers/typed.ts';
@@ -68,8 +76,26 @@ export async function setStatus(
     )
     .returning({ id: t.meetingSessions.id });
   if (!updated.length) {
-    throw conflict('INVALID_STATE', 'This action is not possible in the current meeting state.');
+    throw conflict(
+      'INVALID_STATE',
+      'This step is not possible right now because the meeting has moved on. Reload the page to see where it stands.',
+    );
   }
+}
+
+/** Whether a job of this meeting, of any kind, is still queued or running. */
+export async function hasRunningJob(tx: Tx, sessionId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: t.processingJobs.id })
+    .from(t.processingJobs)
+    .where(
+      and(
+        eq(t.processingJobs.meetingSessionId, sessionId),
+        inArray(t.processingJobs.status, ['QUEUED', 'RUNNING']),
+      ),
+    )
+    .limit(1);
+  return !!row;
 }
 
 export async function latestTranscript(tx: Tx, sessionId: string): Promise<Transcript | undefined> {
@@ -199,6 +225,7 @@ const summaryColumns = {
   status: t.meetingSessions.status,
   createdAt: t.meetingSessions.createdAt,
   createdBy: t.users.name,
+  safeErrorMessage: t.meetingSessions.safeErrorMessage,
 };
 
 export async function listSessions(
@@ -208,23 +235,311 @@ export async function listSessions(
 ): Promise<SessionSummary[]> {
   return ctx.db.tenant(actor.tenantId, async (tx) => {
     const term = search?.trim() && `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`;
+    // A number is found by its digits however it was written: "98250 12345", "+91-98250-12345".
+    const digits = asciiDigits(search ?? '').replace(/\D/g, '');
+    const number = digits.length >= 3 ? `%${digits}%` : null;
     const rows = await tx
       .select(summaryColumns)
       .from(t.meetingSessions)
       .innerJoin(t.users, eq(t.users.id, t.meetingSessions.createdByUserId))
-      .where(and(visibleTo(actor), term ? ilike(t.meetingSessions.title, term) : undefined))
+      .where(
+        and(
+          visibleTo(actor),
+          // The title, or the name or place of a business heard in the meeting, its owner's name or
+          // mobile number
+          term
+            ? or(
+                ilike(t.meetingSessions.title, term),
+                sql`exists (select 1 from ${t.businesses} b
+                  join ${t.businessOwners} o on o.id = b.business_owner_id
+                  where b.meeting_session_id = ${t.meetingSessions.id}
+                  and b.status = 'ACTIVE' and (b.name ilike ${term} or b.area ilike ${term}
+                  or (b.structured_data->>'locations') ilike ${term} or o.full_name ilike ${term}
+                  ${
+                    number
+                      ? sql`or regexp_replace(o.contact_number_normalized, '[^0-9]', '', 'g') like ${number}
+                          or regexp_replace(o.contact_number_original, '[^0-9]', '', 'g') like ${number}`
+                      : sql``
+                  }))`,
+              )
+            : undefined,
+        ),
+      )
       .orderBy(desc(t.meetingSessions.createdAt))
       .limit(100);
-    const counts = await ownerCounts(
-      tx,
-      rows.map((r) => r.id),
-    );
-    return rows.map((r) => ({
+    const ids = rows.map((r) => r.id);
+    const counts = await ownerCounts(tx, ids);
+    const heard = await businessesHeard(tx, ids);
+    const failures = await failuresOf(tx, rows);
+    const audio = await storedAudio(tx, ids);
+    return rows.map(({ safeErrorMessage: _message, ...r }) => ({
       ...r,
       createdAt: r.createdAt.toISOString(),
       ownerCount: counts.get(r.id) ?? 0,
+      businesses: heard.get(r.id) ?? [],
+      failure: failures.get(r.id) ?? null,
+      audio: audio.get(r.id) ?? [],
     }));
   });
+}
+
+/**
+ * The recordings of each meeting whose audio is still stored, read from the recordings themselves,
+ * so meetings made before the list could play audio have it too: a recording has audio once its
+ * upload was completed (its storage key is set) until retention removes it (the key is cleared) or
+ * its retention date has passed. None for a typed meeting.
+ */
+async function storedAudio(
+  tx: Tx,
+  ids: string[],
+): Promise<Map<string, { id: string; durationSeconds: number | null }[]>> {
+  const found = new Map<string, { id: string; durationSeconds: number | null }[]>();
+  if (!ids.length) return found;
+  const r = t.recordings;
+  const rows = await tx
+    .select({ sessionId: r.meetingSessionId, id: r.id, durationSeconds: r.durationSeconds })
+    .from(r)
+    .where(
+      and(
+        inArray(r.meetingSessionId, ids),
+        isNotNull(r.storageKey),
+        // Past its retention date the audio is as good as gone, even before the sweep removes it.
+        sql`(${r.retentionExpiresAt} is null or ${r.retentionExpiresAt} > now())`,
+      ),
+    )
+    .orderBy(asc(r.createdAt));
+  for (const { sessionId, ...rec } of rows) found.set(sessionId, [...(found.get(sessionId) ?? []), rec]);
+  return found;
+}
+
+/** How many meetings are in each state, and the names and websites waiting for a person. */
+export async function meetingsSummary(ctx: AppContext, actor: Actor): Promise<MeetingsSummaryDto> {
+  return ctx.db.tenant(actor.tenantId, async (tx) => {
+    const m = t.meetingSessions;
+    const b = t.businesses;
+    const o = t.businessOwners;
+    const states = await tx
+      .select({ status: m.status, n: count() })
+      .from(m)
+      .where(visibleTo(actor))
+      .groupBy(m.status);
+    const names = await tx
+      .select({
+        businessId: b.id,
+        sessionId: b.meetingSessionId,
+        businessName: b.name,
+        ownerName: o.fullName,
+      })
+      .from(b)
+      .innerJoin(o, eq(o.id, b.businessOwnerId))
+      .innerJoin(m, eq(m.id, b.meetingSessionId))
+      .where(
+        and(
+          visibleTo(actor),
+          eq(b.status, 'ACTIVE'),
+          sql`exists (select 1 from jsonb_array_elements(${b.flags}) f where f->>'code' = 'NAME_NOT_CONFIRMED')`,
+        ),
+      )
+      .orderBy(desc(b.createdAt))
+      .limit(100);
+    const websites = await tx
+      .select({
+        websiteId: t.websites.id,
+        businessId: b.id,
+        status: t.websites.status,
+        businessName: b.name,
+        ownerName: o.fullName,
+      })
+      .from(t.websites)
+      .innerJoin(b, eq(b.id, t.websites.businessId))
+      .innerJoin(o, eq(o.id, b.businessOwnerId))
+      .innerJoin(m, eq(m.id, b.meetingSessionId))
+      .where(
+        and(
+          visibleTo(actor),
+          eq(b.status, 'ACTIVE'),
+          inArray(t.websites.status, ['AWAITING_REVIEW', 'CHANGES_REQUESTED']),
+        ),
+      )
+      .orderBy(desc(t.websites.updatedAt))
+      .limit(100);
+    return { counts: Object.fromEntries(states.map((r) => [r.status, r.n])), names, websites };
+  });
+}
+
+/**
+ * The businesses of each meeting with their owners, names, places and mobile numbers, in the order
+ * the owners spoke. Only the meeting's current (active) businesses: those a corrected transcript
+ * replaced are archived and left out, as in the owner count. Rows of earlier versions are read as
+ * they are: a place from the stored locations when `area` is empty, a suggested name when the name
+ * itself is empty, and an owner with neither is still listed by owner name and number.
+ */
+async function businessesHeard(tx: Tx, ids: string[]): Promise<Map<string, MeetingBusiness[]>> {
+  const found = new Map<string, MeetingBusiness[]>();
+  if (!ids.length) return found;
+  const b = t.businesses;
+  const o = t.businessOwners;
+  const rows = await tx
+    .select({
+      sessionId: b.meetingSessionId,
+      name: b.name,
+      suggestions: b.nameSuggestions,
+      area: b.area,
+      locations: sql<unknown>`${b.structuredData}->'locations'`,
+      flags: b.flags,
+      owner: o.fullName,
+      original: o.contactNumberOriginal,
+      normalized: o.contactNumberNormalized,
+    })
+    .from(b)
+    .innerJoin(o, eq(o.id, b.businessOwnerId))
+    .innerJoin(t.ownerSections, eq(t.ownerSections.id, o.ownerSectionId))
+    .where(and(inArray(b.meetingSessionId, ids), eq(b.status, 'ACTIVE')))
+    .orderBy(asc(t.ownerSections.sequenceNumber), asc(b.createdAt));
+  for (const r of rows) {
+    const flags = Array.isArray(r.flags) ? r.flags : [];
+    const said = r.name?.trim() || null;
+    const suggested = said
+      ? null
+      : ((Array.isArray(r.suggestions) ? r.suggestions : []).find((n) => n?.name?.trim())?.name.trim() ??
+        null);
+    const name = said ?? suggested;
+    const owner = r.owner?.trim() || null;
+    const normalized = r.normalized?.trim() || null;
+    const heard = r.original?.trim() || null;
+    if (!name && !owner && !normalized && !heard) continue;
+    const list = found.get(r.sessionId) ?? [];
+    list.push({
+      name,
+      area: r.area ?? placeOf(Array.isArray(r.locations) ? r.locations : []),
+      provisional: !!suggested || flags.some((f) => f?.code === 'NAME_NOT_CONFIRMED'),
+      owner,
+      mobile: normalized ? phoneLabel(normalized) : heard,
+      // Incomplete as heard, or flagged as possibly misheard (the flags the share panel reads)
+      mobileUnsure:
+        !!(normalized || heard) &&
+        (!normalized ||
+          flags.some(
+            (f) =>
+              f?.code === 'CHECK_CONTACT' ||
+              (f?.code === 'CHECK_HEARD_NUMBER' && f.field === 'contact_number'),
+          )),
+    });
+    found.set(r.sessionId, list);
+  }
+  return found;
+}
+
+/** States in which a meeting carries a reason why it (partly) failed. */
+const FAILED_STATES: readonly SessionStatus[] = [
+  'RECORDING_FAILED',
+  'AUDIO_UPLOAD_FAILED',
+  'TRANSCRIPTION_FAILED',
+  'PROCESSING_FAILED',
+  'PARTIALLY_COMPLETED',
+];
+
+/**
+ * Why each failed meeting failed, from what its latest transcription or website job stored. Only
+ * mapped, plain-English reasons leave this function; technical errors are matched, never returned.
+ */
+async function failuresOf(
+  tx: Tx,
+  sessions: { id: string; status: SessionStatus; safeErrorMessage: string | null }[],
+): Promise<Map<string, MeetingFailure>> {
+  const failed = sessions.filter((s) => FAILED_STATES.includes(s.status));
+  const result = new Map<string, MeetingFailure>();
+  if (!failed.length) return result;
+  const j = t.processingJobs;
+  const jobs = await tx
+    .select({
+      id: j.id,
+      sessionId: j.meetingSessionId,
+      kind: j.kind,
+      code: j.errorCode,
+      safe: j.safeErrorMessage,
+      technical: j.technicalError,
+    })
+    .from(j)
+    .where(
+      and(
+        inArray(
+          j.meetingSessionId,
+          failed.map((s) => s.id),
+        ),
+        inArray(j.kind, ['TRANSCRIPTION', 'MEETING']),
+      ),
+    )
+    .orderBy(desc(j.createdAt));
+  const latest = (sessionId: string, kind: string) =>
+    jobs.find((x) => x.sessionId === sessionId && x.kind === kind);
+  const meetingJobs = failed.flatMap((s) => latest(s.id, 'MEETING')?.id ?? []);
+  const items = meetingJobs.length
+    ? await tx
+        .select({
+          jobId: t.processingJobItems.jobId,
+          status: t.processingJobItems.status,
+          code: t.processingJobItems.errorCode,
+          safe: t.processingJobItems.safeErrorMessage,
+        })
+        .from(t.processingJobItems)
+        .where(inArray(t.processingJobItems.jobId, meetingJobs))
+        .orderBy(asc(t.processingJobItems.sequenceNumber))
+    : [];
+  for (const s of failed) {
+    const failure = failureOf(s, latest(s.id, 'TRANSCRIPTION'), latest(s.id, 'MEETING'), items);
+    if (failure) result.set(s.id, failure);
+  }
+  return result;
+}
+
+type JobCause = { id: string; code: string | null; safe: string | null; technical: string | null };
+
+function failureOf(
+  s: { status: SessionStatus; safeErrorMessage: string | null },
+  transcription: JobCause | undefined,
+  meeting: JobCause | undefined,
+  allItems: { jobId: string; status: string; code: string | null; safe: string | null }[],
+): MeetingFailure | null {
+  switch (s.status) {
+    case 'RECORDING_FAILED':
+    case 'AUDIO_UPLOAD_FAILED': {
+      const f = explainFailure({ safe: s.safeErrorMessage });
+      if (s.safeErrorMessage) return f;
+      return {
+        reason: s.status === 'RECORDING_FAILED' ? 'The recording failed.' : 'The audio could not be saved.',
+        action: 'Record the meeting again, or type what was said.',
+      };
+    }
+    case 'TRANSCRIPTION_FAILED':
+      return explainFailure({
+        code: transcription?.code,
+        safe: transcription?.safe ?? s.safeErrorMessage,
+        technical: transcription?.technical,
+        kind: 'TRANSCRIPTION',
+      });
+    case 'PROCESSING_FAILED':
+    case 'PARTIALLY_COMPLETED': {
+      const items = meeting ? allItems.filter((i) => i.jobId === meeting.id) : [];
+      const failedItems = items.filter((i) => i.status === 'FAILED');
+      if (failedItems.length) {
+        const first = failedItems[0]!;
+        const f = explainFailure({ code: first.code, safe: first.safe, kind: 'MEETING' });
+        if (failedItems.length === items.length) return f;
+        const owners = `${failedItems.length} of ${items.length} owners could not be completed.`;
+        return { reason: `${owners} ${f.reason}`, action: f.action };
+      }
+      if (s.status === 'PARTIALLY_COMPLETED' && !meeting?.technical) return null;
+      return explainFailure({
+        code: meeting?.code,
+        safe: meeting?.safe ?? s.safeErrorMessage,
+        technical: meeting?.technical,
+        kind: 'MEETING',
+      });
+    }
+    default:
+      return null;
+  }
 }
 
 async function ownerCounts(tx: Tx, ids: string[]): Promise<Map<string, number>> {
@@ -291,6 +606,9 @@ export async function sessionDetail(ctx: AppContext, actor: Actor, id: string): 
       })),
       transcript: transcript ? await transcriptDto(tx, transcript) : null,
       latestJobId: job?.id ?? null,
+      jobRunning: await hasRunningJob(tx, id),
+      businesses: (await businessesHeard(tx, [id])).get(id) ?? [],
+      failure: (await failuresOf(tx, [s])).get(id) ?? null,
       autoSubmitBlocked: s.autoSubmitBlocked ?? null,
       transcriptionStage: transcribing ? (transcribing.stage ?? 'FINISHING_TRANSCRIPT') : null,
     };
@@ -941,9 +1259,15 @@ export async function autoSubmit(
 export async function reviseTranscript(ctx: AppContext, actor: Actor, id: string): Promise<void> {
   await ctx.db.tenant(actor.tenantId, async (tx) => {
     const session = await getSession(tx, actor, id, true);
+    // The same rule the meeting pages use to offer the button.
+    const blocked = reviseBlocked(session.status, await hasRunningJob(tx, id));
+    if (blocked) throw conflict('INVALID_STATE', blocked);
     const prev = await latestTranscript(tx, id);
     if (!prev || prev.status !== 'SUBMITTED') {
-      throw conflict('INVALID_STATE', 'There is no submitted transcript to revise.');
+      throw conflict(
+        'INVALID_STATE',
+        'There is no submitted transcript to revise. Open the meeting to see its transcript.',
+      );
     }
     const version = prev.version + 1;
     await setStatus(tx, session, 'REVIEW_READY', { transcriptVersion: version });

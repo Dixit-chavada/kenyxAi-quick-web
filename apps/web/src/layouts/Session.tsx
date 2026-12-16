@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Component, useSyncExternalStore, type ReactNode } from 'react';
+import { Component, useSyncExternalStore, type ErrorInfo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Notice } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
@@ -41,6 +41,10 @@ export class PageBoundary extends Component<{ children: ReactNode }, { failed: b
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  /** The cause stays in the browser console, so the next failure can be found. */
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
+    console.error('This page could not be shown:', error, info.componentStack);
   }
   override render() {
     if (!this.state.failed) return this.props.children;

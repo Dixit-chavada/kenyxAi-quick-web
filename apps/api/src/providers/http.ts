@@ -11,10 +11,11 @@ export async function providerFetch(
   try {
     res = await fetch(url, { ...init, method: 'POST', signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
+    const timedOut = err instanceof Error && err.name === 'TimeoutError';
     throw new ProviderError(
       'transient',
-      `${provider} could not be reached.`,
-      `${provider} network error: ${String(err)}`,
+      timedOut ? `${provider} took too long to answer.` : `${provider} could not be reached.`,
+      `${provider} ${timedOut ? 'timeout' : 'network error'}: ${String(err)}`,
     );
   }
   const body = await res.text();

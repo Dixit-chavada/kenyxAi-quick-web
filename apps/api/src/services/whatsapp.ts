@@ -59,16 +59,19 @@ function recipient(ctx: AppContext, to: string): string {
 const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || 'there';
 
 /**
- * Sends the template from the organization's number and records the attempt. A failure is stored and
- * turned into an AppError with our code and a calm message.
+ * Sends the template from the organization's number and records the attempt, with the template's
+ * name in the audit log. A failure is stored and turned into an AppError with our code and a calm
+ * message. `software` sends the template for a website with demo software (four values).
  */
 async function deliver(
   ctx: AppContext,
   actor: Actor,
   row: { websiteId: string | null; businessId: string | null; to: string },
   values: string[],
+  software = false,
 ): Promise<WhatsAppMessageDto> {
   const wa = sender(ctx);
+  const template = wa.templateFor(software);
   const m = t.whatsappMessages;
   const [created] = await ctx.db.tenant(actor.tenantId, (tx) =>
     tx
@@ -83,7 +86,7 @@ async function deliver(
       .returning(),
   );
   try {
-    const { wamid } = await wa.sendTemplate(row.to, values);
+    const { wamid } = await wa.sendTemplate(row.to, values, template);
     return ctx.db.tenant(actor.tenantId, async (tx) => {
       const [sent] = await tx
         .update(m)
@@ -92,6 +95,7 @@ async function deliver(
         .returning();
       await audit(tx, actor.tenantId, actor.userId, 'website.whatsapp_sent', 'whatsapp_message', sent!.id, {
         website: row.websiteId,
+        template,
       });
       return dto(sent!);
     });
@@ -114,6 +118,7 @@ async function deliver(
         {
           website: row.websiteId,
           code: e.code,
+          template,
         },
       );
     });
@@ -126,7 +131,11 @@ export interface WebsiteSend extends WhatsAppMessageDto {
   kind: 'published' | 'share';
 }
 
-/** The website link to the owner from the organization's number: [owner name, business name, link]. */
+/**
+ * The website link to the owner from the organization's number: [owner name, business name, link].
+ * When the version the link shows has demo software, the second template is sent instead, with the
+ * demo link under the same link as the fourth value, so both stop working together.
+ */
 export async function sendWebsite(
   ctx: AppContext,
   actor: Actor,
@@ -147,11 +156,16 @@ export async function sendWebsite(
     if (!row) throw notFound('Website');
     return row;
   });
-  const sent = await deliver(ctx, actor, { websiteId, businessId: info.businessId, to }, [
-    firstName(body.ownerName ?? info.owner),
-    info.name ?? 'your business',
-    link.url,
-  ]);
+  const values = [firstName(body.ownerName ?? info.owner), info.name ?? 'your business', link.url];
+  const sent = link.demoUrl
+    ? await deliver(
+        ctx,
+        actor,
+        { websiteId, businessId: info.businessId, to },
+        [...values, link.demoUrl],
+        true,
+      )
+    : await deliver(ctx, actor, { websiteId, businessId: info.businessId, to }, values);
   return { ...sent, url: link.url, kind: link.kind };
 }
 

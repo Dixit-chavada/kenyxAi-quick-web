@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { Failure, Field, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
 import { useUser } from '../../lib/session.ts';
+import { PageHeader } from '../../components/PageHeader.tsx';
 
 export function Team() {
   const me = useUser();
@@ -36,10 +37,11 @@ export function Team() {
   };
   return (
     <>
-      <h1>Team</h1>
-      <p className="muted">
-        Operators record and see their own meetings. Reviewers see all meetings, approve and publish.
-      </p>
+      <PageHeader title="Team">
+        <p className="muted">
+          Operators record and see their own meetings. Reviewers see all meetings, approve and publish.
+        </p>
+      </PageHeader>
       <Failure error={users.error ?? update.error} />
       <ul className="rows people">
         {users.data?.map((u) => (

@@ -287,8 +287,14 @@ function State({ session: s, lost, starting }: { session: SessionDto; lost: bool
     job: job.data,
     cards: results.data?.cards,
   });
+  // Nothing in what was said described a business: the way forward is to say more about it.
+  const nothing =
+    status === 'COMPLETED' &&
+    !results.data?.cards.length &&
+    !!job.data?.items.length &&
+    job.data.items.every((i) => i.status === 'SKIPPED');
   return (
-    <StateBox now={now} lost={lost}>
+    <StateBox now={now} lost={lost} action={nothing ? <EditText session={s} /> : undefined}>
       {/* Why the transcript was not sent on by itself */}
       {status === 'REVIEW_READY' && s.autoSubmitBlocked && (
         <p className="lost">{s.autoSubmitBlocked.message}</p>
@@ -358,6 +364,26 @@ function LiveTranscript() {
           {`${rec.liveLost} short passages are missing from the live text. The audio is recorded, and the final text covers them.`}
         </p>
       )}
+    </>
+  );
+}
+
+/**
+ * Opens what was said again as a new version (the same action as "Revise the transcript" in the admin
+ * panel), so it can be corrected, added to or recorded further, then sent again.
+ */
+function EditText({ session: s }: { session: SessionDto }) {
+  const queries = useQueryClient();
+  const edit = useAction(
+    () => api.revise(s.id),
+    () => void queries.invalidateQueries({ queryKey: ['meeting', s.id] }),
+  );
+  return (
+    <>
+      <Failure error={edit.error} calm />
+      <button className="primary" disabled={edit.isPending} onClick={() => edit.mutate()}>
+        Edit the text
+      </button>
     </>
   );
 }

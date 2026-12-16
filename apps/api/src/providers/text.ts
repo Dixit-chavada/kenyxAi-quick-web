@@ -8,6 +8,9 @@ import type { BusinessTextAIProvider, StructuredRequest, TokenUsage } from './ty
 
 export function anthropicError(err: unknown): ProviderError {
   if (err instanceof ProviderError) return err;
+  if (err instanceof Anthropic.APIConnectionTimeoutError) {
+    return new ProviderError('transient', 'Claude took too long to answer.', `timeout: ${String(err)}`);
+  }
   if (err instanceof Anthropic.APIConnectionError) {
     return new ProviderError('transient', 'Claude could not be reached.', String(err));
   }
@@ -103,6 +106,8 @@ export class OpenAiText implements BusinessTextAIProvider {
         text: { format: zodTextFormat(schema, task) },
       });
     } catch (err) {
+      if (err instanceof OpenAI.APIConnectionTimeoutError)
+        throw new ProviderError('transient', 'OpenAI took too long to answer.', `timeout: ${String(err)}`);
       if (err instanceof OpenAI.APIConnectionError)
         throw new ProviderError('transient', 'OpenAI could not be reached.', String(err));
       if (err instanceof OpenAI.APIError && typeof err.status === 'number')

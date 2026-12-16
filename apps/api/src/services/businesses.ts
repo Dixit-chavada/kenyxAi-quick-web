@@ -1,10 +1,16 @@
 import {
+  businessDataOf,
   LIST_FIELDS,
+  missingDetails,
   normalizePhone,
+  placeOf,
   SINGLE_FIELDS,
+  softwareInfoOf,
+  softwareUnclear,
   stripMarkers,
   type BusinessData,
   type BusinessDto,
+  type MissingDetail,
   type ReviewFlag,
   type SoftwareInfo,
   type SoftwareNeed,
@@ -14,6 +20,7 @@ import { audit, type Actor, type AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
+import { nameNotConfirmed, provisionalName, tradeName, websiteReadiness } from '../pipeline/extraction.ts';
 import { addVersion, currentVersion } from '../pipeline/website.ts';
 import { websiteSummary } from './jobs.ts';
 import { deleteAudio, purgeTranscripts, visibleTo } from './sessions.ts';
@@ -46,16 +53,21 @@ export async function businessDetail(ctx: AppContext, actor: Actor, id: string):
       .innerJoin(t.transcripts, eq(t.transcripts.id, t.ownerSections.transcriptId))
       .where(eq(t.ownerSections.id, o.ownerSectionId));
     const text = source && stripMarkers(source.text.slice(source.s.startOffset, source.s.endOffset)).trim();
+    const [meeting] = await tx
+      .select({ title: t.meetingSessions.title })
+      .from(t.meetingSessions)
+      .where(eq(t.meetingSessions.id, b.meetingSessionId));
     return {
       id: b.id,
       ownerId: o.id,
       sessionId: b.meetingSessionId,
+      meetingTitle: meeting?.title ?? null,
       ownerName: o.fullName,
       contactOriginal: o.contactNumberOriginal,
       contactNormalized: o.contactNumberNormalized,
       contactPublic: o.contactPublic,
       name: b.name,
-      data: b.structuredData,
+      data: businessDataOf(b.structuredData),
       dataVersion: b.dataVersion,
       reviewRequired: b.reviewRequired,
       flags: b.flags,
@@ -83,7 +95,7 @@ export async function businessDetail(ctx: AppContext, actor: Actor, id: string):
       })),
       sourceText: text || null,
       website: w ? websiteSummary(w) : null,
-      software: b.software ?? null,
+      software: softwareInfoOf(b.software),
     };
   });
 }
@@ -92,17 +104,33 @@ export async function businessDetail(ctx: AppContext, actor: Actor, id: string):
  * A person decides whether the business needs software. Switching to software (or both) makes demo
  * software for the current website, which stays as it is; switching to website only removes the demo
  * from the next version. The evidence from the interview is kept either way.
+ *
+ * `asked`: the answer to the one question put to the person who ran the meeting when the interview
+ * was unclear (see softwareUnclear). Accepted only while that question is open, so it can be answered
+ * once and never overrides a choice a person already made.
  */
 export async function setSoftwareNeed(
   ctx: AppContext,
   actor: Actor,
   id: string,
   need: SoftwareNeed,
+  { asked = false }: { asked?: boolean } = {},
 ): Promise<{ jobId: string | null }> {
   const queue = await ctx.db.tenant(actor.tenantId, async (tx) => {
     const { b, w } = await loadBusiness(tx, actor, id);
     if (b.status !== 'ACTIVE')
       throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
+    if (asked) {
+      // Locked, so that two answers at the same time cannot both be taken.
+      const [row] = await tx
+        .select({ software: t.businesses.software })
+        .from(t.businesses)
+        .where(eq(t.businesses.id, id))
+        .for('update');
+      if (!softwareUnclear(softwareInfoOf(row?.software))) {
+        throw conflict('ALREADY_ANSWERED', 'This has already been decided for this business.');
+      }
+    }
     const before = b.software;
     const software: SoftwareInfo = {
       need,
@@ -115,6 +143,7 @@ export async function setSoftwareNeed(
     await audit(tx, actor.tenantId, actor.userId, 'business.software_need_changed', 'business', id, {
       from: before?.need ?? null,
       to: need,
+      ...(asked && { asked: true }),
     });
     const version = w ? await currentVersion(tx, w.id) : undefined;
     if (!w || !version) return false;
@@ -136,6 +165,73 @@ export async function setSoftwareNeed(
     return !version.websiteSpecification.demo_app;
   });
   return { jobId: queue ? await requestDemo(ctx, actor, id) : null };
+}
+
+/**
+ * The answers to the details a website needs and nobody said in the meeting (see missingDetails),
+ * typed by the person who ran it. Only fields that are still missing are taken, and each is stored as
+ * a fact typed by that person, never as something heard. A name made of the answer is used when the
+ * name was not said either, flagged for confirmation like every such name. The website (and demo
+ * software, when the owner needs it) is then made as usual.
+ */
+export async function addDetails(
+  ctx: AppContext,
+  actor: Actor,
+  id: string,
+  values: Partial<Record<MissingDetail['field'], string>>,
+): Promise<{ jobId: string | null }> {
+  const ready = await ctx.db.tenant(actor.tenantId, async (tx) => {
+    const { b, o, w } = await loadBusiness(tx, actor, id);
+    if (b.status !== 'ACTIVE')
+      throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
+    // Locked, so that two answers at the same time cannot both be taken.
+    const [row] = await tx
+      .select({ data: t.businesses.structuredData })
+      .from(t.businesses)
+      .where(eq(t.businesses.id, id))
+      .for('update');
+    const before = businessDataOf(row?.data);
+    const asked = missingDetails(before);
+    if (w || !asked.length) {
+      throw conflict('ALREADY_ANSWERED', 'These details have already been added for this business.');
+    }
+    const data: BusinessData = { ...before };
+    const changed: string[] = [];
+    for (const { field } of asked) {
+      const value = values[field]?.replace(/\s+/g, ' ').trim();
+      if (!value) throw badRequest('Answer each question to continue.', 'DETAILS_REQUIRED');
+      data[field] = value;
+      changed.push(field);
+      await recordEdit(tx, actor, id, field, [value]);
+    }
+    let name = b.name;
+    let flags = b.flags.filter((f) => !f.field || !changed.includes(f.field));
+    if (!name && b.stage === 'existing') {
+      name = provisionalName(o.fullName, data) ?? tradeName(data);
+      if (name) {
+        flags = [...flags.filter((f) => f.field !== 'business_name'), nameNotConfirmed(name)];
+      }
+    }
+    await tx
+      .update(t.businesses)
+      .set({
+        name,
+        structuredData: data,
+        description: data.description,
+        industry: data.industry,
+        flags,
+        reviewRequired: flags.length > 0,
+        dataVersion: b.dataVersion + 1,
+      })
+      .where(eq(t.businesses.id, id));
+    await audit(tx, actor.tenantId, actor.userId, 'business.details_added', 'business', id, {
+      fields: changed.join(','),
+    });
+    return !websiteReadiness(name ?? (b.stage !== 'existing' ? 'New business' : null), data);
+  });
+  // Without a text provider the details stay saved and the website can be made later.
+  if (!ready || !ctx.providers.text) return { jobId: null };
+  return { jobId: await requestGeneration(ctx, actor, id, null) };
 }
 
 export interface BusinessPatch {
@@ -221,6 +317,7 @@ export async function updateBusiness(
       .set({
         name,
         structuredData: data,
+        area: placeOf(data.locations),
         description: data.description,
         industry: data.industry,
         flags,

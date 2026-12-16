@@ -11,15 +11,16 @@ If any of the first three settings below is missing, the app keeps opening Whats
 
 ## Settings (`.env` on the server only)
 
-| Setting                         | What it is                                                                |
-| ------------------------------- | ------------------------------------------------------------------------- |
-| `WHATSAPP_ACCESS_TOKEN`         | A permanent system-user access token. Secret.                             |
-| `WHATSAPP_PHONE_NUMBER_ID`      | The ID of your business phone number (digits, not the number itself).     |
-| `WHATSAPP_TEMPLATE_NAME`        | The approved template, e.g. `website_ready`.                              |
-| `WHATSAPP_TEMPLATE_LANGUAGE`    | Its language code, as approved, e.g. `en` (default `en`).                 |
-| `WHATSAPP_API_VERSION`          | Graph API version (default `v27.0`).                                      |
-| `WHATSAPP_APP_SECRET`           | Optional, for delivery receipts: the Meta app's App secret. Secret.       |
-| `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | Optional, for delivery receipts: any long random text you choose. Secret. |
+| Setting                           | What it is                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| `WHATSAPP_ACCESS_TOKEN`           | A permanent system-user access token. Secret.                                    |
+| `WHATSAPP_PHONE_NUMBER_ID`        | The ID of your business phone number (digits, not the number itself).            |
+| `WHATSAPP_TEMPLATE_NAME`          | The approved template, e.g. `website_ready`.                                     |
+| `WHATSAPP_TEMPLATE_SOFTWARE_NAME` | The template for a website with demo software (default `kenyx_ai_web_software`). |
+| `WHATSAPP_TEMPLATE_LANGUAGE`      | Their language code, as approved, e.g. `en` (default `en`).                      |
+| `WHATSAPP_API_VERSION`            | Graph API version (default `v27.0`).                                             |
+| `WHATSAPP_APP_SECRET`             | Optional, for delivery receipts: the Meta app's App secret. Secret.              |
+| `WHATSAPP_WEBHOOK_VERIFY_TOKEN`   | Optional, for delivery receipts: any long random text you choose. Secret.        |
 
 Restart the server after changing `.env`. The token is never stored in the database, shown in the app or
 written to logs; logs show phone numbers masked (`+91******2345`).
@@ -47,6 +48,28 @@ written to logs; logs show phone numbers masked (`+91******2345`).
      `WHATSAPP_TEMPLATE_NAME` and its language code in `WHATSAPP_TEMPLATE_LANGUAGE`.
      The app fills `{{1}}` with the owner's first name (or "there"), `{{2}}` with the business name and `{{3}}`
      with the link: the public address once published, otherwise a preview link valid for 7 days.
+   - **Second template, for a website with demo software.** When the website has demo software
+     (an admin panel with sample data), the app sends this one instead, so the owner gets both links.
+     Name: `kenyx_ai_web_software` (or set `WHATSAPP_TEMPLATE_SOFTWARE_NAME`), same category and the
+     same language as the first. Body, with four variables in this order:
+
+     ```
+     Hello {{1}}, we have prepared a website and demo software for {{2}}.
+
+     Website: {{3}}
+     Demo software: {{4}}
+
+     The software shows sample data only, so you can see how it would work for your business. If you like it, we can make it live for you. Learn more about us: https://www.kenyxai.com/
+
+     Thank you
+     ```
+
+     `{{1}}`–`{{3}}` are filled as above; `{{4}}` is the demo software under the same link
+     (`…/s/<token>/app/dashboard`, or `…/sites/<slug>/app/dashboard` once published), so both links
+     stop working together. Until it is approved, sending a website with demo software fails with
+     "The WhatsApp message template is not approved yet or does not match", and the panel offers
+     **Open in WhatsApp instead**, which writes the same two-link message. Websites without demo
+     software keep using the first template. The audit log records which template each send used.
 7. **Payment method.** Add one in WhatsApp Manager; Meta charges per delivered template message.
 8. **Try it.** In the app, Admin → System → **WhatsApp sender** shows the sender number. As an
    administrator, send a test message to your own phone.

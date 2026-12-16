@@ -340,14 +340,18 @@ describe('owners and businesses', () => {
     expect(codes).toEqual(expect.arrayContaining(['UNSUPPORTED', 'CHECK_CONTACT', 'BOUNDARY']));
   });
 
-  it('keeps a business without a name, owner or place for review and generates no website for it', async () => {
-    const { results, jobId } = await admin.meeting('We make gears and shafts.');
-    expect(results.cards[0]).toMatchObject({ businessName: null, website: null, reviewRequired: true });
-    const job = await admin.ok('GET', `/api/processing-jobs/${jobId}`);
-    expect(job.items[0].warnings[0]).toMatch(/business name/);
+  // Before missing details were asked, such a business got no website until a person added a name. The
+  // name is not required any more: the trade alone names it, flagged until a person confirms the name.
+  it('names a business without a name, owner or place by its trade, blocked until the name is confirmed', async () => {
+    const { results } = await admin.meeting('We make gears and shafts.');
+    expect(results.cards[0]).toMatchObject({ businessName: 'Engineering Works', reviewRequired: true });
+    expect(results.cards[0].missing).toBeUndefined();
+    const websiteId = results.cards[0].website.id;
+    expect((await admin.fails('POST', `/api/websites/${websiteId}/approve`, { version: 1 })).code).toBe(
+      'APPROVAL_BLOCKED',
+    );
     const id = results.cards[0].businessId;
     await admin.ok('PATCH', `/api/businesses/${id}`, { dataVersion: 1, name: 'Patel Gears' });
-    await admin.ok('POST', `/api/businesses/${id}/website/generate`, {});
     await h.worker().drain();
     expect((await admin.ok('GET', `/api/businesses/${id}/website`)).businessName).toBe('Patel Gears');
   });

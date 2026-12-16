@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "business_name": "Shrinathji Engineering & Steel",
+  "theme": {
+    "template_key": "manufacturing",
+    "palette": "primary",
+    "hero_layout": "split"
+  },
+  "contact": {
+    "phone": "+919800000003"
+  },
+  "images": {
+    "hero_main": {
+      "alt": "A CNC lathe turning a steel shaft"
+    },
+    "service_1": {
+      "alt": "Machined steel parts on a workbench"
+    },
+    "about_1": {
+      "alt": "The workshop floor"
+    }
+  },
+  "design": {
+    "palette": "navy-cyan",
+    "hero": "split",
+    "fonts": "industrial",
+    "motif": "lathe",
+    "services": "bento",
+    "about": "left",
+    "process": "zigzag",
+    "faq": "boxed",
+    "shape": "sharp",
+    "story": "split",
+    "points": "checks"
+  },
+  "profile": {
+    "summary": "Lathe, CNC and fabrication work in steel for pump and engineering firms.",
+    "area": "Aji GIDC, Rajkot"
+  },
+  "pages": [
+    {
+      "slug": "home",
+      "nav_label": "Home",
+      "seo_title": "Shrinathji Engineering & Steel",
+      "seo_description": "Machining and steel fabrication in Rajkot",
+      "sections": [
+        {
+          "type": "hero",
+          "eyebrow": "Machining and fabrication",
+          "headline": "Steel parts machined and fabricated to your drawing",
+          "subheadline": "Shrinathji Engineering & Steel turns, mills and fabricates steel parts for pump and engineering firms in Rajkot.",
+          "image_key": "hero_main",
+          "fact_ids": []
+        },
+        {
+          "type": "about",
+          "heading": "A workshop built around lathes and CNC",
+          "paragraphs": [
+            "We run lathes, a CNC turning centre and a fabrication bay, and take work from single parts to batches.",
+            "Most of our work is for pump makers and engineering firms around Rajkot."
+          ],
+          "image_key": "about_1",
+          "fact_ids": []
+        },
+        {
+          "type": "cta",
+          "heading": "Have a drawing ready?",
+          "text": "Send it across and we will tell you how we would make it.",
+          "fact_ids": []
+        }
+      ]
+    },
+    {
+      "slug": "machining",
+      "nav_label": "Machining",
+      "seo_title": "Machining",
+      "seo_description": "Lathe and CNC machining",
+      "sections": [
+        {
+          "type": "services",
+          "heading": "Machining work we take on",
+          "intro": "Turning, CNC batches and finishing on steel parts, from one piece to regular orders.",
+          "image_key": "service_1",
+          "fact_ids": [],
+          "items": [
+            {
+              "title": "Lathe turning",
+              "icon": "settings",
+              "fact_ids": [],
+              "description": "Shafts, pins, bushes and sleeves turned on our lathes to the sizes in your drawing, for one piece or a few."
+            },
+            {
+              "title": "CNC batch parts",
+              "icon": "cpu",
+              "fact_ids": [],
+              "description": "Repeat parts made on the CNC turning centre so every piece in a batch matches the first one you approved."
+            },
+            {
+              "title": "Drilling and tapping",
+              "icon": "wrench",
+              "fact_ids": [],
+              "description": "Holes drilled, reamed and tapped in flanges, plates and housings at the positions marked on your drawing."
+            },
+            {
+              "title": "Facing and grooving",
+              "icon": "layers",
+              "fact_ids": [],
+              "description": "Faces trued and grooves cut for seals, circlips and O-rings, so parts assemble without rework at your end."
+            },
+            {
+              "title": "Finishing and deburring",
+              "icon": "sparkles",
+              "fact_ids": [],
+              "description": "Sharp edges removed and surfaces finished, so parts are safe to handle and ready to fit when they arrive."
+            }
+          ]
+        },
+        {
+          "type": "technologies",
+          "heading": "What each machine handles",
+          "labels": [
+            "Lathe shaft turning",
+            "CNC batch parts",
+            "Drilling and tapping",
+            "Facing and grooving",
+            "Finishing and deburring"
+          ],
+          "fact_ids": []
+        },
+        {
+          "type": "process",
+          "heading": "How a machining job runs",
+          "fact_ids": [],
+          "items": [
+            {
+              "title": "Share the drawing",
+              "fact_ids": [],
+              "description": "Send the drawing or a sample part with the quantity you need."
+            },
+            {
+              "title": "We check and quote",
+              "fact_ids": [],
+              "description": "We go through sizes, material and finish and tell you the price and date."
+            },
+            {
+              "title": "Machining",
+              "fact_ids": [],
+              "description": "The parts are turned, drilled and finished on our machines."
+            },
+            {
+              "title": "Checked and handed over",
+              "fact_ids": [],
+              "description": "Each part is measured before it leaves the workshop."
+            }
+          ]
+        },
+        {
+          "type": "cta",
+          "heading": "Need parts turned this week?",
+          "text": "Call the workshop with your drawing and quantity.",
+          "fact_ids": []
+        }
+      ]
+    }
+  ]
+}

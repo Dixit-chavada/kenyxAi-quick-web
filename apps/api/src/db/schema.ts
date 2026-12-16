@@ -288,6 +288,11 @@ export const businesses = pgTable(
     nameSuggestions: json<NameSuggestion[]>().notNull().default([]),
     /** Added later: whether the owner needs software, and its requirement document. Null when never read. */
     software: json<SoftwareInfo>(),
+    /**
+     * Added later: where the business is, short enough for a list ("Metoda GIDC, Rajkot"), from the
+     * locations heard. Null for rows from before it, which are read from `structured_data` instead.
+     */
+    area: text(),
     status: text().$type<'ACTIVE' | 'ARCHIVED'>().notNull().default('ACTIVE'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

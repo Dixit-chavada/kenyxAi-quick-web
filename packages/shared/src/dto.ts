@@ -1,5 +1,5 @@
 import type { SoftwareInfo } from './demo.ts';
-import type { BusinessStage, NameSuggestion, BusinessData, ReviewFlag } from './extraction.ts';
+import type { BusinessStage, NameSuggestion, BusinessData, MissingDetail, ReviewFlag } from './extraction.ts';
 import type { OwnerSection } from './segmentation.ts';
 import type {
   ItemStatus,
@@ -40,6 +40,29 @@ export interface FeaturesDto {
     transcriptRetentionDays: number;
   };
 }
+/**
+ * A business heard in a meeting with its owner, as a list shows it. Only people who can see the
+ * meeting get it (operators their own meetings); it is never part of a public or owner-facing page.
+ */
+export interface MeetingBusiness {
+  /** Null when no name was heard or suggested yet; the owner is still listed */
+  name: string | null;
+  /** Where it is, short: "Metoda GIDC, Rajkot"; null when no place was heard */
+  area: string | null;
+  /** Made from the facts or suggested by the AI; nobody has confirmed it yet */
+  provisional: boolean;
+  /** The owner's name as heard or corrected. Optional until the server fills it. */
+  owner?: string | null;
+  /** The mobile number to show: the checked number ("+91 98250 12345"), or else as it was heard */
+  mobile?: string | null;
+  /** The number was heard incompletely or may be misheard: someone should check it */
+  mobileUnsure?: boolean;
+}
+/** Why a meeting failed or partly failed, in plain words, and what the team can do. */
+export interface MeetingFailure {
+  reason: string;
+  action: string | null;
+}
 export interface SessionSummary {
   id: string;
   title: string;
@@ -47,6 +70,34 @@ export interface SessionSummary {
   createdAt: string;
   createdBy: string;
   ownerCount: number;
+  /** The businesses heard, in the order the owners spoke. Optional until the server fills it. */
+  businesses?: MeetingBusiness[];
+  /** Set when the meeting failed or partly failed. Optional until the server fills it. */
+  failure?: MeetingFailure | null;
+  /**
+   * The recordings whose audio is still stored, in the order they were made, to listen to from the
+   * list (GET /api/recordings/:id/audio). Empty for typed meetings and once the audio was removed.
+   * Optional until the server fills it.
+   */
+  audio?: { id: string; durationSeconds: number | null }[];
+}
+/**
+ * GET /api/meeting-sessions/summary: what the admin pages count and list in their tabs, over every
+ * meeting the person can see (operators their own).
+ */
+export interface MeetingsSummaryDto {
+  /** Meetings per state; states without meetings are left out */
+  counts: Partial<Record<SessionStatus, number>>;
+  /** Businesses whose name nobody has confirmed yet, newest first */
+  names: { businessId: string; sessionId: string; businessName: string | null; ownerName: string | null }[];
+  /** Websites waiting for a decision, newest first */
+  websites: {
+    websiteId: string;
+    businessId: string;
+    status: WebsiteStatus;
+    businessName: string | null;
+    ownerName: string | null;
+  }[];
 }
 export interface RecordingDto {
   id: string;
@@ -83,6 +134,8 @@ export interface SessionDto extends SessionSummary {
   recordings: RecordingDto[];
   transcript: TranscriptDto | null;
   latestJobId: string | null;
+  /** A job of this meeting (of any kind) is queued or running. Optional until the server fills it. */
+  jobRunning?: boolean;
   /** Why the transcript was not sent on by itself and waits for a person. Optional until the server fills it. */
   autoSubmitBlocked?: { code: string; message: string } | null;
   /** The stage of the transcription job while the text is finalised after Stop. Optional until the server fills it. */
@@ -168,6 +221,20 @@ export interface ResultCard {
   reviewRequired: boolean;
   flags: ReviewFlag[];
   website: WebsiteSummary | null;
+  /**
+   * Set (true) when the interview hinted at software without saying it clearly, so the person who ran
+   * the meeting is asked once what to make. Left out otherwise.
+   */
+  askSoftware?: boolean;
+  /**
+   * What the website still needs and the interview did not give, asked of the person who ran the
+   * meeting. Left out when nothing is missing or the business already has a website.
+   */
+  missing?: MissingDetail[];
+  /** The start of the owner's own words, shown with the questions above. Only with `missing`. */
+  heard?: string;
+  /** A website is being made for this business right now (after details were added). */
+  generating?: boolean;
 }
 export interface ResultsDto {
   sessionId: string;
@@ -201,6 +268,8 @@ export interface BusinessDto {
   id: string;
   ownerId: string;
   sessionId: string;
+  /** The title of the meeting the business was heard in. Optional until the server fills it. */
+  meetingTitle?: string | null;
   ownerName: string | null;
   contactOriginal: string | null;
   contactNormalized: string | null;
@@ -261,13 +330,40 @@ export interface ShareLinkDto {
   url: string;
   expiresAt: string | null;
   kind: 'published' | 'share';
+  /** The demo software of the same version, under the same link; left out when it has none. */
+  demoUrl?: string;
 }
+/**
+ * Where a generated website stands on the Publishing page: its current version waits for review
+ * (or for changes), is approved but not online, or a version of it is online.
+ */
+export type PublishingStage = 'review' | 'approved' | 'online';
+export const PUBLISHING_STAGES: readonly PublishingStage[] = ['review', 'approved', 'online'];
 export interface PublishingRow extends WebsiteSummary {
   businessId: string;
   businessName: string | null;
   approvedAt: string | null;
   publishedAt: string | null;
   publicUrl: string | null;
+  stage: PublishingStage;
+  sessionId: string;
+  ownerName: string | null;
+  /** The owner's mobile number as written for people; null when none was heard */
+  mobile: string | null;
+  /** When the current version was made */
+  generatedAt: string | null;
+  /** Points a person must check on the business page ("Check these points"); 0 when none */
+  flagCount: number;
+  /** Nobody has confirmed the business name yet: approval waits for it */
+  nameUnconfirmed: boolean;
+}
+/**
+ * GET /api/publishing: every website that was generated successfully (its latest version), of
+ * current businesses, with the number in each stage over all the person can see (operators their own).
+ */
+export interface PublishingDto {
+  counts: Record<PublishingStage, number>;
+  rows: PublishingRow[];
 }
 export interface AuditDto {
   id: string;

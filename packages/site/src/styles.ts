@@ -1,3 +1,4 @@
+import { MARQUEE_STEPS } from './layout.ts';
 import { LIVE_CSS } from './live.tsx';
 import { MOCKUP_CSS } from './mockups.tsx';
 import { OPS_CSS } from './ops.tsx';
@@ -33,6 +34,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:400 1.0625rem/1.65 var(
 img,svg{display:block;max-width:100%}
 h1,h2,h3,p,ul,ol{margin:0}
 h1,h2,h3{font-family:var(--display);font-weight:var(--weight);line-height:1.1;text-wrap:balance}
+/* Headings break between words, never inside one ("buf-falo"); a word too long for the line still wraps (overflow-wrap). */
+h1,h2,h3,.eyebrow,.btn{-webkit-hyphens:manual;hyphens:manual}
 h1{font-size:clamp(2.25rem,1.4rem + 3.6vw,4.25rem);letter-spacing:var(--h-track)}
 h2{font-size:clamp(2rem,1.25rem + 2.6vw,3.5rem);letter-spacing:var(--h-track);line-height:1.05}
 h3{font-size:clamp(1.15rem,1.08rem + .35vw,1.4rem);line-height:1.25;letter-spacing:-.005em}
@@ -100,7 +103,6 @@ a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius
 @media (max-width:859px){
   /* On phones the copy spans the whole width: no drawing behind it */
   .hero .motif,.contact .motif,.page-head .motif{display:none}
-}
 }
 .hero-full .motif .chip-art .body,.hero-full .motif .via,.hero-full .motif .node{fill:none}
 .contact .motif .chip-art .body,.contact .motif .via,.contact .motif .node{fill:var(--deep)}
@@ -209,6 +211,16 @@ main{counter-reset:sec}
 .labels{list-style:none;padding:0;margin-top:2.25rem;display:flex;flex-wrap:wrap;gap:.7rem}
 .labels li{display:inline-flex;align-items:center;gap:.6rem;padding:.6rem 1.15rem;border:1px solid var(--line);border-radius:var(--btn-radius);background:color-mix(in srgb,var(--bg) 70%,transparent);font-size:1.05rem;line-height:1.3}
 .labels li::before{content:'';flex:none;width:.45rem;height:.45rem;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+.lbl-split{display:grid;gap:2rem}
+.lbl-head{display:grid;gap:1.1rem;align-content:start}
+.lbl-tiles{list-style:none;padding:0;margin:0;display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,13.5rem),1fr))}
+.lbl-tiles li{position:relative;display:grid;align-content:space-between;gap:1.6rem;min-height:9rem;padding:1.4rem 1.4rem 1.3rem;border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line));border-radius:var(--radius,1rem);background:linear-gradient(160deg,color-mix(in srgb,var(--surface,var(--bg)) 92%,transparent),color-mix(in srgb,var(--accent) 8%,var(--sec-bg,var(--bg))));box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 6%,transparent);overflow:hidden}
+.lbl-tiles li::after{content:'';position:absolute;right:-2.5rem;top:-2.5rem;width:6rem;height:6rem;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 16%,transparent),transparent 70%);pointer-events:none}
+.lbl-tiles .lbl-label{font-family:var(--display);font-weight:var(--weight);font-size:1.2rem;line-height:1.25;color:var(--ink)}
+.few .lbl-tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))}
+.few .lbl-tiles li{min-height:11rem}
+@media (max-width:599px){.lbl-tiles li,.few .lbl-tiles li{min-height:0;grid-template-columns:auto 1fr;align-items:center;align-content:center;gap:1rem;padding:1rem 1.1rem}.lbl-tiles .lbl-label{font-size:1.08rem}}
+@media (min-width:860px){.lbl-split{grid-template-columns:minmax(0,.9fr) minmax(0,1.5fr);gap:clamp(2.5rem,6vw,5rem);align-items:center}.lbl-split.few{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}}
 
 .gallery{margin-top:2.5rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:1rem}
 .gallery .pic{aspect-ratio:4/3}
@@ -287,6 +299,13 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .media-pic{aspect-ratio:4/3;margin-top:.9rem;box-shadow:var(--shadow-lg)}
 .media .rows,.media .cards{margin-top:0}
 .media .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+/* Bento with a picture: heading and picture in a row above the full-width grid */
+.media-top{display:grid;gap:1.75rem 3rem}
+.media-copy{display:grid;gap:1.1rem;align-content:start}
+.media-copy .lead{margin-top:0}
+.media-top .media-pic{aspect-ratio:16/9;margin-top:0}
+/* The big bento cell: a drawing of its icon fills the space above its text */
+.b-art{display:none}
 
 /* Design variants. A design sets classes on <body>: pr-* (process), fq-* (questions), and the
    list class of services (rows, cards, numbered, tiles); colours, fonts and shapes come from
@@ -341,10 +360,15 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .bento p{color:var(--muted);font-size:.98rem}
 .tiles.fit>li,.bento.fit>li{border:1px solid var(--line);border-radius:calc(var(--radius) + 4px)}
 .b-big h3{font-size:clamp(1.35rem,1.1rem + 1vw,1.9rem)}
+.bento .b-art{position:relative;place-items:center;flex:1 1 auto;min-height:8rem;margin-bottom:.6rem;border-radius:calc(var(--radius) + 2px);color:var(--accent-ink);background:radial-gradient(70% 90% at 25% 15%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),linear-gradient(135deg,color-mix(in srgb,var(--accent) 9%,var(--surface)),color-mix(in srgb,var(--surface) 60%,transparent));border:1px solid color-mix(in srgb,var(--accent) 18%,var(--line));overflow:hidden}
+.bento .b-art::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,var(--pd) 1px,transparent 1.5px) 0 0/16px 16px;-webkit-mask-image:radial-gradient(closest-side,#000,transparent);mask-image:radial-gradient(closest-side,#000,transparent)}
+.bento .b-art svg{position:relative;box-sizing:content-box;width:3rem;height:3rem;padding:1.1rem;border-radius:var(--badge-radius);background:var(--bg);box-shadow:0 12px 30px -12px color-mix(in srgb,var(--accent) 60%,transparent)}
 .b-big,.b-wide{background:radial-gradient(90% 120% at 0% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 60%),var(--sec-bg)}
 
-/* Tools and technologies: a gliding marquee where motion is allowed, a wrapped list otherwise */
-.marquee{position:relative;margin-top:2rem;display:flex;gap:.7rem;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+/* Tools and technologies: a plain wrapped row of chips; it glides as a marquee only where motion is
+   allowed and the row is longer than its column (the mq-<rem> class, layout.ts) */
+.marquee{position:relative;margin-top:2rem;container-type:inline-size}
+.mq-track{display:flex;gap:.7rem}
 .marquee .labels{margin:0;flex-wrap:wrap}
 .marquee .copy{display:none}
 .labels.tech li{font-family:var(--display);font-weight:var(--weight);font-size:1.1rem;padding:.75rem 1.3rem;background:color-mix(in srgb,var(--surface) 70%,transparent)}
@@ -376,6 +400,8 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .sec .rows{border-top:0;display:grid;gap:.9rem}
 .sec .rows li{padding:1.5rem 1.6rem;border-radius:calc(var(--radius) + 6px);align-items:center}
 .sec .rows li::before{display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:var(--badge-radius);background:color-mix(in srgb,var(--accent) 12%,transparent);line-height:1}
+/* A row with an icon shows the icon in the number's place, never both */
+.sec .rows li.has-ico::before{display:none}
 .sec .rows h3{font-size:clamp(1.15rem,1.05rem + .5vw,1.45rem)}
 
 /* Questions and answers */
@@ -428,7 +454,6 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .chip-lines i:nth-of-type(3){width:2.3rem}
 
 @media (max-width:639px){
-  h1,h2,h3{-webkit-hyphens:auto;hyphens:auto}
   .catalog>li:not(.has-pic){flex-direction:row;align-items:stretch}
   .catalog>li:not(.has-pic) .cat-ico{flex:none;width:5.5rem;height:auto;min-height:100%}
   .catalog>li:not(.has-pic) .cat-ico svg{width:1.6rem;height:1.6rem;padding:.7rem}
@@ -466,6 +491,15 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
   .two-pic{align-items:center}
   .two-pic.flip>.pic{order:2}
   .media{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:clamp(3rem,5vw,5rem);align-items:start}
+  /* Beside a picture the list has about half the page: one card a row until it has room for two, a
+     single column of numbered items, and rows with the description under the title */
+  .media .fit{--c:1}
+  .media .numbered{grid-template-columns:minmax(0,1fr)}
+  .media .rows li{grid-template-columns:2.75rem minmax(0,1fr);gap:.45rem 1rem}
+  .media .rows li::before,.media .rows .ico{grid-row:span 2}
+  .media .rows h3,.media .rows p{grid-column:2}
+  .media-top{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);align-items:center;column-gap:clamp(3rem,5vw,5rem)}
+  .media-top.flip .media-pic{order:-1}
   .media-side{position:sticky;top:6.5rem}
   .media.flip .media-side{order:2}
   .head-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:3rem}
@@ -479,7 +513,7 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
   .chip-lines{right:-1.5rem}
   .sec-differentiators h2,.sec-faq .two>h2,.sec-about .two:not(.two-pic)>h2{position:sticky;top:7rem;align-self:start}
   .rows li{grid-template-columns:4rem minmax(0,1fr) minmax(0,1.5fr);gap:.5rem 2.5rem;padding-block:1.9rem}
-  .rows li::before{grid-row:auto}
+  .rows li::before,.rows .ico{grid-row:auto}
   .rows h3,.rows p{grid-column:auto}
   .gallery{grid-template-columns:repeat(12,minmax(0,1fr))}
   .gallery .pic{grid-column:span 6}
@@ -495,11 +529,16 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 @media (min-width:1100px){
   .fit{--c:var(--cols)}
   .media .fit{--c:min(2,var(--cols))}
+  .media .fit.uneven{--c:1}
   .bento.fit{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:dense}
   .bento.fit>li{flex:none}
   .bento .b-wide{grid-column:span 2}
-  .bento .b-big{grid-column:span 2;grid-row:span 2;align-content:end}
-  .steps{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+  .bento .b-big{grid-column:span 2;grid-row:span 2;display:flex;flex-direction:column}
+  .bento .b-big .b-art{display:grid}
+  .bento .b-big>.ico{display:none}
+  /* Steps in rows of at most four, as many as layout.ts gives them; no joining line off a row's end */
+  .steps{grid-template-columns:repeat(var(--cols,4),minmax(0,1fr))}
+  .steps.cols-2 li:nth-child(2n)::after,.steps.cols-3 li:nth-child(3n)::after,.steps.cols-4 li:nth-child(4n)::after{display:none}
   .steps li{padding:4.5rem 0 0}
   .steps li::before{top:0}
   .steps li::after{display:block;left:4rem;right:-1.75rem;top:1.5rem;bottom:auto;width:auto;height:1px;background:linear-gradient(90deg,var(--accent),var(--line))}
@@ -761,9 +800,10 @@ const MOTION = `
   .faq-mark::after{transition:rotate .3s var(--ease)}
   @keyframes kx-marquee{to{transform:translateX(calc(-100% - .7rem))}}
   @keyframes kx-beam{from{transform:translateX(-30%)}to{transform:translateX(30%)}}
-  .marquee .labels{flex-wrap:nowrap;flex:none;animation:kx-marquee 38s linear infinite}
-  .marquee .copy{display:flex}
-  .marquee:hover .labels{animation-play-state:paused}
+${MARQUEE_STEPS.map(
+  (w) =>
+    `  @container (max-width:${w}rem){.mq-${w} .mq-track{overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}.mq-${w} .labels{flex-wrap:nowrap;flex:none;animation:kx-marquee 38s linear infinite}.mq-${w} .copy{display:flex}.mq-${w} .mq-track:hover .labels{animation-play-state:paused}}`,
+).join('\n')}
   .fx::before{animation:kx-beam 12s ease-in-out infinite alternate}
   .rows li{transition:background-color .3s}
   .rows li:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
@@ -800,11 +840,13 @@ const MOTION = `
   .points li:hover{background:color-mix(in srgb,var(--accent) 5%,var(--sec-bg));border-color:color-mix(in srgb,var(--accent) 18%,var(--line))}
   .labels li{transition:transform .3s var(--ease),border-color .3s,box-shadow .3s}
   .labels li:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:var(--shadow)}
+  .lbl-tiles li{transition:transform .3s var(--ease),border-color .3s,box-shadow .3s}
+  .lbl-tiles li:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:var(--shadow)}
   .gallery .pic img,.two .pic img{transition:transform 1.2s var(--ease)}
   .gallery .pic:hover img,.two .pic:hover img{transform:scale(1.045)}
 }
 @media (hover:none){
-  .cards li:hover,.labels li:hover,.btn:hover,.catalog>li:hover{transform:none}
+  .cards li:hover,.labels li:hover,.lbl-tiles li:hover,.btn:hover,.catalog>li:hover{transform:none}
 }
 `;
 

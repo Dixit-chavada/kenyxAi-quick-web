@@ -5,11 +5,12 @@ import type {
   FeaturesDto,
   JobDto,
   OwnerSection,
-  PublishingRow,
+  PublishingDto,
   QueueDto,
   ResultsDto,
   Role,
   SessionDto,
+  MeetingsSummaryDto,
   SessionSummary,
   SettingsDto,
   ShareLinkDto,
@@ -118,6 +119,7 @@ export const api = {
 
   meetings: (search: string) =>
     get<SessionSummary[]>(`/meeting-sessions${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+  meetingsSummary: () => get<MeetingsSummaryDto>('/meeting-sessions/summary'),
   createMeeting: (title: string) => post<SessionDto>('/meeting-sessions', { title }),
   /** Stops a meeting and throws away what was recorded. */
   cancelMeeting: (id: string) => post<{ ok: true }>(`/meeting-sessions/${id}/cancel`),
@@ -189,6 +191,12 @@ export const api = {
   setSoftwareNeed: (businessId: string, need: SoftwareNeed) =>
     patch<{ jobId: string | null }>(`/businesses/${businessId}/software`, { need }),
   requestDemo: (businessId: string) => post<{ jobId: string }>(`/businesses/${businessId}/demo`),
+  /** The answer to the one question asked when the interview was unclear about software. */
+  chooseSoftware: (businessId: string, need: 'website' | 'both') =>
+    post<{ jobId: string | null }>(`/businesses/${businessId}/software-choice`, { need }),
+  /** Answers to the details the website needs that were not said; the website is then made. */
+  addDetails: (businessId: string, values: { description?: string }) =>
+    post<{ jobId: string | null }>(`/businesses/${businessId}/details`, values),
   generate: (businessId: string, assetKey: string | null = null) =>
     post<{ jobId: string }>(`/businesses/${businessId}/website/generate`, { assetKey }),
   website: (id: string) => get<WebsiteDto>(`/websites/${id}`),
@@ -207,7 +215,7 @@ export const api = {
   requestChanges: (id: string, note: string) => post(`/websites/${id}/request-changes`, { note }),
   publish: (id: string) => post<{ url: string }>(`/websites/${id}/publish`),
   unpublish: (id: string) => post(`/websites/${id}/unpublish`),
-  publishing: () => get<PublishingRow[]>('/publishing'),
+  publishing: () => get<PublishingDto>('/publishing'),
 
   users: () => get<AdminUser[]>('/admin/users'),
   createUser: (b: { name: string; email: string; password: string; role: Role }) => post('/admin/users', b),

@@ -20,9 +20,9 @@ const PALETTE_LIST = Object.entries(PALETTE_COLORS)
 const MOTIF_LIST = MOTIF_NAMES.filter((m) => m !== 'gears').join(', ');
 
 // Bump a version whenever its wording changes; it is stored with every result.
-export const EXTRACTION_PROMPT_VERSION = 'extract-v6';
-export const PLAN_PROMPT_VERSION = 'plan-v10';
-export const CONTENT_PROMPT_VERSION = 'content-v12';
+export const EXTRACTION_PROMPT_VERSION = 'extract-v7';
+export const PLAN_PROMPT_VERSION = 'plan-v11';
+export const CONTENT_PROMPT_VERSION = 'content-v14';
 export const NAMES_PROMPT_VERSION = 'names-v2';
 export const IMAGE_PROMPT_VERSION = 'image-v3';
 export const PRODUCT_IMAGE_PROMPT_VERSION = 'product-image-v1';
@@ -42,7 +42,8 @@ Understand what the owner means, as a person listening would. People correct the
 - When two versions remain and it is not clear which one the owner meant, record the later one with confidence "low", so a person checks it.
 
 Your output is stored as the factual record of this business, so accuracy matters more than completeness:
-- Record only what this section states. Leave a field null or a list empty when the owner did not say it. Never infer, complete or improve a fact.
+- Record only what this section states. Leave a field null or a list empty when the owner did not say it. Never infer, complete or improve a fact; the one exception is what the business does, below.
+- What the business does matters most: a website cannot be made without it. Owners often do not name their trade but show it in passing: the goods they sell, deliver or stock, what they make, the machines or tools they run, the services they give, who their customers are, or how their day runs ("savare kheduto dudh bharavva aave chhe" shows a milk collection centre or dairy; "amara CNC machine par job work aave chhe" shows a machining job shop; "dukan par grahako saman leva aave chhe" shows a shop). When the trade was not named, use every such clue: record in description what the words show, no more specific than they allow ("Sells and delivers products to customers"), and in industry the trade only when the clues point to one, each with the words that show it as the quote and confidence "medium", or "low" when you had to interpret. Never invent a business name, a product name, a number, a place or a price this way. Workers, attendance, salaries, payments or record keeping alone do not show what the business does; leave description and industry null when nothing else does.
 - "quote" is copied character for character from the section, in its original script, and must by itself support the value.
 - Every value is written in English, because the website is in English. Translate the owner's words plainly and stay close to their meaning.
 - Names of people, businesses and places are never translated. Write them in English letters the way they are pronounced, and give English words their normal spelling: a trading company is "Trading Company", never "Treding Kampani". A name already in English letters stays exactly as it is.
@@ -123,7 +124,7 @@ export const planSystem = (
 - hero_layout: "full" for atmospheric trades, "split" when the message leads, "framed" for small precious or crafted products.
 - images: between 1 and ${maxImages}. Always include hero_main. Add others for the services or products that the facts name, and one of typical work in progress for the about section when there is room. Describe each scene concretely: subject, material, setting, light, camera distance.
 - The website is always complete, however little the owner said. Plan for that; it is never a reason to invent facts.
-- sections: the sections of this website in order, chosen for this particular business from its facts and the notes on its trade, never the same list for every business. Each entry is "type: what it covers for this business", such as "catalog: curd, ghee, paneer and buttermilk, made fresh each day". Types: hero, about, services, products, catalog, process, ops, differentiators, faq, industries, materials, technologies, gallery, cta, contact. Start with hero and end with contact; include about, services or products (or a catalog), faq, one or two cta bands, and at least four of catalog, process, industries, materials, technologies, differentiators and faq. Choose the rest, and the order, for what this trade's customers need to know first. For example:
+- sections: the sections of this website in order, chosen for this particular business from its facts and the notes on its trade, never the same list for every business. Each entry is "type: what it covers for this business", such as "catalog: curd, ghee, paneer and buttermilk, made fresh each day". Types: hero, about, services, products, catalog, process, ops, differentiators, faq, industries, materials, technologies, gallery, cta, contact. Start with hero and end with contact; include about, services or products (or a catalog), faq, one or two cta bands, and at least four of catalog, process, industries, materials, technologies, differentiators and faq. Plan technologies only for machines, tools or software the facts name (such as "CNC turning centre", "VMC" or "Tally"), never for work done with them ("Lathe shaft turning", "CNC batch parts"): that is services. Choose the rest, and the order, for what this trade's customers need to know first. For example:
   - a dairy: its products and how they are made fresh, where it delivers, how to order;
   - a jeweller: collections, craftsmanship, custom orders, and materials or purity only when the facts say so;
   - a machine shop: capabilities, machines, materials, industries it can serve, the path of a job from drawing to dispatch;
@@ -186,7 +187,7 @@ A large, detailed website that impresses at first sight, however little the owne
 - about: two or three paragraphs;
 - services or products: each service described in three to five sentences (what it is, who it is for, how the work is done, what the customer gets); each product in two to four sentences (what it is, what it is used for, who buys it); seven or more products go in a catalog instead (see Products);
 - the sections in the plan's "sections", in that order and on the pages it names, each covering what the plan says it covers (skip "ops": the application draws it). Without a section plan, choose at least four of these to suit the trade: process, catalog, industries, materials, technologies, differentiators and faq;
-- what each type is: process, the real stages of this trade's work; catalog, the kinds of goods, parts or services, or use cases; industries, the kinds of customers or industries the business can serve; materials; technologies (short names of tools, languages and platforms the facts name); differentiators, how the business works with a customer, never a claim of being better; faq, six to ten questions with answers that commit to nothing, such as "Share your requirements and we will confirm what fits and send a quote.";
+- what each type is: process, the real stages of this trade's work; catalog, the kinds of goods, parts or services, or use cases; industries, the kinds of customers or industries the business can serve; materials; technologies, short names of the machines, tools, software, languages and platforms the facts name (such as "CNC turning centre", "VMC", "Tally"), never work done with them ("Lathe shaft turning", "CNC batch parts" are services), and left out when the facts name none; differentiators, how the business works with a customer, never a claim of being better; faq, six to ten questions with answers that commit to nothing, such as "Share your requirements and we will confirm what fits and send a quote.";
 - one or two call-to-action bands ("cta") between sections, each a short heading and one sentence inviting the visitor to get in touch;
 - one contact section at the end of the last page.
 Length: the home page has ten to fourteen sections, among them who the business serves (industries: kinds of customers or uses) when that is known or typical of the trade; for a multi_page plan every other page has four to eight, so no page is a stub, and the home page gives an overview and leads to the others.
@@ -201,7 +202,7 @@ Products. A catalog of goods is a product listing a visitor can browse:
 - with seven or more products in a multi_page plan, the full catalog goes on its own products page and the home page gets a catalog of three or four of the same products under its own heading.
 
 Designed like a senior web designer's page:
-- The hero headline says what is offered and for whom or where, in twelve words or fewer, naming the trade or its goods: "Fresh curd, ghee and paneer for homes in Lunawada", "CNC turned and milled parts for pump makers in Rajkot". Never a slogan that fits any business, and never "Welcome to".
+- The hero headline is one short, confident line a senior copywriter would sign: four to eight words, one idea, naming the trade or its main goods and the place or customer: "Fresh milk and sweets for Lunawada homes", "Precision CNC parts for Rajkot pump makers". Name at most two goods; never list products, never chain several "and"s or commas, and never repeat the eyebrow. The full range (cow and buffalo milk, curd, buttermilk, sweets…) belongs in the subheadline, which adds what the headline leaves out instead of repeating it. Never a slogan that fits any business, and never "Welcome to".
 - Headings are three to eight words; section intros one or two sentences.
 - Never two sections that look alike next to each other: two lists of cards (services, products, catalog), two lists of labels (industries, materials, technologies), process next to differentiators, or a cta band beside another band or the contact section.
 - At most two cta bands on a page, never right under the hero: one in the middle of the page after a section that gives a reason to act, one near the end. Every cta band and the contact section invite the same one action: getting in touch with the business.
@@ -255,7 +256,7 @@ Structure:
 - image_key may only use keys from the image plan, and each image should appear once per page. Use a gallery only when at least two images are not used elsewhere.
 - fact_ids lists the facts behind each section and item. Every item of the owner's facts cites the fact it states; an item without one is left out.
 
-Style: specific and plain. Lead with what the business does, in the words its customers would use. The headline says what is offered and for whom, in under 12 words. Avoid filler such as "Welcome to", "one-stop solution" and "committed to excellence". Keep the business name spelled exactly as given.
+Style: specific and plain. Lead with what the business does, in the words its customers would use. The headline says what is offered and for whom, in four to eight words, never a list of products. Avoid filler such as "Welcome to", "one-stop solution" and "committed to excellence". Keep the business name spelled exactly as given.
 
 Limits in characters: headline 140, subheadline 320, headings 120, paragraphs 900, item titles 120, item descriptions 600, nav_label 40, seo_title 70, seo_description 170. SEO text uses only supported facts.`;
 
@@ -294,6 +295,28 @@ export const repairUser = (original: string, draft: unknown, problems: string[])
     data('your_previous_draft', draft),
     data('problems_found_by_the_checker', problems),
     'Return the full website again with every problem fixed. Fix an unsupported statement by removing or rewording it, not by softening it.',
+  ].join('\n\n');
+
+/** The repair round when the problems sit in a few sections: only those are written again. */
+export const sectionRepairUser = (
+  original: string,
+  draft: { pages: { slug: string; sections: { type: string }[] }[] },
+  problems: string[],
+  targets: { sections: { page: number; index: number }[]; meta: number[] },
+) =>
+  [
+    original,
+    data('your_previous_draft', draft),
+    data('problems_found_by_the_checker', problems),
+    data('sections_to_rewrite', [
+      ...targets.sections.map(({ page, index }) => ({
+        page: draft.pages[page]!.slug,
+        position: index + 1,
+        type: draft.pages[page]!.sections[index]!.type,
+      })),
+      ...targets.meta.map((page) => ({ page: draft.pages[page]!.slug, rewrite: 'nav_label and SEO texts' })),
+    ]),
+    'Rewrite only the sections listed in sections_to_rewrite (position counts the sections of that page from 1), with every problem fixed and the content prompt followed as before. Every other section stays exactly as it is, so a rewritten section must not repeat their headings, points or sentences. Return "pages" with only the pages listed there, in the same order, each with its slug, nav_label, seo_title and seo_description (the same as before unless sections_to_rewrite names them), and in "sections" only the rewritten sections, in the listed order, each of the same type as before. Fix an unsupported statement by removing or rewording it, not by softening it.',
   ].join('\n\n');
 
 /** The safety wording is appended by the server so a plan can never leave it out. */

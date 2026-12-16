@@ -1,7 +1,7 @@
 import type { WebsiteDto } from '@kenyx/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ChevronUp, Info, Monitor, Smartphone } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { WebsiteBadge } from '../components/Badge.tsx';
 import { Mark } from '../components/Mark.tsx';
@@ -9,9 +9,11 @@ import { NameBlocker } from '../components/NameBlocker.tsx';
 import { ShareButton } from '../components/ShareButton.tsx';
 import { Dialog, Failure, Field, Notice, Spinner, useAction } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
+import { useBack } from '../lib/back.ts';
 import { dateTime } from '../lib/labels.ts';
 import { askAgain } from '../lib/run.ts';
 import { useCanReview } from '../lib/session.ts';
+import { DataForm, readable } from './admin/Business.tsx';
 
 function useSite() {
   const { id = '' } = useParams();
@@ -121,8 +123,8 @@ function Preview({ site, lost }: { site: WebsiteDto; lost: boolean }) {
   const [hidden, setHidden] = useState(false);
   const [open, setOpen] = useState<'details' | 'changes' | null>(null);
   const current = site.pages.find((p) => p.slug === page) ?? site.pages[0];
-  // Back to where the team came from: the publishing list or a business
-  const back = '/admin/publishing';
+  // Back to where the team came from: the meeting, the business, a tab of a list; else the meetings
+  const { to: back, label: backLabel } = useBack();
   useEscapeTo(back);
 
   return (
@@ -137,8 +139,8 @@ function Preview({ site, lost }: { site: WebsiteDto; lost: boolean }) {
           <Link
             className="button quiet icon"
             to={back}
-            aria-label="Back to publishing"
-            title="Back to publishing"
+            aria-label={backLabel}
+            title={backLabel}
           >
             <ArrowLeft size={18} aria-hidden />
           </Link>
@@ -308,6 +310,7 @@ function Details({
   onClose: () => void;
 }) {
   const canReview = useCanReview();
+  const [editing, setEditing] = useState(false);
   const current = site.pages.find((p) => p.slug === page) ?? site.pages[0];
   const path = `/sites/${site.slug}${!current || current.slug === 'home' ? '' : `/${current.slug}`}`;
   const live = site.publishedVersion === site.version;
@@ -376,12 +379,61 @@ function Details({
       {site.approvedAt && <p className="muted">Approved {dateTime(site.approvedAt)}</p>}
       <Images site={site} />
       <div className="actions">
-        <Link className="button" to={`/admin/businesses/${site.businessId}`}>
-          Edit details
-        </Link>
+        <button onClick={() => setEditing((v) => !v)} aria-expanded={editing}>
+          {editing ? 'Hide details' : 'Edit details'}
+        </button>
         <button onClick={onClose}>Close</button>
       </div>
+      {editing && (
+        <EditDetails
+          site={site}
+          onDone={() => {
+            setEditing(false);
+            onClose();
+          }}
+        />
+      )}
     </Dialog>
+  );
+}
+
+/**
+ * The business details, corrected here beside the website instead of on the admin page: save the
+ * corrections, then make the website again from them.
+ */
+function EditDetails({ site, onDone }: { site: WebsiteDto; onDone: () => void }) {
+  const business = useQuery({
+    queryKey: ['business', site.businessId],
+    queryFn: () => api.business(site.businessId),
+  });
+  const again = useAction(() => api.generate(site.businessId), onDone);
+  // The form opens below the dialog's buttons: bring it into view once it is there
+  const ref = useRef<HTMLElement>(null);
+  const loaded = !!business.data;
+  useEffect(() => {
+    if (loaded) ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [loaded]);
+  if (business.isPending) return <Spinner />;
+  if (!business.data) return <Failure error={business.error} />;
+  return (
+    <section ref={ref} className="edit-details" aria-label="Edit details">
+      <DataForm key={business.data.dataVersion} b={readable(business.data)} />
+      {site.contentStale && !site.activeJobId ? (
+        <Notice kind="warn">Corrections saved. Make the website again to use them.</Notice>
+      ) : (
+        <p className="muted">Saved corrections are used the next time the website is made.</p>
+      )}
+      <Failure error={again.error} calm />
+      <div className="actions">
+        <button
+          className="primary"
+          disabled={again.isPending || !!site.activeJobId}
+          onClick={() => again.mutate()}
+        >
+          Make the website again
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -425,7 +477,12 @@ function Images({ site }: { site: WebsiteDto }) {
             ) : (
               <div className="noimage">No image yet</div>
             )}
-            <small>{a.purpose}</small>
+            {/* Older product photos were labelled only "product card"; their alt text names the product. */}
+            <small>
+              {a.purpose === 'product card'
+                ? a.alt.replace(/^Illustrative photo of /, 'Product: ')
+                : a.purpose}
+            </small>
             <button disabled={again.isPending || !!site.activeJobId} onClick={() => again.mutate(a.key)}>
               {a.url ? 'New image' : 'Try again'}
             </button>

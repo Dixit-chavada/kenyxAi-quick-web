@@ -7,8 +7,10 @@
    without `DATABASE_URL`, a 32-character `AUTH_SECRET` and an `https` `APP_BASE_URL`.
 4. **Run.** `npm ci && npm run build`, then `npm start`. For a separate worker set
    `RUN_WORKER_IN_API=false` and run `npm run start:worker`. Each worker runs `WORKER_CONCURRENCY`
-   jobs at once (default 3); several worker processes may run side by side. A job holds at most two
-   of its process's 10 database connections at a time, so keep the total number of slots moderate.
+   jobs at once (default 3); several worker processes may run side by side. A website job runs its
+   images, demo and copy side by side, each holding one of its process's 10 database connections only
+   for short database work, never during a provider call; work waits for a free connection, so keep
+   the total number of slots moderate.
 5. **Proxy.** Terminate HTTPS in front of it and set `TRUST_PROXY=true`. Allow request bodies of 12 MB.
    Browsers allow the microphone only over HTTPS (or localhost). The proxy must pass WebSocket upgrades
    on `/api/` (for nginx: `proxy_http_version 1.1`, `Upgrade` and `Connection` headers, and a read

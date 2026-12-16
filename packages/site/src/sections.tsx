@@ -2,7 +2,7 @@
 import { isProductGroup, type IconKey, type SiteSection, type WebsiteSpec } from '@kenyx/shared';
 import type { ComponentType, ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { bentoSpans, columnsFor } from './layout.ts';
+import { bentoSpans, columnsFor, marqueeClass } from './layout.ts';
 import { MockupScreen } from './mockups.tsx';
 import { MOTIF_KEYS, Motif, type MotifKey } from './motifs.tsx';
 import { OpsPanel } from './ops.tsx';
@@ -367,15 +367,27 @@ function ItemsSection({
   list,
   ...frame
 }: Props<'services' | 'products'> & { list: ListStyle }) {
-  // Bento only where its pattern fills every row exactly; otherwise an even, centred grid.
-  const spans = list === 'bento' ? bentoSpans(s.items.length) : null;
+  // Bento only where its pattern fills every row exactly; otherwise an even, centred grid. Long
+  // descriptions get a pattern of wide cells only: a big cell beside them would stand half empty.
+  const spans =
+    list === 'bento'
+      ? bentoSpans(
+          s.items.length,
+          s.items.map((i) => i.description.length),
+        )
+      : null;
   const style = list === 'bento' && !spans ? 'tiles' : list;
   const grid = style === 'cards' || style === 'tiles' || style === 'bento' || style === 'showcase';
+  // Descriptions of very different lengths: beside a picture, where two cards share half the page, a
+  // short card would stand mostly empty next to a long one, so each card gets its own row there.
+  const lengths = s.items.map((i) => i.description.length);
+  const uneven =
+    Math.max(...lengths) > 160 && Math.max(...lengths) > 2.5 * Math.min(...lengths) ? ' uneven' : '';
   // Large cards, each with an illustrated header that carries its icon (decoration only)
   const fallback = signatureIcon(site);
   const items =
     style === 'showcase' ? (
-      <ul className={`showcase fit cols-${columnsFor(s.items.length)}`}>
+      <ul className={`showcase fit cols-${columnsFor(s.items.length)}${uneven}`}>
         {s.items.map((i) => (
           <li key={i.title}>
             <span className="sc-art" aria-hidden="true">
@@ -389,7 +401,7 @@ function ItemsSection({
         ))}
       </ul>
     ) : (
-      <ul className={grid ? `${style} fit cols-${columnsFor(s.items.length)}` : style}>
+      <ul className={grid ? `${style} fit cols-${columnsFor(s.items.length)}${uneven}` : style}>
         {s.items.map((i, n) => (
           <li
             key={i.title}
@@ -398,11 +410,33 @@ function ItemsSection({
               undefined
             }
           >
+            {/* The big bento cell leads with a large drawing of its icon, so it is never a tall empty box */}
+            {spans?.[n] === 'big' && (
+              <span className="b-art" aria-hidden="true">
+                <Icon name={i.icon ?? fallback} />
+              </span>
+            )}
             <ItemBody item={i} />
           </li>
         ))}
       </ul>
     );
+  // A bento grid needs the whole width: beside a picture its four columns would be slivers. The
+  // heading and the picture share a row above it instead.
+  if (available(site, s.image_key) && style === 'bento') {
+    return (
+      <Frame {...frame} kind={s.type}>
+        <div className={frame.alternate ? 'media-top flip' : 'media-top'}>
+          <div className="media-copy">
+            <h2>{s.heading}</h2>
+            {s.intro && <p className="lead">{s.intro}</p>}
+          </div>
+          <Picture site={site} name={s.image_key} className="media-pic" />
+        </div>
+        {items}
+      </Frame>
+    );
+  }
   // With an image, text and picture sit side by side; alternating sections mirror the layout.
   if (available(site, s.image_key)) {
     return (
@@ -617,7 +651,7 @@ function ProcessSection({ section: s, site: _site, ...frame }: Props<'process' |
   return (
     <Frame {...frame} kind="process">
       <h2>{s.heading}</h2>
-      <ol className="steps">
+      <ol className={`steps cols-${columnsFor(s.items.length)}`}>
         {s.items.map((i) => (
           <li key={i.title}>
             <h3>{i.title}</h3>
@@ -688,26 +722,42 @@ function FaqSection({ section: s, site: _site, ...frame }: Props<'faq'>) {
   );
 }
 
+/**
+ * Who a business serves, or what it works with: the heading beside a panel of tiles, each with the
+ * business's own icon, so a list of two short names still fills the row like a designed block.
+ */
 function IndustriesSection({
   section: s,
-  site: _site,
+  site,
   ...frame
 }: Props<'industries' | 'materials' | 'technologies'>) {
+  const icon = signatureIcon(site);
+  const few = s.labels.length <= 3;
   return (
     <Frame {...frame} kind={s.type}>
-      <h2>{s.heading}</h2>
-      <ul className="labels">
-        {s.labels.map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
+      <div className={few ? 'lbl-split few' : 'lbl-split'}>
+        <div className="lbl-head">
+          <h2>{s.heading}</h2>
+        </div>
+        <ul className={`lbl-tiles n${Math.min(s.labels.length, 6)}`}>
+          {s.labels.map((l) => (
+            <li key={l}>
+              <span className="ico" aria-hidden="true">
+                <Icon name={icon} />
+              </span>
+              <span className="lbl-label">{l}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </Frame>
   );
 }
 
 /**
- * Tools and technologies: a static list for assistive technology and reduced motion, and a gliding
- * marquee (two copies, the second hidden from assistive technology) where motion is allowed.
+ * Tools and technologies: a plain wrapped row of chips. Only where motion is allowed and the row is
+ * longer than its column (marqueeClass) does it glide as a marquee; the second copy exists for that
+ * loop alone, hidden from assistive technology and never shown while the row stands still.
  */
 function TechnologiesSection({ section: s, site: _site, ...frame }: Props<'technologies'>) {
   return (
@@ -715,17 +765,19 @@ function TechnologiesSection({ section: s, site: _site, ...frame }: Props<'techn
       <div className="head-row">
         <h2>{s.heading}</h2>
       </div>
-      <div className="marquee">
-        <ul className="labels tech">
-          {s.labels.map((l) => (
-            <li key={l}>{l}</li>
-          ))}
-        </ul>
-        <ul className="labels tech copy" aria-hidden="true">
-          {s.labels.map((l) => (
-            <li key={l}>{l}</li>
-          ))}
-        </ul>
+      <div className={`marquee ${marqueeClass(s.labels)}`}>
+        <div className="mq-track">
+          <ul className="labels tech">
+            {s.labels.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          <ul className="labels tech copy" aria-hidden="true">
+            {s.labels.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </div>
       </div>
     </Frame>
   );

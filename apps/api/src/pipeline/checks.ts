@@ -133,6 +133,113 @@ const numbersIn = (s: string) =>
 
 const supportedText = (ctx: CheckContext) => [ctx.businessName, ...ctx.facts.map((f) => f.value)].join('\n');
 
+/** A time of day: hour 1-12, and the half of the day when it is known. */
+interface Clock {
+  hour: number;
+  minute: number;
+  half: 'am' | 'pm' | null;
+}
+const HOUR_WORDS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
+const HOUR = `(\\d{1,2}|${Object.keys(HOUR_WORDS).join('|')})`;
+const MERIDIEM = '([ap])\\.?\\s?m\\b\\.?';
+const hourOf = (s: string) => HOUR_WORDS[s.toLowerCase()] ?? Number(s);
+function clock(hour: number, minute: number, half: 'am' | 'pm' | null): Clock | null {
+  if (!Number.isInteger(hour) || minute > 59 || hour > 23) return null;
+  if (hour > 12) return half === 'am' ? null : { hour: hour % 12, minute, half: 'pm' };
+  if (hour === 0) return { hour: 12, minute, half: 'am' };
+  return { hour, minute, half };
+}
+/** Two readings of a clock agree: the same time, unless one of them leaves the half of the day open. */
+const sameTime = (a: Clock, b: Clock) =>
+  a.minute === b.minute && a.hour % 12 === b.hour % 12 && (!a.half || !b.half || a.half === b.half);
+
+/**
+ * Times of day in a text, with where they are. Website text counts "6 AM", "10:30 pm", "18:00" and
+ * the "6" of "6–10 PM"; the facts may also say "six in the morning", "10 at night", "9 o'clock",
+ * "half past nine", "noon" or "midnight".
+ */
+function timesIn(text: string, spoken: boolean): { start: number; end: number; clock: Clock }[] {
+  const found: { start: number; end: number; clock: Clock }[] = [];
+  const scan = (pattern: RegExp, read: (m: RegExpExecArray) => Clock | null, group = 0) => {
+    for (const m of text.matchAll(pattern)) {
+      const c = read(m as RegExpExecArray);
+      if (!c) continue;
+      // The whole match, or only its first part when the rest is a time of its own ("6–" of "6–10 PM")
+      const start = m.index!;
+      found.push({ start, end: start + (group ? m[group]!.length : m[0].length), clock: c });
+    }
+  };
+  const half = (s: string | undefined) => (s ? (s.toLowerCase() === 'a' ? 'am' : 'pm') : null);
+  scan(new RegExp(`\\b(\\d{1,2})(?:[:.](\\d{2}))?\\s?${MERIDIEM}`, 'giu'), (m) =>
+    clock(Number(m[1]), Number(m[2] ?? 0), half(m[3])),
+  );
+  scan(/\b(\d{1,2}):(\d{2})\b/gu, (m) => clock(Number(m[1]), Number(m[2]), null));
+  // "6–10 PM", "6 to 10 pm": the first hour of a range shares the second one's half of the day
+  scan(
+    new RegExp(
+      `\\b((\\d{1,2})(?:[:.](\\d{2}))?\\s?(?:-|–|—|to|till|until)\\s?)(?=\\d{1,2}(?:[:.]\\d{2})?\\s?${MERIDIEM})`,
+      'giu',
+    ),
+    (m) => clock(Number(m[2]), Number(m[3] ?? 0), null),
+    1,
+  );
+  if (!spoken) return found;
+  const parts: Record<string, 'am' | 'pm'> = {
+    morning: 'am',
+    afternoon: 'pm',
+    evening: 'pm',
+    night: 'pm',
+  };
+  scan(
+    new RegExp(
+      `\\b${HOUR}(?:[:.](\\d{2}))?\\s?(?:o'?clock\\s?)?(?:in the|at|of the)\\s(morning|afternoon|evening|night)\\b`,
+      'giu',
+    ),
+    (m) => {
+      const h = hourOf(m[1]!);
+      const part = m[3]!.toLowerCase();
+      // "12 at night" is midnight, "6 at night" is in the evening
+      if (part === 'night' && h === 12) return clock(0, Number(m[2] ?? 0), 'am');
+      if (part === 'night' && h < 5) return clock(h, Number(m[2] ?? 0), 'am');
+      return clock(h, Number(m[2] ?? 0), parts[part]!);
+    },
+  );
+  scan(new RegExp(`\\b${HOUR}\\s?o'?clock\\b`, 'giu'), (m) => clock(hourOf(m[1]!), 0, null));
+  scan(new RegExp(`\\bhalf past ${HOUR}\\b`, 'giu'), (m) => clock(hourOf(m[1]!), 30, null));
+  scan(new RegExp(`\\bquarter past ${HOUR}\\b`, 'giu'), (m) => clock(hourOf(m[1]!), 15, null));
+  scan(new RegExp(`\\bquarter to ${HOUR}\\b`, 'giu'), (m) =>
+    clock(((hourOf(m[1]!) + 10) % 12) + 1, 45, null),
+  );
+  scan(/\b(?:noon|midday)\b/giu, () => clock(12, 0, 'pm'));
+  scan(/\bmidnight\b/giu, () => clock(0, 0, 'am'));
+  return found;
+}
+
+/** The text without the times of day that the facts also state, in whatever form they state them. */
+function withoutStatedTimes(text: string, supported: string): string {
+  const times = timesIn(text, false);
+  if (!times.length) return text;
+  const stated = timesIn(supported, true).map((t) => t.clock);
+  // Indices of matches count UTF-16 units, so the text is split the same way
+  const chars = text.split('');
+  for (const t of times)
+    if (stated.some((s) => sameTime(s, t.clock))) for (let i = t.start; i < t.end; i++) chars[i] = ' ';
+  return chars.join('');
+}
+
 /** Returns what is wrong with one piece of text, or an empty list. */
 export function textProblems(text: string, ctx: CheckContext): string[] {
   const supported = supportedText(ctx);
@@ -140,7 +247,8 @@ export function textProblems(text: string, ctx: CheckContext): string[] {
   if (NOT_ENGLISH.test(text)) problems.push('is not written in English');
   if (CONTACT.test(text)) problems.push('contains contact details or a link');
   const known = new Set(numbersIn(supported));
-  for (const n of new Set(numbersIn(text)))
+  // "6 AM" is supported by a fact that says "six in the morning"; a time the facts never state is not.
+  for (const n of new Set(numbersIn(withoutStatedTimes(asciiDigits(text), asciiDigits(supported)))))
     if (!known.has(n)) problems.push(`number "${n}" is not in the facts`);
   for (const c of CLAIMS) {
     if (c.pattern.test(text) && !c.pattern.test(supported)) problems.push(`unsupported ${c.label}`);
@@ -319,7 +427,9 @@ const LAYOUTS: Record<string, string> = {
   differentiators: 'steps',
 };
 const layoutOf = (type: string) => LAYOUTS[type] ?? type;
-export const HEADLINE_WORDS = 12;
+export const HEADLINE_WORDS = 9;
+/** Commas and "and"s together: three or more and the headline reads as a product list. */
+export const HEADLINE_LIST_JOINS = 3;
 export const HEADING_WORDS = 10;
 /** More catalog items than this on the home page of a multi-page site get a page of their own. */
 export const HOME_PRODUCTS = 6;
@@ -391,10 +501,18 @@ export function designProblems(
         problems.push(
           `home / hero: the headline has ${wordCount(h)} words; keep it to ${HEADLINE_WORDS} at most`,
         );
+      // The business name's own "&" or "and" ("Prime & Sons") is not a list of goods
+      const name = ctx.businessName.trim().toLowerCase();
+      const bare = name ? h.toLowerCase().split(name).join(' ') : h;
+      const joins = (bare.match(/,/g)?.length ?? 0) + (bare.match(/\band\b|&/gi)?.length ?? 0);
+      if (joins >= HEADLINE_LIST_JOINS)
+        problems.push(
+          `home / hero: the headline "${h}" reads like a product list; write one short idea naming at most two goods, and move the full range to the subheadline`,
+        );
       const named = [...meaningful(h)].some(names);
       if (/^\s*welcome\b/i.test(h) || (own.size > 0 && !named))
         problems.push(
-          `home / hero: the headline "${h}" does not say what is offered; write what this business offers and for whom or where, such as "Fresh curd, ghee and paneer for homes in Lunawada"`,
+          `home / hero: the headline "${h}" does not say what is offered; write what this business offers and for whom or where, such as "Fresh milk and sweets for Lunawada homes"`,
         );
     }
     if (index === 0 && pages.length > 1)
@@ -600,17 +718,20 @@ export function boilerplateProblems(
 
 const STOP = new Set([...GENERIC_WORDS].filter((w) => w.length <= 4));
 const meaningful = (text: string) => new Set(contentWords(text).filter((w) => w.length > 2 && !STOP.has(w)));
-const sentencesOf = (s: AnySection) =>
+/** A sentence as the repeat check compares it, or null when it is too short to count as a repeat. */
+export const sentenceKey = (sentence: string): string | null => {
+  const key = sentence
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return key.split(' ').length >= 6 ? key : null;
+};
+export const sentencesOf = (s: AnySection) =>
   sectionTexts(s)
     .flatMap((t) => t.split(SENTENCE_BREAK))
-    .map((t) =>
-      t
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    )
-    .filter((t) => t.split(' ').length >= 6);
+    .map(sentenceKey)
+    .filter((t) => t !== null);
 
 /**
  * Sections of one site that say the same thing twice: the same heading, the same points in two
@@ -657,7 +778,7 @@ const clip = (s: string, max: number) => {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max * 0.6))}…`;
 };
 
-const SENTENCE_BREAK = /(?<=[.!?।])\s+/u;
+export const SENTENCE_BREAK = /(?<=[.!?।])\s+/u;
 
 const FALLBACK: Record<string, string> = {
   home: 'Home',

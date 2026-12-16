@@ -68,6 +68,32 @@ export function canTransition(from: ClientStatus, to: ClientStatus): boolean {
   return TRANSITIONS[from].includes(to);
 }
 
+/**
+ * Finished meetings whose submitted transcript can be opened again as a new version. A failed or
+ * partly failed meeting is exactly when the transcript most often needs correcting.
+ */
+export const REVISABLE_STATUSES: readonly SessionStatus[] = [
+  'COMPLETED',
+  'PARTIALLY_COMPLETED',
+  'PROCESSING_FAILED',
+];
+
+/**
+ * Why the submitted transcript cannot be revised right now, in plain words with what to do; null
+ * when it can. `jobRunning`: a job of this meeting is still queued or running. The server refuses
+ * with the same words, and the meeting pages use it to show the button only when it works.
+ */
+export function reviseBlocked(status: SessionStatus, jobRunning: boolean): string | null {
+  const busy =
+    'The websites of this meeting are still being made. Wait until they are finished, then revise the transcript.';
+  if (status === 'SUBMITTED' || status === 'PROCESSING') return busy;
+  if (status === 'REVIEW_READY') {
+    return 'The transcript is already open for editing. Open the meeting to edit and submit it.';
+  }
+  if (!REVISABLE_STATUSES.includes(status)) return 'This meeting has no submitted transcript to revise.';
+  return jobRunning ? busy : null;
+}
+
 /** All persisted states from which `to` can be entered; used for guarded SQL updates. */
 export function sourcesFor(to: SessionStatus): SessionStatus[] {
   return SESSION_STATUSES.filter((from) => TRANSITIONS[from].includes(to));
@@ -129,3 +155,13 @@ export function stageProgress(stage: JobStage | null): number {
     (JOB_STAGES.indexOf(stage as (typeof JOB_STAGES)[number]) / (JOB_STAGES.length - 1)) * 100,
   );
 }
+
+/**
+ * Whether a meeting title is one the app made from the date ("Meeting, 16 Dec 2026, 3:11 pm",
+ * "Meeting 2026-12-16 09:08", "Typed 2026-12-14 09:08") rather than one a person typed. Lists show
+ * the business heard in place of such a title; a typed title is always shown as it is.
+ */
+export const isDateTitle = (title: string) =>
+  /^(?:Meeting|Typed),?\s+\d[\d\s/.,:-]*(?:[A-Za-z]{3,9}[\s.,-]+\d[\d\s/.,:-]*)?(?:[ap]\.?\s?m\.?)?$/i.test(
+    title.replace(/[\u202f\u00a0]/g, ' ').trim(),
+  );

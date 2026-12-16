@@ -96,3 +96,9 @@ export function normalizePhone(input: string, region = 'IN'): string | null {
   const parsed = parsePhoneNumberFromString(asciiDigits(input), region as CountryCode);
   return parsed?.isValid() ? parsed.number : null;
 }
+
+/** A stored number as people read it: "+91 98250 12345". Anything unreadable is returned as it is. */
+export function phoneLabel(e164: string): string {
+  const parsed = parsePhoneNumberFromString(e164);
+  return parsed?.isValid() ? parsed.formatInternational() : e164;
+}

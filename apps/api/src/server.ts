@@ -247,6 +247,7 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     const { search } = z.object({ search: z.string().max(100).optional() }).parse(req.query);
     return sessions.listSessions(ctx, await actorOf(req), search);
   });
+  app.get('/api/meeting-sessions/summary', async (req) => sessions.meetingsSummary(ctx, await actorOf(req)));
   app.post('/api/meeting-sessions/typed', limit(30), async (req, reply) => {
     const body = z
       .object({ text: z.string().max(100_000), title: z.string().trim().max(200).optional() })
@@ -477,6 +478,24 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     const { need } = z.object({ need: z.enum(SOFTWARE_NEEDS) }).parse(req.body);
     const actor = await actorOf(req, 'ADMIN', 'REVIEWER');
     return businesses.setSoftwareNeed(ctx, actor, idParams.parse(req.params).id, need);
+  });
+  // The one question put to whoever ran the meeting when the interview was unclear about software:
+  // anyone who may see the business (an operator only their own meetings), only while it is open.
+  app.post('/api/businesses/:id/software-choice', limit(20), async (req) => {
+    const { need } = z.strictObject({ need: z.enum(['website', 'both']) }).parse(req.body);
+    const actor = await actorOf(req);
+    return businesses.setSoftwareNeed(ctx, actor, idParams.parse(req.params).id, need, { asked: true });
+  });
+  // The details a website needs that nobody said in the meeting, typed by whoever ran it: anyone who
+  // may see the business, only for details still missing. The website is then made.
+  app.post('/api/businesses/:id/details', limit(20), async (req, reply) => {
+    const body = z
+      .strictObject({ description: z.string().trim().min(2, 'Answer each question to continue.').max(1000) })
+      .partial()
+      .parse(req.body);
+    const actor = await actorOf(req);
+    const result = await businesses.addDetails(ctx, actor, idParams.parse(req.params).id, body);
+    return reply.status(result.jobId ? 202 : 200).send(result);
   });
   app.post('/api/businesses/:id/demo', limit(10), async (req, reply) => {
     const actor = await actorOf(req, 'ADMIN', 'REVIEWER');

@@ -3,11 +3,13 @@ import {
   asciiDigits,
   digitsFromText,
   LIST_FIELDS,
+  missingDetails,
   resolveContact,
   SINGLE_FIELDS,
   type BusinessData,
   type BusinessStage,
   type ExtractedValue,
+  type MissingDetail,
   type OwnerExtraction,
   type ReviewFlag,
   type SoftwareInfo,
@@ -30,6 +32,11 @@ export interface OwnerRecord {
   flags: ReviewFlag[];
   /** False when the section does not describe a business at all. */
   sufficient: boolean;
+  /**
+   * What a website needs and nothing in this section gave (see missingDetails). Asked of the person
+   * who ran the meeting; never a field with any evidence in the section.
+   */
+  missing: MissingDetail[];
   /** The name was not said; businessName is built from facts and must be confirmed by a person. */
   nameProvisional: boolean;
   /**
@@ -163,6 +170,24 @@ function shortTrade(text: string | null | undefined): string | null {
  * brand-like name. Null when there is too little to describe the business; a person confirms it.
  */
 export function provisionalName(owner: string | null, data: BusinessData): string | null {
+  const trade = tradeOf(data);
+  if (!trade) return null;
+  const [ownerTrade, plainTrade] = trade;
+  // A person's name keeps its own spelling; only a lowercase first letter is raised.
+  const person = words(owner?.replace(/[^\p{L}\p{M}\s.'-]/gu, ' ') ?? '')
+    .map((w) => (/^\p{Ll}/u.test(w) ? w[0]!.toUpperCase() + w.slice(1) : w))
+    .join(' ');
+  const fits = (name: string) => (words(name).length <= 4 ? name : null);
+  if (person) return fits(`${person} ${ownerTrade}`) ?? fits(`${words(person)[0]} ${ownerTrade}`);
+  const area = areaOf(data.locations);
+  if (!area) return null;
+  const place = (a: string) =>
+    plainTrade.includes('{area}') ? plainTrade.replace('{area}', a) : `${plainTrade} ${a}`;
+  return fits(place(area)) ?? fits(place(words(area)[0]!));
+}
+
+/** The trade as customers name it, with the owner's name and without: ["Engineering", "Engineering Works"]. */
+function tradeOf(data: BusinessData): [owner: string, plain: string] | null {
   const others = [data.description, ...data.products_services].filter((s): s is string => !!s);
   if (!data.industry?.trim() && !others.length) return null;
   const specific = TRADE_NAMES.slice(0, -1);
@@ -178,18 +203,22 @@ export function provisionalName(owner: string | null, data: BusinessData): strin
     ([data.industry ?? '', ...others].some((s) => TRADE_NAMES.at(-1)![0].test(s))
       ? TRADE_NAMES.at(-1)!
       : [null, null, null]);
-  if (!ownerTrade || !plainTrade) return null;
-  // A person's name keeps its own spelling; only a lowercase first letter is raised.
-  const person = words(owner?.replace(/[^\p{L}\p{M}\s.'-]/gu, ' ') ?? '')
-    .map((w) => (/^\p{Ll}/u.test(w) ? w[0]!.toUpperCase() + w.slice(1) : w))
-    .join(' ');
-  const fits = (name: string) => (words(name).length <= 4 ? name : null);
-  if (person) return fits(`${person} ${ownerTrade}`) ?? fits(`${words(person)[0]} ${ownerTrade}`);
-  const area = areaOf(data.locations);
-  if (!area) return null;
-  const place = (a: string) =>
-    plainTrade.includes('{area}') ? plainTrade.replace('{area}', a) : `${plainTrade} ${a}`;
-  return fits(place(area)) ?? fits(place(words(area)[0]!));
+  return ownerTrade && plainTrade ? [ownerTrade, plainTrade] : null;
+}
+
+/**
+ * The last resort for a business whose name, owner and place were all not said: the trade alone
+ * ("Engineering Works", "Dairy", "General Store"), so that what the owner told us still becomes a
+ * website. Like every name made of facts it is flagged, and a person confirms the real name before
+ * the website can be approved. Null when the trade is not known either.
+ */
+export function tradeName(data: BusinessData): string | null {
+  // A short answer typed by a person ("Ice cream") names the trade as well.
+  const plain = (tradeOf(data)?.[1] ?? shortTrade(data.description))
+    ?.replace('{area}', '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain && words(plain).length <= 4 ? plain : null;
 }
 
 export function looksLikeTwoNames(name: string): boolean {
@@ -368,7 +397,9 @@ export function validateExtraction(
   // person must confirm the real name before it can be approved.
   let nameProvisional = false;
   if (!businessName) {
-    const provisional = provisionalName(ownerName, data);
+    // Nothing else to name it by: the trade alone, for a business that already runs (one being
+    // started gets suggested names when its website is made).
+    const provisional = provisionalName(ownerName, data) ?? (stage === 'existing' ? tradeName(data) : null);
     if (provisional) {
       businessName = provisional;
       nameProvisional = true;
@@ -400,6 +431,23 @@ export function validateExtraction(
     });
   }
 
+  const software = readSoftwareNeed(business, sectionText);
+  // What the website cannot be made without and nothing in the interview gave. A section that is
+  // about a business (its name, its customers, how it works, its history, a plan, or software to
+  // run it) is kept and these are asked; only a section with none of that is passed over.
+  const needs = missingDetails(data);
+  const aboutBusiness =
+    !!businessName ||
+    stage !== 'existing' ||
+    software.evidence.length > 0 ||
+    !!data.business_history ||
+    [
+      data.target_customers,
+      data.service_areas,
+      data.differentiators,
+      data.process_details,
+      data.website_preferences,
+    ].some((l) => l.length > 0);
   const unique = [...new Map(flags.map((f) => [f.message, f])).values()];
   return {
     ownerName,
@@ -409,11 +457,12 @@ export function validateExtraction(
     data,
     facts,
     flags: unique,
-    // Nothing to build from (no trade, services or description, and no name) is still skipped.
-    sufficient: !!(businessName || data.description || data.products_services.length || data.industry),
+    // Nothing about a business at all (small talk, a greeting, only a name or a place) is still skipped.
+    sufficient: !needs.length || aboutBusiness,
+    missing: needs,
     nameProvisional,
     stage,
-    software: readSoftwareNeed(business, sectionText),
+    software,
   };
 }
 
@@ -421,7 +470,7 @@ export function validateExtraction(
 export function websiteReadiness(name: string | null, data: BusinessData): string | null {
   if (!name?.trim()) return 'Add the business name to generate a website.';
   if (NOT_ENGLISH.test(name)) return 'Write the business name in English letters to generate a website.';
-  if (!data.description?.trim() && !data.products_services.length) {
+  if (missingDetails(data).length) {
     return 'Add a business description or at least one product or service to generate a website.';
   }
   return null;

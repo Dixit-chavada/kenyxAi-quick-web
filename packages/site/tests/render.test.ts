@@ -9,7 +9,7 @@ import {
   type WebsiteSpec,
 } from '@kenyx/shared';
 import { describe, expect, it } from 'vitest';
-import { bentoCells, bentoSpans, columnsFor } from '../src/layout.ts';
+import { bentoCells, bentoSpans, columnsFor, marqueeClass } from '../src/layout.ts';
 import { isDark } from '../src/templates.ts';
 import { LIVE_CSS } from '../src/live.tsx';
 import { MOCKUP_CSS } from '../src/mockups.tsx';
@@ -1099,5 +1099,122 @@ describe('products added as typical of the trade', () => {
     expect(html).toMatch(/<ul class="cta-offers"><li>Milk<\/li><li>Curd<\/li><\/ul>/);
     expect(html).toMatch(/<ul class="foot-offers">/);
     expect(html.match(/<ul class="foot-offers">.*?<\/ul>/s)![0]).not.toContain('Milk products');
+  });
+});
+
+describe('layouts that stay readable (the browser checks are in qa/layout.spec.ts)', () => {
+  const design: Design = {
+    palette: 'navy-cyan',
+    hero: 'split',
+    fonts: 'industrial',
+    motif: 'none',
+    services: 'bento',
+    about: 'left',
+    process: 'zigzag',
+    faq: 'boxed',
+    shape: 'sharp',
+  };
+  const services = (over: Record<string, unknown> = {}) => {
+    const base = spec();
+    return render(
+      spec({
+        design,
+        pages: [
+          {
+            ...base.pages[0]!,
+            sections: [
+              base.pages[0]!.sections[0]!,
+              {
+                type: 'services',
+                heading: 'Machining',
+                intro: 'Turning and CNC work',
+                image_key: 'service_1',
+                fact_ids: [],
+                items: Array.from({ length: 5 }, (_, i) => ({
+                  ...item,
+                  title: `Item ${i}`,
+                  icon: 'settings',
+                })),
+                ...over,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+  };
+
+  it('never puts a bento grid beside a picture: heading and picture go above it', () => {
+    const html = services();
+    expect(html).toContain('class="media-top"');
+    expect(html).not.toContain('class="media"');
+    expect(html).toMatch(
+      /<ul class="bento fit cols-3"><li class="has-ico b-big"><span class="b-art" aria-hidden="true">/,
+    );
+  });
+
+  it('gives long descriptions wide bento cells only, never a big half-empty one', () => {
+    expect(bentoSpans(5)).toEqual(['big', null, null, null, null]);
+    for (const n of [5, 9]) {
+      const spans = bentoSpans(n, Array(n).fill(250))!;
+      expect(spans).not.toContain('big');
+      expect(bentoCells(spans) % 4).toBe(0);
+    }
+    const long = services({
+      items: Array.from({ length: 5 }, (_, i) => ({
+        ...item,
+        title: `Item ${i}`,
+        description: 'x '.repeat(120),
+      })),
+    });
+    expect(long).not.toContain('b-big');
+  });
+
+  it('shows the icon of a row in the number’s place, never both', () => {
+    expect(siteCss()).toContain('.sec .rows li.has-ico::before{display:none}');
+  });
+
+  it('lets a marquee glide only when its row is longer than its column, and keeps it still otherwise', () => {
+    expect(marqueeClass(['PHP', 'Laravel', 'React'])).toBe('mq-still');
+    // Three long labels glide only in a phone-wide column
+    expect(marqueeClass(['Lathe shaft turning', 'CNC batch parts', 'Drilling and tapping'])).toBe('mq-24');
+    const many = Array.from({ length: 12 }, (_, i) => `Surface grinding of plates ${i}`);
+    expect(marqueeClass(many)).toBe('mq-80');
+    const css = siteCss();
+    // Static: no mask and no second copy; the gliding rules live only inside the motion block
+    expect(css).toMatch(/\.marquee\{position:relative;margin-top:2rem;container-type:inline-size\}/);
+    expect(css).toContain('.marquee .copy{display:none}');
+    const still = without(css, '@media (prefers-reduced-motion:no-preference)');
+    expect(still).not.toMatch(/\.(marquee|mq-track)\{[^}]*mask/);
+    expect(css).toContain('@container (max-width:80rem){.mq-80 .mq-track{overflow:hidden;');
+  });
+
+  it('never hyphenates headings automatically', () => {
+    const css = siteCss();
+    expect(css).not.toMatch(/hyphens:auto/);
+    expect(css).toContain('h1,h2,h3,.eyebrow,.btn{-webkit-hyphens:manual;hyphens:manual}');
+  });
+
+  it('sets process steps in rows of at most four', () => {
+    const base = spec();
+    const html = render(
+      spec({
+        pages: [
+          {
+            ...base.pages[0]!,
+            sections: [
+              base.pages[0]!.sections[0]!,
+              {
+                type: 'process',
+                heading: 'How we work',
+                fact_ids: [],
+                items: Array.from({ length: 8 }, (_, i) => ({ ...item, title: `Step ${i}` })),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('<ol class="steps cols-4">');
   });
 });

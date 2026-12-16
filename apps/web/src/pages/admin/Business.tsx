@@ -1,7 +1,9 @@
 import {
+  businessDataOf,
   LIST_FIELDS,
   requirementsMarkdown,
   SINGLE_FIELDS,
+  softwareInfoOf,
   type BusinessData,
   type BusinessDto,
   type JobDto,
@@ -14,8 +16,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Badge, WebsiteBadge } from '../../components/Badge.tsx';
 import { JobNow } from '../../components/Pipeline.tsx';
 import { ShareButton } from '../../components/ShareButton.tsx';
-import { BackLink, Confirm, Failure, Field, Notice, Spinner, useAction } from '../../components/ui.tsx';
+import { Confirm, Failure, Field, Notice, Spinner, useAction } from '../../components/ui.tsx';
+import { PageHeader } from '../../components/PageHeader.tsx';
 import { api } from '../../lib/api.ts';
+import { useBackState } from '../../lib/back.ts';
 
 import { dateTime, fieldLabel } from '../../lib/labels.ts';
 import { useCanReview, useUser } from '../../lib/session.ts';
@@ -46,7 +50,25 @@ export function Business() {
   }, [jobId, working, queries]);
   if (business.isPending) return <Spinner />;
   if (!business.data) return <Failure error={business.error} />;
-  return <Details key={id} b={business.data} working={working} job={job.data} onJob={setJobId} />;
+  return <Details key={id} b={readable(business.data)} working={working} job={job.data} onJob={setJobId} />;
+}
+
+/**
+ * A business made by an earlier version of the app can miss fields added later, or hold stored
+ * documents (data, software need) in an older shape. They are read into the current shape so the
+ * page always opens.
+ */
+export function readable(b: BusinessDto): BusinessDto {
+  const list = <T,>(v: T[] | null | undefined): T[] => (Array.isArray(v) ? v : []);
+  return {
+    ...b,
+    data: businessDataOf(b.data),
+    flags: list(b.flags),
+    facts: list(b.facts),
+    research: list(b.research),
+    nameSuggestions: list(b.nameSuggestions),
+    software: softwareInfoOf(b.software),
+  };
 }
 
 /**
@@ -166,6 +188,7 @@ function Details({
     () => void navigate(`/meetings/${b.sessionId}`),
   );
   const ready = !!b.website?.version;
+  const back = useBackState('Back to the business');
   const site = useQuery({
     queryKey: ['website', b.website?.id],
     queryFn: () => api.website(b.website!.id),
@@ -173,32 +196,33 @@ function Details({
   });
   return (
     <>
-      <BackLink to={`/meetings/${b.sessionId}`} />
-      <div className="head">
-        <div>
-          <h1>{b.name ?? 'Business name missing'}</h1>
-          <p className="meta">
-            {stageOf(b).label && <Badge tone="plain" text={stageOf(b).label!} />}
-            {b.website && <WebsiteBadge status={b.website.status} />}
-            {b.ownerName && <span>{b.ownerName}</span>}
-          </p>
-        </div>
-        <div className="actions">
-          {ready && (
-            <Link className="button" to={`/admin/websites/${b.website!.id}`}>
-              Open preview
-            </Link>
-          )}
-          {ready && <ShareButton websiteId={b.website!.id} businessId={b.id} copy />}
-          <button
-            className="primary"
-            disabled={generate.isPending || working}
-            onClick={() => generate.mutate()}
-          >
-            {working ? 'Generating…' : ready ? 'Regenerate website' : 'Generate website'}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={b.name ?? 'Business name missing'}
+        trail={[{ label: b.meetingTitle?.trim() || 'Meeting', to: `/admin/meetings/${b.sessionId}` }]}
+        action={
+          <div className="actions business-actions">
+            {ready && (
+              <Link className="button" to={`/admin/websites/${b.website!.id}`} state={back}>
+                Open preview
+              </Link>
+            )}
+            {ready && <ShareButton websiteId={b.website!.id} businessId={b.id} copy />}
+            <button
+              className="primary"
+              disabled={generate.isPending || working}
+              onClick={() => generate.mutate()}
+            >
+              {working ? 'Generating…' : ready ? 'Regenerate website' : 'Generate website'}
+            </button>
+          </div>
+        }
+      >
+        <p className="meta">
+          {stageOf(b).label && <Badge tone="plain" text={stageOf(b).label!} />}
+          {b.website && <WebsiteBadge status={b.website.status} />}
+          {b.ownerName && <span>{b.ownerName}</span>}
+        </p>
+      </PageHeader>
       <Failure error={generate.error} />
       {working && <JobNow job={job} exact />}
       {job?.error && <Notice kind="error">{job.error}</Notice>}
@@ -209,24 +233,26 @@ function Details({
       )}
       <BusinessName key={`${b.dataVersion}|${b.name}`} b={b} />
       {b.reviewRequired && (
-        <Notice
-          kind="warn"
-          action={
-            <button disabled={confirm.isPending} onClick={() => confirm.mutate()}>
-              I checked everything
-            </button>
-          }
-        >
-          <strong>Check these points</strong>
-          <ul>
-            {b.flags.map((f, i) => (
-              <li key={i}>
-                {f.field && `${fieldLabel(f.field)}: `}
-                {f.message}
-              </li>
-            ))}
-          </ul>
-        </Notice>
+        <div className="check-points">
+          <Notice
+            kind="warn"
+            action={
+              <button disabled={confirm.isPending} onClick={() => confirm.mutate()}>
+                I checked everything
+              </button>
+            }
+          >
+            <strong>Check these points</strong>
+            <ul>
+              {b.flags.map((f, i) => (
+                <li key={i}>
+                  {f.field && `${fieldLabel(f.field)}: `}
+                  {f.message}
+                </li>
+              ))}
+            </ul>
+          </Notice>
+        </div>
       )}
       <Failure error={confirm.error} />
       <div className="columns evidence">
@@ -460,7 +486,7 @@ function OwnerForm({ b }: { b: BusinessDto }) {
   );
 }
 
-function DataForm({ b }: { b: BusinessDto }) {
+export function DataForm({ b }: { b: BusinessDto }) {
   const none = 'Not provided';
   const save = useAction((form: FormData) => {
     const text = (k: string) => String(form.get(k) ?? '').trim();

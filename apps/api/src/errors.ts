@@ -33,8 +33,31 @@ export class ProviderError extends Error {
   }
 }
 
+/** Where credit for a provider is added, as people know it. */
+const ACCOUNT: Record<string, string> = { Claude: 'Anthropic', OpenAI: 'OpenAI' };
+
 export function providerHttpError(provider: string, status: number, body: string): ProviderError {
   const technical = `${provider} HTTP ${status}: ${body.slice(0, 500)}`;
+  // No credit left: trying again cannot help until someone adds credit (Anthropic answers 400,
+  // OpenAI 429 with insufficient_quota).
+  if (
+    status === 402 ||
+    /credit balance is too low|insufficient_quota|exceeded your current quota|billing_hard_limit/i.test(body)
+  ) {
+    return new ProviderError(
+      'config',
+      `${provider} has no credit left. Add credit to the ${ACCOUNT[provider] ?? provider} account, then try again.`,
+      technical,
+    );
+  }
+  // The provider refused the shape of our request (its JSON schema): a fault in the app, not the meeting.
+  if (status === 400 && /output_config|output_format|response_format|json_schema|\bschema\b/i.test(body)) {
+    return new ProviderError(
+      'permanent',
+      `${provider} refused the format of the request. This needs a fix on the server.`,
+      technical,
+    );
+  }
   if (status === 401 || status === 403) {
     return new ProviderError(
       'config',

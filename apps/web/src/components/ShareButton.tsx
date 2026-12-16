@@ -1,4 +1,5 @@
 import {
+  DEMO_ENTRY_PAGE,
   normalizePhone,
   type BusinessDto,
   type ShareLinkDto,
@@ -33,8 +34,9 @@ const INVALID = 'Enter a valid mobile number, for example 98250 12345.';
 const FAILED = 'Could not create the link. Please try again.';
 /** Flags that say the contact number may be wrong. */
 const UNSURE_NUMBER = new Set(['CHECK_CONTACT', 'CHECK_HEARD_NUMBER']);
-/** Stands in for the link in the preview until it is made. */
+/** Stand in for the links in the preview until they are made. */
 const LINK_PLACEHOLDER = '[website link]';
+const DEMO_PLACEHOLDER = '[demo software link]';
 
 /** Opens the blank tab now, during the click, so that the browser does not block it. */
 function openTab() {
@@ -207,7 +209,9 @@ function SendPanel({
         }
       }}
     >
-      <h2 id={`${websiteId}-share-title`}>Send website on WhatsApp</h2>
+      <h2 id={`${websiteId}-share-title`}>
+        {site.data?.demo ? 'Send website and demo software on WhatsApp' : 'Send website on WhatsApp'}
+      </h2>
       {loading ? (
         <p className="spinner" role="status">
           <Mark tone="busy" /> Loading…
@@ -289,13 +293,15 @@ function SendForm({
     refetchInterval: (q) => (['queued', 'sent'].includes(q.state.data?.status ?? 'sent') ? 4000 : false),
   });
   const status = receipt.data ?? sent;
-  // The approved template reads like the message, without the line about 7 days.
+  // The approved template reads like the message, without the line about 7 days. With demo
+  // software, the second template: the demo opens under the same link as the website.
   const preview = shareMessage({
     ownerName: name,
     businessName,
     link: published
       ? { url: site.publicUrl!, kind: 'published' }
       : { url: LINK_PLACEHOLDER, kind: direct ? 'published' : 'share' },
+    demo: site.demo ? (published ? `${site.publicUrl}/app/${DEMO_ENTRY_PAGE}` : DEMO_PLACEHOLDER) : null,
   });
 
   /** Keeps a new number or name for next time; a refusal never stops the message. */
@@ -354,7 +360,11 @@ function SendForm({
       if (keep) await save(phone);
       try {
         const link = await api.shareWebsite(site.id);
-        const url = whatsappUrl(phone, shareMessage({ ownerName: name, businessName, link }));
+        // The server says whether the version the link shows has demo software.
+        const url = whatsappUrl(
+          phone,
+          shareMessage({ ownerName: name, businessName, link, demo: link.demoUrl ?? null }),
+        );
         if (tab && !tab.closed) tab.location.href = url;
         else onBlocked(url);
         onClose();

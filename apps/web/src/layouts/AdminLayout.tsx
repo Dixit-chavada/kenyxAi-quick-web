@@ -1,5 +1,7 @@
-import { Activity, ArrowLeft, Globe, House, Rows3, Users } from 'lucide-react';
+import { Activity, ArrowLeft, Globe, House, Plus, Rows3, Users } from 'lucide-react';
+import { Fragment, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { PageTitle, type Heading } from '../lib/pageTitle.ts';
 import { useUser } from '../lib/session.ts';
 import { PageBoundary, RecordingLink, SignOut } from './Session.tsx';
 
@@ -11,10 +13,29 @@ const SECTIONS = [
   { to: '/admin/system', name: 'System', Icon: Activity, adminOnly: true },
 ];
 
-/** The work tool for the team: its own navigation, and a way back to recording. */
+/** The section a path belongs to: businesses are reached from meetings, websites from publishing. */
+function sectionOf(pathname: string) {
+  if (pathname.startsWith('/admin/businesses')) return SECTIONS[1]!;
+  if (pathname.startsWith('/admin/websites')) return SECTIONS[2]!;
+  return (
+    [...SECTIONS].sort((a, b) => b.to.length - a.to.length).find((s) => pathname.startsWith(s.to)) ??
+    SECTIONS[0]!
+  );
+}
+
+/** The work tool for the team: its own navigation, a top bar, and a way back to recording. */
 export function AdminLayout() {
   const { pathname } = useLocation();
   const me = useUser();
+  const [heading, setHeading] = useState<Heading | null>(null);
+  const section = sectionOf(pathname);
+  const deeper = pathname.replace(/\/$/, '') !== section.to;
+  const initials = me.name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
   return (
     <>
       <header className="rail">
@@ -33,17 +54,51 @@ export function AdminLayout() {
           ))}
         </nav>
         <div className="who">
-          <p>
-            <strong>{me.name}</strong>
-            <span>{me.organization}</span>
-          </p>
           <SignOut />
         </div>
       </header>
       <main id="main" className="page work" tabIndex={-1}>
-        <PageBoundary key={pathname}>
-          <Outlet />
-        </PageBoundary>
+        <div className="topbar">
+          <nav className="crumbs" aria-label="You are here">
+            {deeper ? (
+              <>
+                <Link to={section.to}>{section.name}</Link>
+                {heading?.trail?.map((c) => (
+                  <Fragment key={c.to}>
+                    <span aria-hidden>/</span>
+                    <Link className="crumb-step" to={c.to} title={c.label}>
+                      {c.label}
+                    </Link>
+                  </Fragment>
+                ))}
+                <span aria-hidden>/</span>
+                <span aria-current="page">{heading?.title ?? ''}</span>
+              </>
+            ) : (
+              <span aria-current="page">{section.name}</span>
+            )}
+          </nav>
+          <div className="topbar-end">
+            <Link className="button primary new-meeting" to="/" aria-label="Record a meeting">
+              <Plus size={18} aria-hidden />
+              <span>Record a meeting</span>
+            </Link>
+            <p className="me" title={`${me.name}, ${me.organization}`}>
+              <span className="avatar" aria-hidden>
+                {initials}
+              </span>
+              <span>
+                <strong>{me.name}</strong>
+                <small>{me.organization}</small>
+              </span>
+            </p>
+          </div>
+        </div>
+        <PageTitle value={setHeading}>
+          <PageBoundary key={pathname}>
+            <Outlet />
+          </PageBoundary>
+        </PageTitle>
       </main>
     </>
   );

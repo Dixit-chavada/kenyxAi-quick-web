@@ -168,6 +168,12 @@ export const demoAppSchema = z
   });
 export type DemoApp = z.infer<typeof demoAppSchema>;
 
+/**
+ * Where a link to the demo software opens: the dashboard, the first page of its menu. The sign-in
+ * page before it is decorative and links on to the dashboard.
+ */
+export const DEMO_ENTRY_PAGE = 'dashboard';
+
 /** The slugs of every page of a demo, in menu order, the decorative sign-in page first. */
 export const demoPages = (app: DemoApp): string[] => [
   'login',
@@ -207,6 +213,77 @@ export interface SoftwareInfo {
   requirements: RequirementDoc | null;
 }
 
+// Stored documents can come from earlier versions of the app (fields missing, snake_case keys,
+// objects where text is expected). These read any of them into the current shape and never throw.
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+/** Any value as one line of text: strings as they are, objects by their text values. */
+function textOf(v: unknown): string {
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return v.map(textOf).filter(Boolean).join(', ');
+  if (isObject(v)) return Object.values(v).map(textOf).filter(Boolean).join(': ');
+  return '';
+}
+const textsOf = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : v == null ? [] : [v]).map(textOf).filter(Boolean);
+const pairsOf = <A extends string, B extends string>(v: unknown, a: A, b: B) =>
+  (Array.isArray(v) ? v : []).flatMap((item): Record<A | B, string>[] => {
+    if (!isObject(item)) {
+      const text = textOf(item);
+      return text ? [{ [a]: text, [b]: '' } as Record<A | B, string>] : [];
+    }
+    const first = textOf(item[a]);
+    const second = textOf(item[b]);
+    return first || second ? [{ [a]: first, [b]: second } as Record<A | B, string>] : [];
+  });
+const CONFIDENCE = ['high', 'medium', 'low'] as const;
+const confidenceOf = (v: unknown) =>
+  (CONFIDENCE as readonly unknown[]).includes(v) ? (v as SoftwareEvidence['confidence']) : null;
+
+/** A stored software need in the current shape, or null when there is none. */
+export function softwareInfoOf(raw: unknown): SoftwareInfo | null {
+  if (!isObject(raw)) return null;
+  const evidence = (Array.isArray(raw.evidence) ? raw.evidence : []).flatMap((e): SoftwareEvidence[] => {
+    if (!isObject(e)) {
+      const quote = textOf(e);
+      return quote ? [{ value: '', quote, confidence: 'medium' }] : [];
+    }
+    const quote = textOf(e.quote);
+    const value = textOf(e.value);
+    return quote || value ? [{ value, quote, confidence: confidenceOf(e.confidence) ?? 'medium' }] : [];
+  });
+  const r = raw.requirements;
+  return {
+    need: (SOFTWARE_NEEDS as readonly unknown[]).includes(raw.need) ? (raw.need as SoftwareNeed) : 'website',
+    confidence: confidenceOf(raw.confidence),
+    evidence,
+    source: raw.source === 'admin' ? 'admin' : 'ai',
+    requirements: isObject(r)
+      ? {
+          problems: textsOf(r.problems),
+          modules: pairsOf(r.modules, 'name', 'summary'),
+          roles: pairsOf(r.roles, 'role', 'access'),
+          priorities: textsOf(r.priorities),
+          niceToHave: textsOf(r.niceToHave ?? r.nice_to_have),
+          generatedAt: typeof r.generatedAt === 'string' ? r.generatedAt : '',
+        }
+      : null,
+  };
+}
+
+/**
+ * Whether the person who ran the meeting should be asked what to make, because the interview
+ * hinted at software without saying it clearly. True only while the AI's reading stands (no person
+ * has chosen yet) and the owner's own words about software were kept, but the reading either stayed
+ * at "website" (every hint was unsure) or is of low confidence. Never when nothing pointed to
+ * software, when the need was never read (older businesses), or once a person chose.
+ */
+export function softwareUnclear(info: SoftwareInfo | null | undefined): boolean {
+  if (!info || info.source !== 'ai' || info.evidence.length === 0) return false;
+  return info.need === 'website' || info.confidence === 'low';
+}
+
 /** The requirement document as Markdown, for download. */
 export function requirementsMarkdown(business: string, info: SoftwareInfo): string {
   const r = info.requirements;
@@ -237,7 +314,9 @@ export function requirementsMarkdown(business: string, info: SoftwareInfo): stri
       '## Nice to have',
       list(r.niceToHave),
       '',
-      `Generated ${r.generatedAt.slice(0, 10)}. The demo software uses sample data only.`,
+      r.generatedAt
+        ? `Generated ${r.generatedAt.slice(0, 10)}. The demo software uses sample data only.`
+        : 'The demo software uses sample data only.',
     );
   }
   return `${lines.join('\n')}\n`;

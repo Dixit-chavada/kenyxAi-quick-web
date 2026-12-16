@@ -80,6 +80,86 @@ export const businessDataSchema = z.strictObject({
 });
 export type BusinessData = z.infer<typeof businessDataSchema>;
 
+/**
+ * Stored business data in the current shape. Data from earlier versions may miss a field added
+ * later or hold a single text where a list is expected; nothing here throws.
+ */
+export function businessDataOf(raw: unknown): BusinessData {
+  const source =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const data = {} as BusinessData;
+  for (const f of SINGLE_FIELDS) {
+    const v = source[f];
+    data[f] = typeof v === 'string' ? v : null;
+  }
+  for (const f of LIST_FIELDS) {
+    const v = source[f];
+    const items = Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? [v] : [];
+    data[f] = items.filter((i): i is string => typeof i === 'string');
+  }
+  return data;
+}
+
+const NOT_A_PLACE = /^(?:near|nr\.?|inside|opposite|opp\.?|behind|next to|beside|in front of|at|on)\b/i;
+/** Regions too wide to tell two businesses apart; left out when a town is known. */
+const WIDE = /^(?:india|gujarat|maharashtra|rajasthan|madhya pradesh|delhi|karnataka|uttar pradesh)$/i;
+
+/**
+ * Where a business is, short enough for a list: "Plot 12, Metoda GIDC, Rajkot, Gujarat" gives
+ * "Metoda GIDC, Rajkot", and the locations "Metoda GIDC" and "Rajkot" give the same. Parts with
+ * numbers (plot and shop numbers) and "near …" directions are left out, and a state only stays
+ * when nothing narrower is known. At most two parts; null when no location gives a short place.
+ */
+export function placeOf(locations: readonly unknown[] | null | undefined): string | null {
+  const found: string[] = [];
+  for (const loc of locations ?? []) {
+    if (typeof loc !== 'string') continue;
+    const parts = loc
+      .split(/[,\n;]/)
+      // A PIN code after the town ("Rajkot - 360002") leaves the town
+      .map((p) =>
+        p
+          .replace(/[\s-]*\b\d{6}\b[\s-]*/g, ' ')
+          .trim()
+          .replace(/[.\s-]+$/, ''),
+      )
+      .filter((p) => p && !/\d/.test(p) && !NOT_A_PLACE.test(p) && p.split(/\s+/).length <= 3);
+    const narrow = parts.filter((p) => !WIDE.test(p));
+    // The end of an address is the town; of one location, at most its last two parts
+    found.push(...(narrow.length ? narrow : parts).slice(-2));
+  }
+  const narrow = found.filter((p) => !WIDE.test(p));
+  const unique = [...new Map((narrow.length ? narrow : found).map((p) => [p.toLowerCase(), p])).values()];
+  const chosen = unique.slice(0, 2);
+  if (!chosen.length) return null;
+  const place = chosen.join(', ');
+  return place.length <= 60 ? place : chosen[0]!.slice(0, 60);
+}
+
+/**
+ * A detail a website cannot be made without, asked of the person who ran the meeting only when
+ * nothing in the interview gave it. The business name is never one (a name made of facts is used
+ * until a person confirms one), and neither is the phone number, the place or anything else.
+ */
+export interface MissingDetail {
+  /** The business data field the answer is saved to */
+  field: 'description';
+  /** The question, in plain words the business owner may read too */
+  question: string;
+}
+
+/**
+ * What a website needs and the interview did not give: what the business sells, makes or does.
+ * Any of a description, a product or service, or a trade is enough. Empty when nothing is missing.
+ */
+export function missingDetails(
+  data: Pick<BusinessData, 'description' | 'industry' | 'products_services'>,
+): MissingDetail[] {
+  const known =
+    !!data.description?.trim() || !!data.industry?.trim() || data.products_services.some((p) => p.trim());
+  return known ? [] : [{ field: 'description', question: 'What does the business sell or make?' }];
+}
+
 export interface ReviewFlag {
   code: string;
   field?: string;

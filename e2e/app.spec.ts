@@ -118,7 +118,8 @@ test('from one microphone to two published-ready websites', async ({ page }) => 
   // The decisions are made in the admin panel, on the same full view with a bar.
   const websiteId = new URL(page.url()).pathname.split('/').pop()!;
   await page.goto('/admin');
-  await page.getByRole('link', { name: 'ABC Valves' }).click();
+  // Exact: the meeting rows below name the businesses heard as well.
+  await page.getByRole('link', { name: 'ABC Valves', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/websites/${websiteId}$`));
   await expect(page.getByText('Awaiting review')).toBeVisible();
   await page.getByRole('button', { name: 'Hide the bar' }).click();
@@ -150,15 +151,30 @@ test('from one microphone to two published-ready websites', async ({ page }) => 
   await visitor.close();
 
   await page.getByRole('button', { name: 'Details' }).click();
-  await page.getByRole('link', { name: 'Edit details' }).click();
-  await expect(page.getByRole('heading', { name: 'Where each fact comes from' })).toBeVisible();
+  // The details are corrected inside the dialog, beside the website, not on the admin page.
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  const edit = page.getByRole('region', { name: 'Edit details' });
+  await expect(edit.getByRole('heading', { name: 'Business' })).toBeVisible();
   await shot(page, '09-business');
-  await page.getByLabel('Locations (one per line)').fill('Surat\nVapi');
-  await page.getByRole('button', { name: 'Save corrections' }).click();
-  await expect(page.getByText('The details changed after the website was made.')).toBeVisible();
-  await page.getByRole('button', { name: 'Regenerate website' }).click();
-  await expect(page.getByText('Awaiting review')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('link', { name: 'Publishing' }).click();
+  await edit.getByLabel('Locations (one per line)').fill('Surat\nVapi');
+  await edit.getByRole('button', { name: 'Save corrections' }).click();
+  await expect(edit.getByText('Corrections saved. Make the website again to use them.')).toBeVisible();
+  await edit.getByRole('button', { name: 'Make the website again' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // The new version is made from the corrections: its footer names the corrected area.
+  await expect(
+    page.frameLocator('iframe[title="Website preview"]').getByText('Surat · Vapi').first(),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Awaiting review').first()).toBeVisible();
+  // The admin page of the business still opens, with the saved corrections and their sources.
+  const { businessId } = (await (await page.request.get(`/api/websites/${websiteId}`)).json()) as {
+    businessId: string;
+  };
+  await page.goto(`/admin/businesses/${businessId}`);
+  await expect(page.getByRole('heading', { name: 'Where each fact comes from' })).toBeVisible();
+  await expect(page.getByLabel('Locations (one per line)')).toHaveValue('Surat\nVapi');
+  await expect(page.getByText('The details changed after the website was made.')).toHaveCount(0);
+  await page.goto('/admin/publishing');
   await shot(page, '10-publishing');
   await page.getByRole('button', { name: 'Unpublish' }).click();
   await expect(page.getByRole('button', { name: 'Unpublish' })).toHaveCount(0);
@@ -401,7 +417,7 @@ test('tells an operator that the team section is for administrators', async ({ p
   const sections = page.getByRole('navigation', { name: 'Admin' }).getByRole('link');
   await expect(sections).toHaveText(['Overview', 'Meetings', 'Publishing']);
   await sections.first().click();
-  await expect(page.getByRole('heading', { name: 'Recent meetings' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Recent meetings/ })).toBeVisible();
   expect(refused).toEqual([]);
 });
 

@@ -1,5 +1,6 @@
 import { JOB_STAGES, type JobDto, type JobStage, type SessionStatus } from '@kenyx/shared';
 import { Check } from 'lucide-react';
+import { useShowsWork } from './Backdrop.tsx';
 import { Mark } from './Mark.tsx';
 
 /** The three steps the business owner sees while the AI works, from real states only. */
@@ -59,6 +60,7 @@ export function progressOf({
  * below it. The orb itself is decoration; its words and the steps are read out.
  */
 export function Orb({ chip, now, note }: { chip: number; now: string; note?: string | null }) {
+  useShowsWork();
   return (
     <section className="orb-stage" aria-label="Meeting">
       <div className="orb">

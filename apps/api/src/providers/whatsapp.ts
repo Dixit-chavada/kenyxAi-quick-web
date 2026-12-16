@@ -65,6 +65,8 @@ export interface WhatsAppOptions {
   token: string;
   phoneNumberId: string;
   template: string;
+  /** The template for a website with demo software (four values) */
+  softwareTemplate: string;
   language: string;
   version: string;
   baseUrl: string;
@@ -83,8 +85,16 @@ export class WhatsAppCloud {
     return `${this.o.baseUrl.replace(/\/$/, '')}/${this.o.version}/${path}`;
   }
 
-  /** Sends the approved template with its body values in order. Returns WhatsApp's message id. */
-  async sendTemplate(to: string, values: string[]): Promise<{ wamid: string }> {
+  /** The template's name for a website with demo software, or without. */
+  templateFor(software: boolean): string {
+    return software ? this.o.softwareTemplate : this.o.template;
+  }
+
+  /**
+   * Sends an approved template (the website one unless named) with its body values in order.
+   * Returns WhatsApp's message id.
+   */
+  async sendTemplate(to: string, values: string[], template = this.o.template): Promise<{ wamid: string }> {
     let res: Response;
     try {
       res = await fetch(this.url(`${this.o.phoneNumberId}/messages`), {
@@ -96,7 +106,7 @@ export class WhatsAppCloud {
           to: to.replace(/^\+/, ''),
           type: 'template',
           template: {
-            name: this.o.template,
+            name: template,
             language: { code: this.o.language },
             components: [
               {
@@ -157,6 +167,7 @@ export function whatsAppFor(c: Config): WhatsAppCloud | null {
             token: c.WHATSAPP_ACCESS_TOKEN!,
             phoneNumberId: c.WHATSAPP_PHONE_NUMBER_ID!,
             template: c.WHATSAPP_TEMPLATE_NAME!,
+            softwareTemplate: c.WHATSAPP_TEMPLATE_SOFTWARE_NAME,
             language: c.WHATSAPP_TEMPLATE_LANGUAGE,
             version: c.WHATSAPP_API_VERSION,
             baseUrl: c.WHATSAPP_GRAPH_URL,

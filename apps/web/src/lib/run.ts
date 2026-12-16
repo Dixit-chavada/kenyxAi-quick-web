@@ -142,7 +142,18 @@ export function nowOf(
           text: typed
             ? 'We could not make a website from this.'
             : 'We could not make a website from this recording.',
+          detail: typed
+            ? 'We did not hear what the business does. Edit the text and tell us more about it.'
+            : 'We did not hear what the business does. Edit the text, or record more about the business.',
         };
+      }
+      // A website is being made after details were added on this screen.
+      if (cards.some((c) => c.generating && !hasSite(c))) {
+        return { tone: 'busy', text: 'Making your website', detail: 'You can close the page and come back.' };
+      }
+      // A few details nobody said are asked below; the website is made once they are added.
+      if (!ready && cards.some((c) => c.missing?.length)) {
+        return { tone: 'wait', text: 'A few details are missing', detail: 'Add them to make the website.' };
       }
       if (cards.length && !ready) return { tone: 'wait', text: 'No website could be made yet' };
       // The business owner sees the websites only; reviewing them is the team's work in the admin panel.
