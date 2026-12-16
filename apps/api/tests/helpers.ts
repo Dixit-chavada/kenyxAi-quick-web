@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { OwnerExtraction, WebsiteDraft, WebsitePlan } from '@kenyx/shared';
+import type { DemoAppDraft, OwnerExtraction, WebsiteDraft, WebsitePlan } from '@kenyx/shared';
 import ffmpegPath from 'ffmpeg-static';
 import pg from 'pg';
 import sharp from 'sharp';
@@ -160,7 +160,8 @@ export function fakeDraft(user: string): WebsiteDraft {
           {
             type: 'hero',
             eyebrow: null,
-            headline: name,
+            // Says what is offered, as the design checks ask
+            headline: items.length ? `${items.map((f) => f.value).join(', ')} by ${name}` : name,
             subheadline: first.value,
             image_key: 'hero_main',
             fact_ids: [first.id],
@@ -188,7 +189,7 @@ export function fakeDraft(user: string): WebsiteDraft {
           },
           {
             type: 'process',
-            heading: 'How we work',
+            heading: 'From your drawing to finished parts',
             intro: null,
             image_key: null,
             items: [
@@ -198,14 +199,28 @@ export function fakeDraft(user: string): WebsiteDraft {
             fact_ids: [first.id],
             suggested: true,
           },
+          { type: 'cta', heading: 'Start with a drawing', text: 'Send us what you need.', fact_ids: [] },
           {
             type: 'differentiators',
-            heading: 'Why work with us',
+            heading: 'Working from your drawing',
             intro: null,
             image_key: null,
             items: [{ title: 'Clear answers', description: 'We tell you what we can make.', fact_ids: [] }],
             fact_ids: [first.id],
             suggested: true,
+          },
+          {
+            type: 'industries',
+            heading: 'Industries we can serve',
+            labels: ['Pumps', 'Valves'],
+            fact_ids: [first.id],
+            suggested: true,
+          },
+          {
+            type: 'cta',
+            heading: 'Plan your next batch of parts',
+            text: 'Tell us the quantity you need.',
+            fact_ids: [],
           },
           {
             type: 'faq',
@@ -227,18 +242,159 @@ export function fakeDraft(user: string): WebsiteDraft {
             fact_ids: [first.id],
             suggested: true,
           },
-          {
-            type: 'industries',
-            heading: 'Industries we can serve',
-            labels: ['Pumps', 'Valves'],
-            fact_ids: [first.id],
-            suggested: true,
-          },
-          { type: 'cta', heading: 'Start with a drawing', text: 'Send us what you need.', fact_ids: [] },
           { type: 'contact', heading: 'Talk to us', text: 'Tell us what you need.', fact_ids: [] },
         ],
       },
     ],
+  };
+}
+
+/** Demo software for the business named in the prompt: three modules and every kind of block. */
+export function fakeDemo(user: string): DemoAppDraft {
+  const name = payload<string>(user, 'business_name');
+  const table = (title: string) => ({
+    kind: 'table' as const,
+    title,
+    columns: ['Order', 'Customer', 'Amount', 'Status'],
+    rows: [
+      'OR-101 | Ramesh P. | ₹ 1,200 | Paid',
+      'OR-102 | Kiran S. | ₹ 850 | Pending',
+      'OR-103 | Customer 3 | ₹ 2,400 | Overdue',
+    ],
+  });
+  return {
+    app_name: `${name} Manager`,
+    currency: '₹',
+    modules: [
+      {
+        name: 'Orders',
+        icon: 'cart',
+        summary: 'Every order and its payment.',
+        action: 'New order',
+        blocks: [
+          table('Recent orders'),
+          {
+            kind: 'kanban',
+            title: 'Order stages',
+            columns: ['New', 'Making', 'Ready'],
+            rows: ['New | OR-104 | Gears', 'Making | OR-103 | Shafts', 'Ready | OR-101 | Bushes'],
+          },
+          {
+            kind: 'form',
+            title: 'New order',
+            columns: [],
+            rows: ['Customer | Ramesh P. | select', 'Date | 12 Dec | date', 'Amount | 1200 | number'],
+          },
+        ],
+      },
+      {
+        name: 'Machines',
+        icon: 'cpu',
+        summary: 'What each machine is doing.',
+        action: '',
+        blocks: [
+          {
+            kind: 'board',
+            title: 'Machine status',
+            columns: [],
+            rows: [
+              'VMC 1 | Running | Job OR-103 | 72',
+              'Lathe 2 | Idle | Waiting for material | 0',
+              'Lathe 3 | Breakdown | Spindle check | 10',
+            ],
+          },
+          {
+            kind: 'schedule',
+            title: 'This week',
+            columns: ['Mon', 'Tue', 'Wed'],
+            rows: ['Mon | 9:00 am | Setup | VMC 1', 'Wed | 2:00 pm | Service | Lathe 2'],
+          },
+          {
+            kind: 'progress',
+            title: 'Targets',
+            columns: [],
+            rows: ['Parts made | 820 | 1000', 'Hours used | 64 | 80'],
+          },
+        ],
+      },
+      {
+        name: 'Customers',
+        icon: 'users',
+        summary: 'Customers and what they owe.',
+        action: 'Add customer',
+        blocks: [
+          table('Customer list'),
+          {
+            kind: 'details',
+            title: 'Customer',
+            columns: [],
+            rows: ['Name | Ramesh P.', 'Phone | 98xxxx', 'Balance | ₹ 2,400', 'Status | Active'],
+          },
+        ],
+      },
+    ],
+    dashboard: [
+      {
+        kind: 'kpis',
+        title: 'Key figures',
+        columns: [],
+        rows: [
+          'Sales this month | ₹ 4,20,000 | +8% | vs last month',
+          'Orders | 128 | +5% | this month',
+          'Pending payments | ₹ 38,500 | -3% | 12 customers',
+          'Machines running | 4 of 6 | | now',
+        ],
+      },
+      {
+        kind: 'line',
+        title: 'Sales by month',
+        columns: ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+        rows: ['Sales | 310000 | 335000 | 360000 | 352000 | 389000 | 420000'],
+      },
+      {
+        kind: 'donut',
+        title: 'Sales by product',
+        columns: [],
+        rows: ['Gears | 180000', 'Shafts | 140000', 'Bushes | 100000'],
+      },
+      {
+        kind: 'bar',
+        title: 'Orders by week',
+        columns: ['W1', 'W2', 'W3', 'W4'],
+        rows: ['Orders | 28 | 34 | 31 | 35', 'Delivered | 26 | 30 | 30 | 33'],
+      },
+      {
+        kind: 'timeline',
+        title: 'Recent activity',
+        columns: [],
+        rows: [
+          '10:42 am | Payment received | ₹ 12,400 from Ramesh P.',
+          '9:15 am | Order dispatched | OR-099',
+        ],
+      },
+    ],
+    reports: [
+      {
+        kind: 'bar',
+        title: 'Sales by month',
+        columns: ['Oct', 'Nov', 'Dec'],
+        rows: ['Sales | 352000 | 389000 | 420000'],
+      },
+      { kind: 'donut', title: 'Payments', columns: [], rows: ['Paid | 80', 'Pending | 20'] },
+      {
+        kind: 'table',
+        title: 'Reports',
+        columns: ['Report', 'Period', 'Last updated', 'Format'],
+        rows: ['Sales register | Monthly | 1 Dec | PDF', 'GST summary | Monthly | 1 Dec | Excel'],
+      },
+    ],
+    settings: ['GST rate | 18%', 'Payment reminder | After 7 days'],
+    roles: ['Owner | Everything, including reports and settings', 'Supervisor | Orders and machines'],
+    requirements: {
+      problems: ['Job cards are kept on paper.'],
+      priorities: ['Job tracking', 'Machine status'],
+      nice_to_have: ['WhatsApp updates to customers'],
+    },
   };
 }
 
@@ -266,7 +422,9 @@ export class FakeText {
                   { name: 'Campus Smoothies Pvt Ltd', reason: 'For students' },
                 ],
               }
-            : fakeDraft(user);
+            : task === 'demo_app'
+              ? fakeDemo(user)
+              : fakeDraft(user);
     return {
       output: schema.parse(replaced ?? scripted()),
       usage: { inputTokens: 10, outputTokens: 5 },

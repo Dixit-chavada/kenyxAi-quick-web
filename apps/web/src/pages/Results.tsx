@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Mark } from '../components/Mark.tsx';
+import { ShareButton } from '../components/ShareButton.tsx';
 import { SitePreview } from '../components/SitePreview.tsx';
 import { Failure } from '../components/ui.tsx';
 import { hasSite, ownerName, tasksOf, useOutcome, type Task } from '../lib/run.ts';
@@ -53,6 +54,12 @@ function TaskRow({ task }: { task: Task }) {
         <Link className="button primary" to={`/websites/${site.id}`}>
           Open website
         </Link>
+        {site.demo && (
+          <Link className="button" to={`/websites/${site.id}/app`}>
+            View demo software
+          </Link>
+        )}
+        <ShareButton websiteId={site.id} businessId={task.card!.businessId} />
       </div>
     </article>
   );

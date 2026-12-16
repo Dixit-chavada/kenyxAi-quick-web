@@ -1,18 +1,23 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import {
+  demoPages,
   suggestedItems,
   type AssetDto,
   type AuditDto,
   type PublishingRow,
+  type ReviewFlag,
+  type ShareLinkDto,
   type UsageDto,
   type WebsiteDto,
+  type WebsiteSpec,
 } from '@kenyx/shared';
-import { renderSitePage, type UsedDesign } from '@kenyx/site';
-import { and, count, desc, eq, inArray, isNotNull, ne, or, sql, sum } from 'drizzle-orm';
+import { renderAppPage, renderSitePage, type UsedDesign } from '@kenyx/site';
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql, sum } from 'drizzle-orm';
 import { audit, type Actor, type AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { AppError, conflict, notFound } from '../errors.ts';
+import { HEARD_NUMBER } from '../pipeline/heard.ts';
 import { currentVersion } from '../pipeline/website.ts';
 import { websiteReadiness } from '../pipeline/extraction.ts';
 import { loadBusiness } from './businesses.ts';
@@ -35,6 +40,15 @@ async function loadWebsite(tx: Tx, actor: Actor, id: string, lock = false) {
 
 const publicUrl = (ctx: AppContext, w: Website) =>
   w.publishedVersion === null ? null : `${ctx.config.APP_BASE_URL.replace(/\/$/, '')}/sites/${w.slug}`;
+
+/** Flags that say the contact number may be wrong. */
+const UNSURE_NUMBER = new Set(['CHECK_CONTACT', HEARD_NUMBER]);
+
+/** The owner's number in E.164 for sending them the website, only when nobody is asked to check it. */
+function ownerPhone(phone: string | null, flags: ReviewFlag[]): string | null {
+  if (!phone || !/^\+[1-9]\d{6,14}$/.test(phone)) return null;
+  return flags.some((f) => UNSURE_NUMBER.has(f.code)) ? null : phone;
+}
 
 /** What still stands between the current version and approval. */
 async function blockersFor(tx: Tx, w: Website, b: typeof t.businesses.$inferSelect): Promise<string[]> {
@@ -109,8 +123,13 @@ export async function websiteDetail(ctx: AppContext, actor: Actor, id: string): 
       .where(
         and(eq(t.processingJobs.businessId, b.id), inArray(t.processingJobs.status, ['QUEUED', 'RUNNING'])),
       );
+    const [owner] = await tx
+      .select({ phone: t.businessOwners.contactNumberNormalized })
+      .from(t.businessOwners)
+      .where(eq(t.businessOwners.id, b.businessOwnerId));
     return {
       ...websiteSummary(w),
+      ownerPhone: ownerPhone(owner?.phone ?? null, b.flags),
       businessId: b.id,
       businessName: b.name,
       sessionId: b.meetingSessionId,
@@ -206,6 +225,54 @@ export async function requestGeneration(
     await audit(tx, actor.tenantId, actor.userId, 'website.regeneration_requested', 'business', businessId, {
       image: assetKey,
     });
+    return job!.id;
+  });
+}
+
+/**
+ * Queues demo software for the current website version, which stays as it is. Only for a business
+ * marked as needing software, and only one job per business at a time.
+ */
+export async function requestDemo(ctx: AppContext, actor: Actor, businessId: string): Promise<string> {
+  if (!ctx.providers.text) {
+    throw new AppError(503, 'TEXT_AI_NOT_CONFIGURED', 'The AI text provider is not set up on the server.');
+  }
+  return ctx.db.tenant(actor.tenantId, async (tx) => {
+    const { b, w } = await loadBusiness(tx, actor, businessId);
+    if (b.status !== 'ACTIVE')
+      throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
+    if (b.software?.need !== 'software' && b.software?.need !== 'both') {
+      throw conflict('NO_SOFTWARE_NEED', 'Mark this business as needing software first.');
+    }
+    if (!w || !(await currentVersion(tx, w.id))) {
+      throw conflict('INVALID_STATE', 'The website has not been generated yet.');
+    }
+    const j = t.processingJobs;
+    const [busy] = await tx
+      .select({ id: j.id })
+      .from(j)
+      .where(
+        and(
+          inArray(j.status, ['QUEUED', 'RUNNING']),
+          or(
+            eq(j.businessId, businessId),
+            and(eq(j.meetingSessionId, b.meetingSessionId), eq(j.kind, 'MEETING')),
+          ),
+        ),
+      );
+    if (busy) throw conflict('ALREADY_GENERATING', 'This website is already being generated.');
+    const [job] = await tx
+      .insert(j)
+      .values({
+        tenantId: actor.tenantId,
+        kind: 'DEMO',
+        meetingSessionId: b.meetingSessionId,
+        businessId,
+        idempotencyKey: `demo:${randomUUID()}`,
+        createdByUserId: actor.userId,
+      })
+      .returning({ id: j.id });
+    await audit(tx, actor.tenantId, actor.userId, 'website.demo_requested', 'business', businessId);
     return job!.id;
   });
 }
@@ -309,6 +376,146 @@ export async function unpublishWebsite(ctx: AppContext, actor: Actor, id: string
       .where(eq(t.websites.id, id));
     await audit(tx, actor.tenantId, actor.userId, 'website.unpublished', 'website', id);
   });
+}
+
+// ---------- Links sent to the owner ----------
+
+/** How long a link to an unpublished version keeps working. */
+export const SHARE_DAYS = 7;
+
+/**
+ * A share's token is derived from its id with the server secret, so the same link can be sent again
+ * while only a hash of it is stored. The id is random and never leaves the server.
+ */
+const shareToken = (ctx: AppContext, shareId: string) =>
+  createHmac('sha256', ctx.config.AUTH_SECRET).update(`website-share:${shareId}`).digest('base64url');
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+const SHARE_TOKEN = /^[\w-]{43}$/;
+
+/** The address to send the owner: the public one once published, otherwise a link to this exact version. */
+export async function shareWebsite(ctx: AppContext, actor: Actor, id: string): Promise<ShareLinkDto> {
+  const base = ctx.config.APP_BASE_URL.replace(/\/$/, '');
+  return ctx.db.tenant(actor.tenantId, async (tx) => {
+    const { w } = await loadWebsite(tx, actor, id, true);
+    const published = publicUrl(ctx, w);
+    if (published) {
+      await audit(tx, actor.tenantId, actor.userId, 'website.shared', 'website', id, { kind: 'published' });
+      return { url: published, expiresAt: null, kind: 'published' };
+    }
+    const version = await currentVersion(tx, id);
+    if (!version) throw conflict('INVALID_STATE', 'The website has not been generated yet.');
+    const s = t.websiteShares;
+    const [open] = await tx
+      .select()
+      .from(s)
+      .where(
+        and(
+          eq(s.websiteId, id),
+          eq(s.version, version.version),
+          isNull(s.revokedAt),
+          gt(s.expiresAt, sql`now() + interval '1 day'`),
+        ),
+      )
+      .orderBy(desc(s.expiresAt))
+      .limit(1);
+    let share = open;
+    if (!share) {
+      const shareId = randomUUID();
+      [share] = await tx
+        .insert(s)
+        .values({
+          id: shareId,
+          tenantId: actor.tenantId,
+          websiteId: id,
+          version: version.version,
+          tokenHash: tokenHash(shareToken(ctx, shareId)),
+          createdBy: actor.userId,
+          expiresAt: new Date(Date.now() + SHARE_DAYS * 86_400_000),
+        })
+        .returning();
+    }
+    await audit(tx, actor.tenantId, actor.userId, 'website.shared', 'website', id, {
+      kind: 'share',
+      version: version.version,
+      reused: !!open,
+    });
+    return {
+      url: `${base}/s/${shareToken(ctx, share!.id)}`,
+      expiresAt: share!.expiresAt.toISOString(),
+      kind: 'share',
+    };
+  });
+}
+
+/** Stops every link to this website that still works. */
+export async function revokeShares(ctx: AppContext, actor: Actor, id: string): Promise<void> {
+  await ctx.db.tenant(actor.tenantId, async (tx) => {
+    await loadWebsite(tx, actor, id, true);
+    const s = t.websiteShares;
+    const revoked = await tx
+      .update(s)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(s.websiteId, id), isNull(s.revokedAt)))
+      .returning({ id: s.id });
+    await audit(tx, actor.tenantId, actor.userId, 'website.share_revoked', 'website', id, {
+      links: revoked.length,
+    });
+  });
+}
+
+/** A share link that no longer works: expired, revoked, or of a website that is gone. */
+export class ShareGone extends AppError {
+  constructor() {
+    super(410, 'SHARE_GONE', 'This link has expired. Ask for a new one.');
+  }
+}
+
+/** The one lookup by share token, and only the version it was made for. */
+async function sharedVersion(ctx: AppContext, token: string) {
+  if (!SHARE_TOKEN.test(token)) throw notFound('Link');
+  const s = t.websiteShares;
+  const [row] = await ctx.db.system
+    .select({ share: s, v: t.websiteVersions })
+    .from(s)
+    .innerJoin(
+      t.websiteVersions,
+      and(eq(t.websiteVersions.websiteId, s.websiteId), eq(t.websiteVersions.version, s.version)),
+    )
+    .where(eq(s.tokenHash, tokenHash(token)));
+  if (!row) throw notFound('Link');
+  if (row.share.revokedAt || row.share.expiresAt <= new Date()) throw new ShareGone();
+  return { tenantId: row.share.tenantId, v: row.v };
+}
+
+export async function renderShared(ctx: AppContext, token: string, page: string): Promise<string> {
+  const { tenantId, v } = await sharedVersion(ctx, token);
+  if (!v.websiteSpecification.pages.some((p) => p.slug === page)) throw notFound('Page');
+  const ready = await ctx.db.tenant(tenantId, (tx) => readyAssets(tx, v.assets));
+  // No public origin: a preview is not to be indexed.
+  return renderSitePage({
+    spec: v.websiteSpecification,
+    page,
+    basePath: `/s/${token}`,
+    assetUrl: (k) => {
+      const asset = v.assets[k];
+      return asset && ready.has(asset) ? `/s/${token}/images/${k}/${v.version}.webp` : null;
+    },
+  });
+}
+
+export async function readSharedImage(ctx: AppContext, token: string, assetKey: string): Promise<Buffer> {
+  const { tenantId, v } = await sharedVersion(ctx, token);
+  const assetId = v.assets[assetKey];
+  if (!assetId) throw notFound('Image');
+  const key = await ctx.db.tenant(tenantId, async (tx) => {
+    const [a] = await tx
+      .select({ key: t.generatedAssets.storageKey })
+      .from(t.generatedAssets)
+      .where(and(eq(t.generatedAssets.id, assetId), eq(t.generatedAssets.status, 'READY')));
+    return a?.key;
+  });
+  if (!key) throw notFound('Image');
+  return ctx.storage.get(key);
 }
 
 export async function listPublishing(ctx: AppContext, actor: Actor): Promise<PublishingRow[]> {
@@ -431,6 +638,38 @@ export async function readPublishedImage(ctx: AppContext, slug: string, assetKey
   });
   if (!key) throw notFound('Image');
   return ctx.storage.get(key);
+}
+
+// ---------- Demo software ----------
+
+/** One page of a version's demo software; 404 when the version has none or no such page. */
+function renderDemo(spec: WebsiteSpec, page: string, basePath: string): string {
+  if (!spec.demo_app || !demoPages(spec.demo_app).includes(page)) throw notFound('Page');
+  return renderAppPage({ spec, page, basePath });
+}
+
+export async function renderAppPreview(
+  ctx: AppContext,
+  actor: Actor,
+  id: string,
+  page: string,
+): Promise<string> {
+  return ctx.db.tenant(actor.tenantId, async (tx) => {
+    await loadWebsite(tx, actor, id);
+    const version = await currentVersion(tx, id);
+    if (!version) throw notFound('Page');
+    return renderDemo(version.websiteSpecification, page, `/api/websites/${id}/preview`);
+  });
+}
+
+export async function renderAppPublished(ctx: AppContext, slug: string, page: string): Promise<string> {
+  const { v } = await publishedVersion(ctx, slug);
+  return renderDemo(v.websiteSpecification, page, `/sites/${slug}`);
+}
+
+export async function renderAppShared(ctx: AppContext, token: string, page: string): Promise<string> {
+  const { v } = await sharedVersion(ctx, token);
+  return renderDemo(v.websiteSpecification, page, `/s/${token}`);
 }
 
 // ---------- Administration ----------

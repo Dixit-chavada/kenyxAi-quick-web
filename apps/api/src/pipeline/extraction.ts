@@ -10,6 +10,8 @@ import {
   type ExtractedValue,
   type OwnerExtraction,
   type ReviewFlag,
+  type SoftwareInfo,
+  type SoftwareNeed,
 } from '@kenyx/shared';
 
 export interface ExtractedFact {
@@ -35,6 +37,8 @@ export interface OwnerRecord {
    * plan a digital product (a website, app, game or platform) rather than a shop or service business
    */
   stage: BusinessStage;
+  /** Whether the owner needs software as well as a website, with their own words as evidence. */
+  software: SoftwareInfo;
 }
 
 const LABELS: Record<string, string> = {
@@ -70,12 +74,34 @@ export const nameNotConfirmed = (name: string, foundAt?: string): ReviewFlag => 
     : `Business name was not said. We used '${name}'. Please confirm the real name before publishing.`,
 });
 
+const SMALL_WORDS = new Set([
+  'and',
+  'or',
+  'of',
+  'for',
+  'in',
+  'on',
+  'the',
+  'a',
+  'an',
+  'to',
+  'at',
+  'by',
+  'with',
+]);
+/** "digital marketing" gives "Digital Marketing"; acronyms such as CNC and GIDC stay as they are. */
 const title = (s: string) =>
   s
     .trim()
     .split(/\s+/)
-    .map((w) => (/^[a-z]/.test(w) ? w[0]!.toUpperCase() + w.slice(1) : w))
+    .map((w, i) => {
+      if (/^[A-Z0-9&]{2,}$/.test(w)) return w;
+      const lower = w.toLowerCase();
+      if (i > 0 && SMALL_WORDS.has(lower)) return lower;
+      return lower[0] ? lower[0].toUpperCase() + lower.slice(1) : lower;
+    })
     .join(' ');
+const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
 /** The place a business is in, as a short name: "Rajkot, near Gondal Chowkdi" gives "Rajkot". */
 function areaOf(locations: string[]): string | null {
   for (const loc of locations) {
@@ -85,26 +111,85 @@ function areaOf(locations: string[]): string | null {
       .filter(
         (p) => p && !/\d/.test(p) && !/^(?:near|inside|opposite|opp\.?|behind|next to|beside)\b/i.test(p),
       );
-    if (parts.length) return parts.at(-1)!;
+    // At most two words: "Metoda GIDC", never a whole address
+    const area = parts.at(-1);
+    if (area && words(area).length <= 2) return title(area);
   }
   return null;
 }
 
 /**
- * A descriptive name made only of facts, for a business whose name was not said: "<Owner> <Trade>",
- * or "<Trade> Services, <Area>" without an owner. Never a brand-like name. Null when there is too
- * little to describe the business.
+ * Trades with a name customers use for such a business: "Rakesh Patel Jewellers" with the owner's name,
+ * "Jewellery Studio Rajkot" with the area ("{area}" marks where the area goes when it does not follow
+ * the trade, as in "Mahisagar Dairy"). Specific trades come first; the last line catches a shop
+ * described only by its range ("about 20 to 25 different products").
+ */
+const TRADE_NAMES: [RegExp, owner: string, plain: string][] = [
+  [/\b(?:jewel\w*|ornaments?|gold\s*smith|goldsmith)\b/i, 'Jewellers', 'Jewellery Studio'],
+  [/\b(?:dairy|dairies|milk|ghee|paneer|curd|buttermilk)\b/i, 'Dairy', '{area} Dairy'],
+  [
+    /\b(?:cnc|vmc|machin\w*|lathe|milling|turning|fabricat\w*|engineering works?|job work|gears?|shafts?)\b/i,
+    'Engineering',
+    'Engineering Works',
+  ],
+  [/\b(?:namkeens?|wafers?|farsan|snacks?)\b/i, 'Namkeen', '{area} Namkeen House'],
+  [/\b(?:bakery|bakers?|cakes?)\b/i, 'Bakers', '{area} Bakery'],
+  [/\b(?:salons?|parlou?rs?|beauty|makeup|make-up|spa)\b/i, 'Beauty Studio', 'Beauty Studio'],
+  [/\b(?:garage|car repairs?|car service|vehicle servic\w*|two[- ]wheelers?)\b/i, 'Motors', 'Auto Garage'],
+  [/\b(?:laptops?|computers?|mobiles?|cctv|electronics?)\b/i, 'Electronics', 'Electronics'],
+  [/\b(?:sarees?|textiles?|garments?|clothing|fabrics?)\b/i, 'Textiles', 'Textiles'],
+  [/\b(?:furniture)\b/i, 'Furniture', 'Furniture'],
+  [/\b(?:restaurant|cafe|café|catering|tiffin)\b/i, 'Kitchen', 'Kitchen'],
+  [/\b(?:products?|shop|store|stores|goods|items|retail\w*|sells?)\b/i, 'Stores', 'General Store'],
+];
+/** Words a name made of facts never starts with, and text that is a sentence rather than a trade. */
+const NOT_A_TRADE = /^(?:about|around|approx\w*|nearly|over|more|less|some|many|all|we|our|i|my|the|a|an)\b/i;
+
+/** A short trade phrase ("digital marketing"), or null for a sentence, a count or a list. */
+function shortTrade(text: string | null | undefined): string | null {
+  const t = text
+    ?.trim()
+    .replace(/[.]+$/, '')
+    .replace(/\s+(?:services?|business|work)$/i, '');
+  if (!t || NOT_A_TRADE.test(t) || /[\d,;:()/]/.test(t)) return null;
+  const w = words(t);
+  return w.length >= 1 && w.length <= 3 ? title(t) : null;
+}
+
+/**
+ * A descriptive name made only of facts, for a business whose name was not said: two to four words,
+ * never a sentence, a count or a phrase with a comma. "<Owner> <Trade>" when the owner's name is
+ * known ("Rakesh Patel Jewellers"), otherwise "<Trade> <Area>" ("Jewellery Studio Rajkot"). Never a
+ * brand-like name. Null when there is too little to describe the business; a person confirms it.
  */
 export function provisionalName(owner: string | null, data: BusinessData): string | null {
-  const trade = data.industry?.trim() || data.products_services[0]?.trim() || null;
-  if (!trade) return null;
-  const tradeName = title(trade.replace(/[.]+$/, '')).slice(0, 60);
-  if (owner?.trim()) return `${owner.trim()} ${tradeName}`.slice(0, 120);
+  const others = [data.description, ...data.products_services].filter((s): s is string => !!s);
+  if (!data.industry?.trim() && !others.length) return null;
+  const specific = TRADE_NAMES.slice(0, -1);
+  const known = (texts: (string | null)[]) =>
+    specific.find(([re]) => texts.some((s) => !!s && re.test(s))) ?? null;
+  const asPair = (p: string | null) => (p ? ([null, p, p] as const) : null);
+  // The industry the owner named wins over a word in the description; the catch-all for shops is last.
+  const [, ownerTrade, plainTrade] =
+    known([data.industry]) ??
+    asPair(shortTrade(data.industry)) ??
+    known(others) ??
+    asPair(data.products_services.map(shortTrade).find((p) => p) ?? null) ??
+    ([data.industry ?? '', ...others].some((s) => TRADE_NAMES.at(-1)![0].test(s))
+      ? TRADE_NAMES.at(-1)!
+      : [null, null, null]);
+  if (!ownerTrade || !plainTrade) return null;
+  // A person's name keeps its own spelling; only a lowercase first letter is raised.
+  const person = words(owner?.replace(/[^\p{L}\p{M}\s.'-]/gu, ' ') ?? '')
+    .map((w) => (/^\p{Ll}/u.test(w) ? w[0]!.toUpperCase() + w.slice(1) : w))
+    .join(' ');
+  const fits = (name: string) => (words(name).length <= 4 ? name : null);
+  if (person) return fits(`${person} ${ownerTrade}`) ?? fits(`${words(person)[0]} ${ownerTrade}`);
   const area = areaOf(data.locations);
   if (!area) return null;
-  const servicey = /\b(?:services?|works?|shop|store|centre|center|traders?)\b/i.test(tradeName);
-  const described = data.industry?.trim() && !servicey ? `${tradeName} Services` : tradeName;
-  return `${described}, ${area}`.slice(0, 120);
+  const place = (a: string) =>
+    plainTrade.includes('{area}') ? plainTrade.replace('{area}', a) : `${plainTrade} ${a}`;
+  return fits(place(area)) ?? fits(place(words(area)[0]!));
 }
 
 export function looksLikeTwoNames(name: string): boolean {
@@ -115,6 +200,46 @@ export function looksLikeTwoNames(name: string): boolean {
     if (/^(?:and|or|&)$/i.test(words[i]!) && words[i + 1]!.toLowerCase() === first) return true;
   }
   return false;
+}
+
+const RANK = { high: 3, medium: 2, low: 1 } as const;
+
+/**
+ * Whether the owner needs software, from the interview. Only words really in this owner's section
+ * count, and anything uncertain leaves the need at "website": the website is made either way, and a
+ * person can change the need in the admin panel. Nothing here becomes a review flag or a website fact.
+ */
+export function readSoftwareNeed(
+  business: Pick<OwnerExtraction['business'], 'software' | 'software_needs'>,
+  sectionText: string,
+): SoftwareInfo {
+  const section = ` ${squash(sectionText)} `;
+  const inSection = (v: ExtractedValue | null | undefined): v is ExtractedValue => {
+    const quote = v ? squash(v.quote) : '';
+    return !!v?.value.trim() && quote.length > 0 && section.includes(quote);
+  };
+  const clip = (s: string, max: number) => s.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const evidence = (business.software_needs ?? [])
+    .filter(inSection)
+    .map((v) => ({ value: clip(v.value, 300), quote: clip(v.quote, 500), confidence: v.confidence }));
+  const said = inSection(business.software) ? business.software : null;
+  if (said && !evidence.some((e) => squash(e.quote) === squash(said.quote))) {
+    evidence.unshift({
+      value: 'Wants software to run the business',
+      quote: clip(said.quote, 500),
+      confidence: said.confidence,
+    });
+  }
+  const unique = [...new Map(evidence.map((e) => [squash(e.quote), e])).values()].slice(0, 12);
+  const sure = (c: ExtractedValue['confidence']) => c !== 'low';
+  let need: SoftwareNeed = 'website';
+  if (said && sure(said.confidence)) {
+    need = /^\s*software\b/i.test(said.value) && !/\bboth\b/i.test(said.value) ? 'software' : 'both';
+  } else if (unique.some((e) => sure(e.confidence))) need = 'both';
+  const best = [said?.confidence, ...unique.map((e) => e.confidence)]
+    .filter((c): c is ExtractedValue['confidence'] => !!c)
+    .sort((a, b) => RANK[b] - RANK[a])[0];
+  return { need, confidence: best ?? null, evidence: unique, source: 'ai', requirements: null };
 }
 
 /**
@@ -288,6 +413,7 @@ export function validateExtraction(
     sufficient: !!(businessName || data.description || data.products_services.length || data.industry),
     nameProvisional,
     stage,
+    software: readSoftwareNeed(business, sectionText),
   };
 }
 

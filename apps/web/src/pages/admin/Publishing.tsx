@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { WebsiteBadge } from '../../components/Badge.tsx';
 import { NameBlocker } from '../../components/NameBlocker.tsx';
+import { ShareButton } from '../../components/ShareButton.tsx';
 import { Mark } from '../../components/Mark.tsx';
 import { Failure, Spinner, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
@@ -94,20 +95,23 @@ function Row({ row: r }: { row: PublishingRow }) {
           {changed && <button disabled={pending}>Save address</button>}
         </form>
       )}
-      {canReview && (
-        <div className="actions">
-          {publishable && (
-            <button className="primary" disabled={pending || changed} onClick={() => publish.mutate()}>
-              {publish.error ? 'Try publishing again' : 'Publish'}
-            </button>
-          )}
-          {online && (
-            <button disabled={pending} onClick={() => unpublish.mutate()}>
-              Unpublish
-            </button>
-          )}
-        </div>
-      )}
+      <div className="actions">
+        <ShareButton websiteId={r.id} businessId={r.businessId} copy />
+        {canReview && (
+          <>
+            {publishable && (
+              <button className="primary" disabled={pending || changed} onClick={() => publish.mutate()}>
+                {publish.error ? 'Try publishing again' : 'Publish'}
+              </button>
+            )}
+            {online && (
+              <button disabled={pending} onClick={() => unpublish.mutate()}>
+                Unpublish
+              </button>
+            )}
+          </>
+        )}
+      </div>
       <Failure error={rename.error ?? publish.error ?? unpublish.error} />
     </article>
   );

@@ -51,6 +51,12 @@ unchanged as the original transcript. The websites are still written in English.
    review setting on, correct the text, check where each owner begins, and submit.
 4. Review each website, then approve and publish it.
 
+Each ready website has **Send on WhatsApp**: a panel shows the owner name, mobile number, company
+name and the message. By default it opens WhatsApp with the message written in (a link that works
+without sign-in for 7 days, or the public address once published). With the WhatsApp Business API set
+up in `.env`, it is sent from your own WhatsApp Business number instead; see
+[docs/whatsapp.md](docs/whatsapp.md).
+
 Business owners see these screens only. Meetings with their exact steps and errors, renaming and deleting
 meetings, retrying a failed transcription, publishing, the team and the system are in the admin panel at
 `/admin`, reached through the account menu.
@@ -64,6 +70,10 @@ meetings, retrying a failed transcription, publishing, the team and the system a
 | `npm run build` then `npm start` | Built app on `PORT`, web interface included                                     |
 | `npm run start:worker`           | Separate background worker (needs `DATABASE_URL`)                               |
 | `npm run db:generate`            | New migration after editing `apps/api/src/db/schema.ts`                         |
+
+The worker runs up to `WORKER_CONCURRENCY` jobs at once (default 3, 1 to 16), in the API or in each
+separate worker process. Transcriptions go first and, with more than one slot, one slot is kept for them,
+so the next customer's transcript is never stuck behind another customer's websites.
 
 Set `TEST_DATABASE_URL` to run the API tests on a real PostgreSQL server instead of the embedded one.
 The user needs the `CREATEDB` and `CREATEROLE` permissions; every test creates and drops its own database.

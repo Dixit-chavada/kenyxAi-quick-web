@@ -1,5 +1,5 @@
 /** @jsxRuntime automatic */
-import type { IconKey, SiteSection, WebsiteSpec } from '@kenyx/shared';
+import { isProductGroup, type IconKey, type SiteSection, type WebsiteSpec } from '@kenyx/shared';
 import type { ComponentType, ReactNode } from 'react';
 import { Icon } from './icons.tsx';
 import { bentoSpans, columnsFor } from './layout.ts';
@@ -11,6 +11,10 @@ import { TEMPLATES } from './templates.ts';
 export interface SiteContext {
   spec: WebsiteSpec;
   assetUrl: (key: string) => string | null;
+  /** The address of another page of the site; set by the page renderer. */
+  href?: (slug: string) => string;
+  /** Where the business's offerings are listed, for the hero's second button; set by the page renderer. */
+  offers?: { href: string; label: string } | null;
 }
 /** The section shape whose type covers T (several types can share one shape). */
 type SectionOf<T extends SiteSection['type']> = SiteSection extends infer S
@@ -25,6 +29,8 @@ type Props<T extends SiteSection['type']> = {
   site: SiteContext;
   id: string;
   alternate: boolean;
+  /** How many sections of the same type come before this one on the page */
+  order?: number;
 };
 
 /** A headline longer than this is set smaller, so that it never fills the whole first screen. */
@@ -101,6 +107,7 @@ export function PhoneIcon() {
 function CallButton({ site }: { site: SiteContext }) {
   const { phone } = site.spec.contact;
   if (!phone) return null;
+  // Calling is the one primary action of every page: every call button looks the same.
   return (
     <a className="btn" href={`tel:${phone}`}>
       <PhoneIcon />
@@ -119,6 +126,7 @@ function Frame({
   alternate: boolean;
   kind: SiteSection['type'];
   children: ReactNode;
+  order?: number;
 }) {
   return (
     <section id={id} className={`sec sec-${kind}${alternate ? ' alt' : ''}`}>
@@ -147,7 +155,17 @@ function HeroSection({ section: s, site, id }: Props<'hero'>) {
         <Accented text={s.headline} />
       </h1>
       <p className="sub">{s.subheadline}</p>
-      <CallButton site={site} />
+      {/* The way to the offerings: secondary beside a call button, the main action without one */}
+      {site.offers ? (
+        <div className="acts">
+          <CallButton site={site} />
+          <a className={site.spec.contact.phone ? 'btn btn-line' : 'btn'} href={site.offers.href}>
+            <span>{site.offers.label}</span>
+          </a>
+        </div>
+      ) : (
+        <CallButton site={site} />
+      )}
     </div>
   );
   const picture = <Picture site={site} name={s.image_key ?? ''} eager />;
@@ -266,6 +284,55 @@ const aboutRight = (site: SiteContext, alternate: boolean) =>
 
 function AboutSection({ section: s, site, ...frame }: Props<'about'>) {
   const image = available(site, s.image_key);
+  const story = site.spec.design?.story ?? 'split';
+  const picture = image ? <Picture site={site} name={s.image_key!} /> : null;
+  const paragraphs = (list: string[]) => list.map((p) => <p key={p}>{p}</p>);
+  // A pull quote: the first paragraph set large, the rest beside it or below.
+  if (story === 'quote') {
+    const [first, ...rest] = s.paragraphs;
+    if (image)
+      return (
+        <Frame {...frame} kind="about">
+          <div className={`two two-pic story-quote${aboutRight(site, frame.alternate) ? ' flip' : ''}`}>
+            {picture}
+            <div className="prose">
+              <h2>{s.heading}</h2>
+              <p className="pull">{first}</p>
+              {paragraphs(rest)}
+            </div>
+          </div>
+        </Frame>
+      );
+    return (
+      <Frame {...frame} kind="about">
+        <div className={`story-quote${rest.length ? '' : ' solo'}`}>
+          <h2>{s.heading}</h2>
+          <p className="pull">{first}</p>
+          {rest.length > 0 && <div className="prose">{paragraphs(rest)}</div>}
+        </div>
+      </Frame>
+    );
+  }
+  // A highlighted panel, with the picture inside it.
+  if (story === 'panel')
+    return (
+      <Frame {...frame} kind="about">
+        {image ? (
+          <div className="story-panel has-pic">
+            <div className="prose">
+              <h2>{s.heading}</h2>
+              {paragraphs(s.paragraphs)}
+            </div>
+            {picture}
+          </div>
+        ) : (
+          <div className="story-panel">
+            <h2>{s.heading}</h2>
+            <div className="prose">{paragraphs(s.paragraphs)}</div>
+          </div>
+        )}
+      </Frame>
+    );
   return (
     <Frame {...frame} kind="about">
       <div className={image ? `two two-pic${aboutRight(site, frame.alternate) ? ' flip' : ''}` : 'two'}>
@@ -303,22 +370,39 @@ function ItemsSection({
   // Bento only where its pattern fills every row exactly; otherwise an even, centred grid.
   const spans = list === 'bento' ? bentoSpans(s.items.length) : null;
   const style = list === 'bento' && !spans ? 'tiles' : list;
-  const grid = style === 'cards' || style === 'tiles' || style === 'bento';
-  const items = (
-    <ul className={grid ? `${style} fit cols-${columnsFor(s.items.length)}` : style}>
-      {s.items.map((i, n) => (
-        <li
-          key={i.title}
-          className={
-            [i.icon ? 'has-ico' : '', spans?.[n] ? `b-${spans[n]}` : ''].filter(Boolean).join(' ') ||
-            undefined
-          }
-        >
-          <ItemBody item={i} />
-        </li>
-      ))}
-    </ul>
-  );
+  const grid = style === 'cards' || style === 'tiles' || style === 'bento' || style === 'showcase';
+  // Large cards, each with an illustrated header that carries its icon (decoration only)
+  const fallback = signatureIcon(site);
+  const items =
+    style === 'showcase' ? (
+      <ul className={`showcase fit cols-${columnsFor(s.items.length)}`}>
+        {s.items.map((i) => (
+          <li key={i.title}>
+            <span className="sc-art" aria-hidden="true">
+              <Icon name={i.icon ?? fallback} />
+            </span>
+            <div className="sc-body">
+              <h3>{i.title}</h3>
+              <p>{i.description}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <ul className={grid ? `${style} fit cols-${columnsFor(s.items.length)}` : style}>
+        {s.items.map((i, n) => (
+          <li
+            key={i.title}
+            className={
+              [i.icon ? 'has-ico' : '', spans?.[n] ? `b-${spans[n]}` : ''].filter(Boolean).join(' ') ||
+              undefined
+            }
+          >
+            <ItemBody item={i} />
+          </li>
+        ))}
+      </ul>
+    );
   // With an image, text and picture sit side by side; alternating sections mirror the layout.
   if (available(site, s.image_key)) {
     return (
@@ -343,38 +427,172 @@ function ItemsSection({
   );
 }
 
-/** Categories of products or services as cards, each with its picture or an icon. */
-function CatalogSection({ section: s, site, ...frame }: Props<'catalog'>) {
-  const fallback = signatureIcon(site);
-  // Picture cards only when every item has a picture; a lone picture among icon cards looks unfinished.
-  const pictures = s.items.every((i) => available(site, i.image_key ?? null));
+/** An Indian mobile number, the only kind a WhatsApp enquiry link is offered for. */
+export const WHATSAPP_NUMBER = /^\+91[6-9]\d{9}$/;
+/** Templates whose catalog lists goods to buy, so a card's call link says "Call to order". */
+const SELLS = new Set(['retail', 'jewelry', 'electronics', 'agriculture', 'general']);
+/** Templates of firms that offer services: their cards invite a question, never an order. */
+const ADVISES = new Set(['professional', 'healthcare', 'education', 'construction', 'beauty', 'technology']);
+/** At most this many categories become filter chips; the static stylesheet has rules for them. */
+export const MAX_CATEGORIES = 8;
+type CatalogItem = SectionOf<'catalog'>['items'][number];
+
+/** The categories a visitor can filter by: at least two, each named on at least one item. */
+export function catalogCategories(items: CatalogItem[]): string[] {
+  const seen = new Map<string, string>();
+  for (const i of items) {
+    const c = i.category?.trim();
+    if (c && !seen.has(c.toLowerCase())) seen.set(c.toLowerCase(), c);
+  }
+  const list = [...seen.values()];
+  return list.length >= 2 && list.length <= MAX_CATEGORIES && items.length >= 4 ? list : [];
+}
+
+/**
+ * Enquire on WhatsApp (Indian mobiles only) and call, with the product named in both. A product the AI
+ * added as typical of the trade is asked about, never ordered: the visitor asks whether it is available.
+ */
+function CardActions({ site, item, order }: { site: SiteContext; item: CatalogItem; order: boolean }) {
+  const { phone } = site.spec.contact;
+  if (!phone) return null;
+  const message = item.suggested
+    ? `Hello ${site.spec.business_name}, do you have ${item.title} available?`
+    : `Hello ${site.spec.business_name}, I would like to know about ${item.title}.`;
+  const call = order && !item.suggested ? 'Call to order' : 'Call to ask';
   return (
-    <Frame {...frame} kind="catalog">
+    <p className="cat-act">
+      {WHATSAPP_NUMBER.test(phone) && (
+        <a
+          className="act act-wa"
+          href={`https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(message)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={
+            item.suggested
+              ? `Ask on WhatsApp whether ${item.title} is available`
+              : `Enquire on WhatsApp about ${item.title}`
+          }
+        >
+          <Icon name="message" />
+          <span>Enquire on WhatsApp</span>
+        </a>
+      )}
+      <a className="act" href={`tel:${phone}`} aria-label={`${call}: ${item.title}`}>
+        <PhoneIcon />
+        <span>{call}</span>
+      </a>
+    </p>
+  );
+}
+
+/**
+ * Goods, parts or services as cards, each with its picture or an icon, its category and the facts
+ * stated about it, and a way to ask about it. With several categories, chips filter the cards: radio
+ * buttons and CSS only, no script. A featured row shows a few cards and links to the page with all.
+ */
+function CatalogSection({ section: s, site, id, ...frame }: Props<'catalog'>) {
+  const fallback = signatureIcon(site);
+  // Picture cards when most items have a picture; a lone picture among icon cards looks unfinished.
+  // In picture cards, an item whose picture is missing (not made, or failed) shows its icon instead.
+  const shown = s.items.filter((i) => available(site, i.image_key ?? null)).length;
+  const pictures = shown === s.items.length || (shown >= 2 && shown * 2 > s.items.length);
+  // Products the AI added as typical of the trade: the visitor is asked to check what is available.
+  const ask = s.items.some((i) => i.suggested);
+  const target = s.more ? site.spec.pages.find((p) => p.slug === s.more) : undefined;
+  const whole = target?.sections.find((x) => x.type === 'catalog' && !x.more);
+  const categories = s.more ? [] : catalogCategories(s.items);
+  const kind = (i: CatalogItem) =>
+    categories.findIndex((c) => c.toLowerCase() === i.category?.trim().toLowerCase()) + 1;
+  const template = site.spec.theme.template_key;
+  const sells =
+    !ADVISES.has(template) && (SELLS.has(template) || s.items.some((i) => i.category || i.details?.length));
+  // Cards that carry details or actions keep their picture on top, with the text below it
+  const product = !!site.spec.contact.phone || s.items.some((i) => i.details?.length);
+  const list = (
+    <ul
+      className={`catalog fit cols-${columnsFor(s.items.length)}${product ? ' prod' : ''}${s.more ? ' featured' : ''}`}
+    >
+      {s.items.map((i) => (
+        <li
+          key={i.title}
+          className={
+            [pictures ? 'has-pic' : '', kind(i) ? `k${kind(i)}` : ''].filter(Boolean).join(' ') || undefined
+          }
+        >
+          {pictures && available(site, i.image_key ?? null) ? (
+            <Picture site={site} name={i.image_key!} className="cat-pic" />
+          ) : pictures ? (
+            <span className="cat-ico cat-pic">
+              <Icon name={i.icon ?? fallback} />
+            </span>
+          ) : (
+            <span className="cat-ico">
+              <Icon name={i.icon ?? fallback} />
+            </span>
+          )}
+          <div className="cat-body">
+            {i.category && <p className="cat-tag">{i.category}</p>}
+            <h3>{i.title}</h3>
+            <p>{i.description}</p>
+            {i.details && i.details.length > 0 && (
+              <ul className="attrs" aria-label={`About ${i.title}`}>
+                {i.details.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            )}
+            <CardActions site={site} item={i} order={sells} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <Frame {...frame} id={id} kind="catalog">
       <div className="head-row">
         <h2>{s.heading}</h2>
         {s.intro && <p className="lead">{s.intro}</p>}
       </div>
-      <ul className={`catalog fit cols-${columnsFor(s.items.length)}`}>
-        {s.items.map((i) => (
-          <li key={i.title} className={pictures ? 'has-pic' : undefined}>
-            {pictures ? (
-              <Picture site={site} name={i.image_key!} className="cat-pic" />
-            ) : (
-              <span className="cat-ico">
-                <Icon name={i.icon ?? fallback} />
-              </span>
-            )}
-            <div className="cat-body">
-              <h3>{i.title}</h3>
-              <p>{i.description}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {categories.length ? (
+        <div className="cat-filter" role="group" aria-labelledby={`${id}-fh`}>
+          <input type="radio" name={`${id}-f`} id={`${id}-f0`} className="f0" defaultChecked />
+          {categories.map((c, n) => (
+            <input key={c} type="radio" name={`${id}-f`} id={`${id}-f${n + 1}`} className={`f${n + 1}`} />
+          ))}
+          <div className="chips">
+            <span className="chips-h" id={`${id}-fh`}>
+              Show
+            </span>
+            <label htmlFor={`${id}-f0`} className="l0">
+              All
+            </label>
+            {categories.map((c, n) => (
+              <label key={c} htmlFor={`${id}-f${n + 1}`} className={`l${n + 1}`}>
+                {c}
+              </label>
+            ))}
+          </div>
+          {list}
+        </div>
+      ) : (
+        list
+      )}
+      {ask && <p className="cat-note">Ask us which of these are available.</p>}
+      {target && site.href && (
+        <p className="more">
+          <a className="btn btn-line" href={site.href(target.slug)}>
+            <span>
+              {whole && whole.type === 'catalog' && whole.items.length > s.items.length
+                ? `See all ${whole.items.length} on ${target.nav_label}`
+                : `See more on ${target.nav_label}`}
+            </span>
+          </a>
+        </p>
+      )}
     </Frame>
   );
 }
-type ListStyle = 'rows' | 'cards' | 'numbered' | 'tiles' | 'bento';
+type ListStyle = 'rows' | 'cards' | 'numbered' | 'tiles' | 'bento' | 'showcase';
 const ServicesGrid = (p: Props<'services' | 'products'>) => (
   <ItemsSection
     {...p}
@@ -386,7 +604,9 @@ const ProductsGrid = (p: Props<'services' | 'products'>) => (
   <ItemsSection
     {...p}
     list={
-      p.site.spec.design?.services === 'tiles' || p.site.spec.design?.services === 'bento'
+      p.site.spec.design?.services === 'tiles' ||
+      p.site.spec.design?.services === 'bento' ||
+      p.site.spec.design?.services === 'showcase'
         ? p.site.spec.design.services
         : 'cards'
     }
@@ -411,9 +631,24 @@ function ProcessSection({ section: s, site: _site, ...frame }: Props<'process' |
 
 function DifferentiatorsSection({
   section: s,
-  site: _site,
+  site,
   ...frame
 }: Props<'process' | 'differentiators' | 'faq'>) {
+  // A grid of numbered cards under the heading, instead of a checklist beside it
+  if (site.spec.design?.points === 'grid' && s.items.length > 1)
+    return (
+      <Frame {...frame} kind="differentiators">
+        <h2>{s.heading}</h2>
+        <ul className={`points-grid fit cols-${columnsFor(s.items.length)}`}>
+          {s.items.map((i) => (
+            <li key={i.title}>
+              <h3>{i.title}</h3>
+              <p>{i.description}</p>
+            </li>
+          ))}
+        </ul>
+      </Frame>
+    );
   return (
     <Frame {...frame} kind="differentiators">
       <div className="two">
@@ -511,22 +746,76 @@ function OpsSection({ section: s, site, ...frame }: Props<'ops'>) {
   return (
     <Frame {...frame} kind="ops">
       <h2>{s.heading}</h2>
-      <OpsPanel kind={s.kind} steps={s.steps} title={site.spec.business_name} />
+      <OpsPanel kind={s.kind} steps={s.steps} title={site.spec.business_name} trade={!!s.trade} />
     </Frame>
   );
 }
 
-/** A call-to-action band between sections; its button appears only with an approved number. */
-function CtaSection({ section: s, site, id }: Props<'cta'>) {
+/**
+ * Up to `max` of the business's own offerings (never AI suggestions), from its first list of them. A
+ * group name such as "Milk products" is not an offering of its own and is left out, also on websites
+ * made before such names were kept out of the lists.
+ */
+export function offerTitles(site: SiteContext, max: number): string[] {
+  for (const page of site.spec.pages)
+    for (const s of page.sections)
+      if ((s.type === 'services' || s.type === 'products' || s.type === 'catalog') && s.items.length) {
+        const goods = s.type !== 'services';
+        const own = s.items
+          .filter((i) => !i.suggested && !(goods && isProductGroup(i.title)))
+          .map((i) => i.title);
+        if (own.length) return own.slice(0, max);
+      }
+  return [];
+}
+
+/**
+ * The right side of a call-to-action band: who to talk to, where, and what about, from the site's
+ * own data only. The call button appears only with an approved number. The first band names the
+ * offerings; a later one the place and the call, so two bands never repeat each other.
+ */
+function CtaCard({ site, order }: { site: SiteContext; order: number }) {
+  const { phone } = site.spec.contact;
+  const area = site.spec.profile?.area ?? null;
+  const offers = offerTitles(site, 3);
+  const showOffers = offers.length > 0 && (order % 2 === 0 || (!area && !phone));
+  if (!phone && !area && !showOffers) return null;
   return (
-    <section id={id} className="sec cta-band">
+    <div className="cta-card">
+      <p className="cta-name">
+        <span className="mark" aria-hidden="true" />
+        <span>{site.spec.business_name}</span>
+      </p>
+      {area && (
+        <p className="cta-area">
+          <Icon name="map_pin" />
+          <span>{area}</span>
+        </p>
+      )}
+      {showOffers && (
+        <ul className="cta-offers">
+          {offers.map((o) => (
+            <li key={o}>{o}</li>
+          ))}
+        </ul>
+      )}
+      <CallButton site={site} />
+    </div>
+  );
+}
+
+/** A call-to-action band between sections, with a contact card beside its copy. */
+function CtaSection({ section: s, site, id, order = 0 }: Props<'cta'>) {
+  const card = <CtaCard site={site} order={order} />;
+  return (
+    <section id={id} className={`sec cta-band${order % 2 ? ' cta-alt' : ''}`}>
       <Backdrop site={site} />
       <div className="wrap">
         <div className="cta-copy">
           <h2>{s.heading}</h2>
           <p>{s.text}</p>
         </div>
-        <CallButton site={site} />
+        {card}
       </div>
     </section>
   );
@@ -564,7 +853,13 @@ function ContactSection({ section: s, site, id }: Props<'contact'>) {
   );
 }
 
-type AnySection = ComponentType<{ section: SiteSection; site: SiteContext; id: string; alternate: boolean }>;
+type AnySection = ComponentType<{
+  section: SiteSection;
+  site: SiteContext;
+  id: string;
+  alternate: boolean;
+  order?: number;
+}>;
 
 /** The only components a generated specification can reach. */
 export const REGISTRY = {
@@ -591,4 +886,18 @@ export function isVisible(s: SiteSection, site: SiteContext): boolean {
   if (s.type === 'contact') return !!site.spec.contact.phone;
   if (s.type === 'gallery') return s.image_keys.some((k) => site.assetUrl(k));
   return true;
+}
+
+/**
+ * The sections a page shows. A call-to-action band that would land right after another one, once a
+ * gallery without pictures or a contact section without a number drops out, is left out too.
+ */
+export function visibleSections(sections: SiteSection[], site: SiteContext): SiteSection[] {
+  const shown: SiteSection[] = [];
+  for (const s of sections) {
+    if (!isVisible(s, site)) continue;
+    if (s.type === 'cta' && shown.at(-1)?.type === 'cta') continue;
+    shown.push(s);
+  }
+  return shown;
 }

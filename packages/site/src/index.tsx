@@ -3,7 +3,15 @@ import { createHash } from 'node:crypto';
 import type { WebsiteSpec } from '@kenyx/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Icon } from './icons.tsx';
-import { Accented, Backdrop, isVisible, PhoneIcon, REGISTRY, type SiteContext } from './sections.tsx';
+import {
+  Accented,
+  Backdrop,
+  visibleSections,
+  offerTitles,
+  PhoneIcon,
+  REGISTRY,
+  type SiteContext,
+} from './sections.tsx';
 import { siteCss } from './styles.ts';
 import { isDark, PALETTE_COLORS, TEMPLATES } from './templates.ts';
 
@@ -12,6 +20,7 @@ export { REGISTRY } from './sections.tsx';
 export { TEMPLATES, PALETTE_COLORS } from './templates.ts';
 export { chooseDesign, type Preferences, type UsedDesign } from './designs.ts';
 export { MOTIF_KEYS as MOTIF_NAMES } from './motifs.tsx';
+export { renderAppPage, APP_CSS, APP_CSS_VERSION, type AppRenderInput } from './app.tsx';
 
 export interface RenderInput {
   spec: WebsiteSpec;
@@ -33,6 +42,8 @@ export const SITE_CSS = siteCss();
 export const SITE_CSS_VERSION = createHash('sha256').update(SITE_CSS).digest('hex').slice(0, 10);
 /** Hero subheadlines up to this length double as the footer summary of sites made before profiles. */
 const SHORT_SUMMARY = 220;
+/** A footer summary shorter than this ("A dairy") says too little; the hero's longer line follows it. */
+const FOOT_INTRO_MIN = 40;
 /** A one-page site links its first sections in the header; the page itself is one scroll. */
 const MAX_SECTION_LINKS = 5;
 /** A business name longer than this is set smaller in the header. */
@@ -57,15 +68,39 @@ function bodyClass(spec: WebsiteSpec): string {
 }
 
 /**
+ * The hero's way to the offerings: the page with the whole catalog when there is one, otherwise the
+ * first list of offerings on another page. Null when the offerings are already on this page.
+ */
+function offersLink(
+  site: SiteContext,
+  slug: string,
+  href: (s: string) => string,
+): { href: string; label: string } | null {
+  const { spec } = site;
+  const kinds = ['catalog', 'products', 'services'] as const;
+  const here = spec.pages.find((p) => p.slug === slug)!;
+  for (const kind of kinds) {
+    const page = spec.pages.find(
+      (p) => p.slug !== slug && p.sections.some((s) => s.type === kind && !(s.type === 'catalog' && s.more)),
+    );
+    if (!page) continue;
+    // A page whose own list shows the same offerings needs no button to them
+    if (here.sections.some((s) => s.type === kind && !(s.type === 'catalog' && s.more))) return null;
+    return { href: href(page.slug), label: `See ${page.nav_label}` };
+  }
+  return null;
+}
+
+/**
  * Renders one page of a validated specification to static HTML. There is no client-side
  * JavaScript, so nothing the AI wrote can ever execute.
  */
 export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOrigin }: RenderInput): string {
   const page = spec.pages.find((p) => p.slug === slug);
   if (!page) throw new Error(`Unknown page "${slug}"`);
-  const site: SiteContext = { spec, assetUrl };
   const href = (s: string) => (s === 'home' ? basePath || '/' : `${basePath}/${s}`);
-  const sections = page.sections.filter((s) => isVisible(s, site));
+  const site: SiteContext = { spec, assetUrl, href };
+  const sections = visibleSections(page.sections, site);
   const single = spec.pages.length === 1;
   const allLinks = single
     ? sections.flatMap((s, i) =>
@@ -82,6 +117,41 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
   const hero = sections.find((s) => s.type === 'hero');
   const ogImage = hero?.type === 'hero' && hero.image_key ? assetUrl(hero.image_key) : null;
   const { phone } = spec.contact;
+  // The footer's right column: how to reach the business, where it is, or what it offers. Nothing in
+  // it is written for the business: the number, the area and its own offerings only.
+  const offers = offerTitles(site, 4);
+  const offersHref = (() => {
+    for (const p of spec.pages) {
+      const visible = visibleSections(p.sections, site);
+      const at = visible.findIndex(
+        (s) => (s.type === 'services' || s.type === 'products' || s.type === 'catalog') && s.items.length,
+      );
+      if (at >= 0) return `${p.slug === slug ? '' : href(p.slug)}#s${at}`;
+    }
+    return null;
+  })();
+  const reach = !!(phone || area || offers.length);
+  // The footer's left column: a line long enough to say what the business is, and the way in.
+  // A very short summary ("A dairy") keeps its place and is followed by the hero's longer line.
+  const footMore =
+    summary &&
+    summary.length < FOOT_INTRO_MIN &&
+    homeHero?.type === 'hero' &&
+    homeHero.subheadline.length >= FOOT_INTRO_MIN &&
+    homeHero.subheadline.length <= SHORT_SUMMARY &&
+    homeHero.subheadline !== summary
+      ? homeHero.subheadline
+      : null;
+  const contactHref = (() => {
+    for (const kind of ['contact', 'cta'] as const) {
+      for (const p of spec.pages) {
+        const at = visibleSections(p.sections, site).findIndex((s) => s.type === kind);
+        if (at >= 0) return `${p.slug === slug ? '' : href(p.slug)}#s${at}`;
+      }
+    }
+    return null;
+  })();
+  site.offers = offersLink(site, slug, href);
   const brand = (
     <a className={spec.business_name.length > LONG_NAME ? 'brand long' : 'brand'} href={href('home')}>
       <span className="mark" aria-hidden="true" />
@@ -116,10 +186,12 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
         <link rel="stylesheet" href={`${SITE_ASSETS}/site.css?v=${SITE_CSS_VERSION}`} />
       </head>
       <body className={bodyClass(spec)}>
+        {/* The target of "Back to top". The sticky header cannot be it: a sticky element is always in view. */}
+        <div id="top" className="top-anchor" />
         <a className="skip" href="#main">
           Skip to content
         </a>
-        <header className="top" id="top">
+        <header className="top">
           <div className="wrap">
             {brand}
             {links.length > 1 && (
@@ -160,20 +232,35 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
           {sections.map((s, i) => {
             const Section = REGISTRY[s.type];
             const alternate = s.type !== 'hero' && s.type !== 'contact' && plain++ % 2 === 1;
-            return <Section key={i} section={s} site={site} id={`s${i}`} alternate={alternate} />;
+            const order = sections.slice(0, i).filter((x) => x.type === s.type).length;
+            return (
+              <Section key={i} section={s} site={site} id={`s${i}`} alternate={alternate} order={order} />
+            );
           })}
         </main>
         <footer className="foot">
           <div className="wrap">
-            <div className="foot-grid">
+            <div className={`foot-grid c${1 + (allLinks.length > 1 ? 1 : 0) + (reach ? 1 : 0)}`}>
               <div className="foot-brand">
                 {brand}
                 {summary && <p className="foot-sum">{summary}</p>}
-                {area && (
-                  <p className="foot-area">
-                    <Icon name="map_pin" />
-                    <span>{area}</span>
-                  </p>
+                {footMore && <p className="foot-sum">{footMore}</p>}
+                {contactHref && (
+                  <a className="btn btn-line btn-foot foot-cta" href={contactHref}>
+                    <span>Get in touch</span>
+                    <svg
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                      focusable="false"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
+                  </a>
                 )}
               </div>
               {allLinks.length > 1 && (
@@ -188,27 +275,61 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
                   </ul>
                 </nav>
               )}
-              {phone && (
+              {reach && (
                 <div className="foot-contact">
-                  <h2 className="foot-h">Contact</h2>
-                  <a className="foot-call" href={`tel:${phone}`}>
-                    <PhoneIcon />
-                    {phone}
-                  </a>
-                  <a className="btn btn-foot" href={`tel:${phone}`}>
-                    <PhoneIcon />
-                    <span>Call</span>
-                  </a>
+                  <h2 className="foot-h">{phone ? 'Contact' : area ? 'Find us' : 'What we offer'}</h2>
+                  {phone && (
+                    <a className="foot-call" href={`tel:${phone}`}>
+                      <PhoneIcon />
+                      {phone}
+                    </a>
+                  )}
+                  {area && (
+                    <p className="foot-area">
+                      <Icon name="map_pin" />
+                      <span>{area}</span>
+                    </p>
+                  )}
+                  {/* Without a number there is no way to call: the column names what the business offers */}
+                  {!phone && offers.length > 0 && (
+                    <>
+                      {area && <h2 className="foot-h foot-h-next">What we offer</h2>}
+                      <ul className="foot-offers">
+                        {offers.map((o) => (
+                          <li key={o}>{offersHref ? <a href={offersHref}>{o}</a> : o}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {phone && (
+                    <a className="btn btn-foot" href={`tel:${phone}`}>
+                      <PhoneIcon />
+                      <span>Call</span>
+                    </a>
+                  )}
                 </div>
               )}
             </div>
             <div className="foot-base">
               <span>{spec.business_name}</span>
               {hasImages && <span>Images on this website are illustrative.</span>}
-              <a href="#top">Back to top</a>
             </div>
           </div>
         </footer>
+        <a className="to-top" href="#top" aria-label="Back to top" title="Back to top">
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            focusable="false"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
+        </a>
         {phone && (
           <a className="fab" href={`tel:${phone}`} aria-label={`Call ${phone}`}>
             <PhoneIcon />

@@ -43,6 +43,8 @@ const envSchema = z.object({
   TEXT_AI_MODEL: str,
   IMAGE_MODEL: str,
   IMAGE_MAX_PER_WEBSITE: int(4),
+  // Product photos for catalog cards, made after the copy; 0 turns them off. Each is one more image.
+  PRODUCT_IMAGE_MAX: z.preprocess(blank, z.coerce.number().int().min(0).max(16).default(8)),
   // Optional search of public web pages about each business, with Claude. Costs extra.
   BUSINESS_RESEARCH: flag(false),
   BUSINESS_RESEARCH_MODEL: str,
@@ -56,6 +58,33 @@ const envSchema = z.object({
 
   RUN_WORKER_IN_API: flag(true),
   JOB_MAX_ATTEMPTS: int(4),
+  /** Jobs one worker process runs at the same time (1-16). */
+  WORKER_CONCURRENCY: z.preprocess(blank, z.coerce.number().int().min(1).max(16).default(3)),
+
+  // Optional: send the website link from the organization's own WhatsApp Business number through
+  // Meta's WhatsApp Cloud API. Without the first three, the app opens WhatsApp (wa.me) instead.
+  WHATSAPP_ACCESS_TOKEN: str,
+  WHATSAPP_PHONE_NUMBER_ID: z.preprocess(blank, z.string().regex(/^\d+$/).optional()),
+  WHATSAPP_TEMPLATE_NAME: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^[a-z0-9_]+$/)
+      .optional(),
+  ),
+  WHATSAPP_TEMPLATE_LANGUAGE: z.preprocess(blank, z.string().default('en')),
+  WHATSAPP_API_VERSION: z.preprocess(
+    blank,
+    z
+      .string()
+      .regex(/^v\d+\.\d+$/)
+      .default('v27.0'),
+  ),
+  /** Status webhooks: both are needed */
+  WHATSAPP_APP_SECRET: str,
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: str,
+  /** Only for tests against a local stand-in */
+  WHATSAPP_GRAPH_URL: z.preprocess(blank, z.url().default('https://graph.facebook.com')),
 
   DEFAULT_PHONE_REGION: z.preprocess(blank, z.string().length(2).default('IN')),
   RECORDING_MAX_DURATION_SECONDS: int(10_800),

@@ -28,6 +28,9 @@ export const ownerExtractionSchema = z.object({
     social_links: many,
     // Only when the person clearly plans to start a business that does not exist yet
     startup: single.default(null),
+    // Added later: whether the owner needs software to run the business, and what it should do
+    software: single.default(null),
+    software_needs: many.default([]),
   }),
   uncertain_statements: z.array(z.object({ quote: z.string(), reason: z.string() })),
   contradictions: z.array(z.string()),

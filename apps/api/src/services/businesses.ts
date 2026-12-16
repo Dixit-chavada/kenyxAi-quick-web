@@ -6,6 +6,8 @@ import {
   type BusinessData,
   type BusinessDto,
   type ReviewFlag,
+  type SoftwareInfo,
+  type SoftwareNeed,
 } from '@kenyx/shared';
 import { and, asc, count, eq, isNull } from 'drizzle-orm';
 import { audit, type Actor, type AppContext } from '../context.ts';
@@ -15,7 +17,7 @@ import { badRequest, conflict, notFound } from '../errors.ts';
 import { addVersion, currentVersion } from '../pipeline/website.ts';
 import { websiteSummary } from './jobs.ts';
 import { deleteAudio, purgeTranscripts, visibleTo } from './sessions.ts';
-import { requestGeneration } from './websites.ts';
+import { requestDemo, requestGeneration } from './websites.ts';
 
 export async function loadBusiness(tx: Tx, actor: Actor, id: string) {
   const [row] = await tx
@@ -81,8 +83,59 @@ export async function businessDetail(ctx: AppContext, actor: Actor, id: string):
       })),
       sourceText: text || null,
       website: w ? websiteSummary(w) : null,
+      software: b.software ?? null,
     };
   });
+}
+
+/**
+ * A person decides whether the business needs software. Switching to software (or both) makes demo
+ * software for the current website, which stays as it is; switching to website only removes the demo
+ * from the next version. The evidence from the interview is kept either way.
+ */
+export async function setSoftwareNeed(
+  ctx: AppContext,
+  actor: Actor,
+  id: string,
+  need: SoftwareNeed,
+): Promise<{ jobId: string | null }> {
+  const queue = await ctx.db.tenant(actor.tenantId, async (tx) => {
+    const { b, w } = await loadBusiness(tx, actor, id);
+    if (b.status !== 'ACTIVE')
+      throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
+    const before = b.software;
+    const software: SoftwareInfo = {
+      need,
+      confidence: before?.confidence ?? null,
+      evidence: before?.evidence ?? [],
+      source: 'admin',
+      requirements: before?.requirements ?? null,
+    };
+    await tx.update(t.businesses).set({ software }).where(eq(t.businesses.id, id));
+    await audit(tx, actor.tenantId, actor.userId, 'business.software_need_changed', 'business', id, {
+      from: before?.need ?? null,
+      to: need,
+    });
+    const version = w ? await currentVersion(tx, w.id) : undefined;
+    if (!w || !version) return false;
+    if (need === 'website') {
+      if (version.websiteSpecification.demo_app) {
+        const { demo_app: _removed, ...spec } = version.websiteSpecification;
+        void _removed;
+        await addVersion(tx, w.id, {
+          spec,
+          assets: version.assets,
+          dataVersion: version.dataVersion,
+          warnings: version.warnings,
+          source: 'DEMO',
+          jobId: null,
+        });
+      }
+      return false;
+    }
+    return !version.websiteSpecification.demo_app;
+  });
+  return { jobId: queue ? await requestDemo(ctx, actor, id) : null };
 }
 
 export interface BusinessPatch {

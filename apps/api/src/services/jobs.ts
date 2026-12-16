@@ -101,6 +101,7 @@ export function websiteSummary(w: typeof t.websites.$inferSelect): WebsiteSummar
     version: w.contentVersion,
     approvedVersion: w.approvedVersion,
     publishedVersion: w.publishedVersion,
+    demo: w.demo,
   };
 }
 

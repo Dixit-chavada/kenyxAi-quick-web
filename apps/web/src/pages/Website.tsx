@@ -2,10 +2,11 @@ import type { WebsiteDto } from '@kenyx/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ChevronUp, Info, Monitor, Smartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { WebsiteBadge } from '../components/Badge.tsx';
 import { Mark } from '../components/Mark.tsx';
 import { NameBlocker } from '../components/NameBlocker.tsx';
+import { ShareButton } from '../components/ShareButton.tsx';
 import { Dialog, Failure, Field, Notice, Spinner, useAction } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { dateTime } from '../lib/labels.ts';
@@ -59,6 +60,9 @@ function Frame({ site, page }: { site: WebsiteDto; page?: string }) {
   );
 }
 
+/** Where the demo software of the version shown opens: its dashboard. */
+export const demoUrl = (id: string) => `/api/websites/${id}/preview/app/dashboard`;
+
 /**
  * For the business owner: only the finished website, as its visitors will see it.
  * Its state, checks and decisions are in the admin panel.
@@ -74,6 +78,31 @@ export function Website() {
       <h1 className="sr">{site.businessName ?? 'Website'}</h1>
       {/* Its own navigation moves between its pages inside the frame. */}
       <Frame site={site} />
+      {site.demo && (
+        <Link className="demo-switch" to={`/websites/${site.id}/app`}>
+          View demo software
+        </Link>
+      )}
+    </main>
+  );
+}
+
+/** For the business owner: the demo software made with the website, with sample data only. */
+export function WebsiteApp() {
+  const loaded = useSite();
+  useEscapeTo(loaded.site ? `/websites/${loaded.site.id}` : '/');
+  if (!loaded.site) return loaded.view;
+  const { site } = loaded;
+  if (!site.demo) return <Navigate to={`/websites/${site.id}`} replace />;
+  return (
+    <main id="main" className="full" tabIndex={-1}>
+      <h1 className="sr">{`${site.businessName ?? 'Website'}: demo software`}</h1>
+      <div className="full-frame">
+        <iframe key={site.version} title="Demo software" sandbox="allow-same-origin" src={demoUrl(site.id)} />
+      </div>
+      <Link className="demo-switch" to={`/websites/${site.id}`}>
+        Back to the website
+      </Link>
     </main>
   );
 }
@@ -197,6 +226,12 @@ function Decide({
           Open the live website
         </a>
       )}
+      {site.demo && (
+        <a className="button quiet" href={demoUrl(site.id)} target="_blank" rel="noreferrer">
+          Demo software
+        </a>
+      )}
+      {site.version > 0 && <ShareButton websiteId={site.id} businessId={site.businessId} compact copy />}
       <button
         className="quiet icon details"
         onClick={onDetails}

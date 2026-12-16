@@ -38,7 +38,7 @@ const research = (asked: BusinessResearchInput[]): BusinessResearchProvider => (
 });
 
 describe('a meeting about a business that already exists', () => {
-  it('behaves as before: no stage change, no names, the same flags and sections, plus the panel', async () => {
+  it('behaves as before: no stage change, no names, the same flags and sections', async () => {
     await start();
     const admin = await Client.signUp(h, 'A');
     const { results } = await admin.meeting(OWNER_1);
@@ -57,17 +57,18 @@ describe('a meeting about a business that already exists', () => {
     const extraction = h.text.requests.find((r) => r.task === 'owner_extraction')!;
     expect(extraction.user).toMatch(/^<transcript_section>/);
     const site = await admin.ok('GET', `/api/websites/${card.website.id}`);
-    // The only addition: the animated "how work moves" panel after the services
+    // No "how work moves" panel: gears and shafts name no machines, process or stages to show, and
+    // generic stages ("Raw material, Processing, Quality check…") are no longer made up for a trade.
     expect(site.pages[0].sections).toEqual([
       'hero',
       'services',
-      'ops',
       'about',
       'process',
+      'cta',
       'differentiators',
-      'faq',
       'industries',
       'cta',
+      'faq',
       'contact',
     ]);
   }, 60_000);

@@ -287,6 +287,7 @@ async function extractOwner(run: JobRun, item: JobItem, fullText: string): Promi
         industry: record.data.industry,
         structuredData: record.data,
         stage: record.stage,
+        software: record.software,
         reviewRequired: flags.length > 0,
         flags,
       })

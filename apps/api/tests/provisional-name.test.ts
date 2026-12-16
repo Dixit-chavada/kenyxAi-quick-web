@@ -29,7 +29,7 @@ describe('a provisional name made only of facts', () => {
         null,
         data({ industry: 'digital marketing', locations: ['Rajkot, near Gondal Chowkdi'] }),
       ),
-    ).toBe('Digital Marketing Services, Rajkot');
+    ).toBe('Digital Marketing Rajkot');
     expect(
       provisionalName(
         null,
@@ -38,10 +38,78 @@ describe('a provisional name made only of facts', () => {
           locations: ['Inside Kisan Gate, Gate Number 3, Metoda GIDC'],
         }),
       ),
-    ).toBe('Lathe Work, Metoda GIDC');
+    ).toBe('Engineering Works Metoda GIDC');
     // Nothing that says what the business does, or nothing to tell it apart: no name
     expect(provisionalName('Ketan Shah', data())).toBeNull();
     expect(provisionalName(null, data({ industry: 'digital marketing' }))).toBeNull();
+  });
+
+  // The real cases that became website names: a sentence about the range, and "<Trade> Services, <Area>"
+  it('never uses a sentence, a count or a comma, and names the trade the way customers do', () => {
+    const range = 'About 20 to 25 different products in different categories';
+    const cases: [string | null, Partial<BusinessData>, string][] = [
+      [null, { products_services: [range], locations: ['Rajkot'] }, 'General Store Rajkot'],
+      [null, { industry: range, locations: ['Rajkot'] }, 'General Store Rajkot'],
+      [
+        null,
+        { description: range, products_services: [range], locations: ['Rajkot'] },
+        'General Store Rajkot',
+      ],
+      [null, { industry: 'Jewellery', locations: ['Rajkot'] }, 'Jewellery Studio Rajkot'],
+      [
+        null,
+        { industry: 'jewellery services', locations: ['rajkot, near Soni Bazaar'] },
+        'Jewellery Studio Rajkot',
+      ],
+      ['Rakesh', { industry: 'Jewellery' }, 'Rakesh Jewellers'],
+      ['Rakesh Patel', { industry: 'Jewellery', locations: ['Rajkot'] }, 'Rakesh Patel Jewellers'],
+      ['Rakesh Patel', { products_services: [range] }, 'Rakesh Patel Stores'],
+      [
+        null,
+        { description: 'Makes milk products at home and sells them', locations: ['Mahisagar'] },
+        'Mahisagar Dairy',
+      ],
+      ['Mahesh Bhai Patel', { industry: 'Beauty parlour' }, 'Mahesh Beauty Studio'],
+      [
+        null,
+        { industry: 'CNC and VMC job work', locations: ['Metoda GIDC'] },
+        'Engineering Works Metoda GIDC',
+      ],
+    ];
+    for (const [owner, over, expected] of cases) {
+      const name = provisionalName(owner, data(over));
+      expect(name, JSON.stringify(over)).toBe(expected);
+      const words = name!.split(' ');
+      expect(words.length).toBeGreaterThanOrEqual(2);
+      expect(words.length).toBeLessThanOrEqual(4);
+      expect(name).not.toMatch(/^about\b|\d|,|Services\b/i);
+      // Title case: every word starts with a capital letter
+      for (const w of words) expect(w[0], name!).toBe(w[0]!.toUpperCase());
+    }
+  });
+
+  it('still flags the provisional name for a person to confirm', () => {
+    const range = 'About 20 to 25 different products in different categories';
+    const text = `We have ${range.toLowerCase()}. We are in Rajkot.`;
+    const r = validateExtraction(
+      {
+        owner: { full_name: null, contact_number: null },
+        business: {
+          ...raw(false, false).business,
+          products_services: [{ value: range, quote: range.toLowerCase(), confidence: 'high' }],
+          locations: [{ value: 'Rajkot', quote: 'We are in Rajkot', confidence: 'high' }],
+        },
+        uncertain_statements: [],
+        contradictions: [],
+        possibly_multiple_owners: false,
+      },
+      text,
+      'IN',
+      true,
+    );
+    expect(r.businessName).toBe('General Store Rajkot');
+    expect(r.nameProvisional).toBe(true);
+    expect(r.flags.map((f) => f.code)).toContain('NAME_NOT_CONFIRMED');
   });
 
   it('never adds brand-like words', () => {
@@ -113,7 +181,8 @@ describe('a business whose name was not said, end to end', () => {
     const { results } = await admin.meeting(owner);
     expect(results.cards).toHaveLength(1);
     const card = results.cards[0];
-    expect(card.businessName).toBe('Ketan Shah Digital Marketing Campaigns');
+    // At most four words: the first name when the full name and the trade would be longer
+    expect(card.businessName).toBe('Ketan Digital Marketing Campaigns');
     const site = await admin.ok('GET', `/api/websites/${card.website.id}`);
     expect(site.version).toBe(1);
     const business = await admin.ok('GET', `/api/businesses/${card.businessId}`);

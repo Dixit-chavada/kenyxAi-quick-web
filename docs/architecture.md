@@ -25,6 +25,43 @@ Fastify, PostgreSQL with Drizzle, and a job queue in PostgreSQL (no Redis to ope
 6. **Approve and publish.** Only reviewers and administrators. A published version stays fixed while a new
    one is prepared.
 
+## Products the owner did not name
+
+Owners rarely name every product. When the facts name fewer than ten real products, the content
+prompt (`content-v12`) fills the catalog with typical products of the trade, up to twelve items in
+all, each marked `suggested` and listed for the reviewer. Code enforces it: the owner's products
+first, at most 11 suggested products per website (services keep their limit of 8), none when the
+owner named ten or more, no `details` (pack sizes, prices) on a suggested product, never "our" or
+"we" in its description. A group name such as "Milk products", "Dairy items" or "All types of
+jewellery" (`isProductGroup`) is never a product card, contact-card chip or footer offering; it can
+be a category. On the site, a catalog with suggested products says "Ask us which of these are
+available.", and their WhatsApp and call actions ask whether the product is available.
+
+Product photos: once the copy is checked, each catalog product gets a 4:3 photo in one fixed studio
+style (`product-image-v1`, prompt written in code from the checked title, category and first
+sentence), up to `PRODUCT_IMAGE_MAX` (default 8) different products per website, in the order a
+visitor meets them; a product shown twice shares one photo. Only for trades that sell goods, never
+for services firms or product ideas, and only with an image provider: without one nothing changes.
+A failed photo is a warning and leaves that card with its icon; picture cards are used when more than
+half of a catalog's products have a picture.
+
+## Demo software
+
+Extraction (`extract-v6`) also reads whether the owner needs software to run the business: quoted
+evidence, checked against the owner's section like every fact, gives `businesses.software`
+(`need`: `website`, `software` or `both`, default `website`). Only the team sees it, on the business
+page, where a reviewer can change it. For `software` or `both`, a separate structured call
+(`demo-v2`, operation `demo_app`) runs after the website content and returns a demo admin panel:
+three to six business menus built from fixed blocks (KPIs, line, bar and donut charts, tables,
+status boards, kanban, schedule, timeline, progress, details, forms) with sample data only. Code
+fixes the sidebar (Dashboard first, Reports and Settings last), validates every block and stores the
+result as `demo_app` in the website version. A failed demo is a warning; the website is never
+affected. The pages are static HTML with inline SVG charts and one stylesheet
+(`/site-assets/app.css`), no scripts, the same CSP as sites, `noindex`, at
+`/api/websites/:id/preview/app/:page`, `/sites/:slug/app/:page` and `/s/:token/app/:page`. The
+requirement document (problem, modules, roles, priorities, nice to have) is kept with the business
+and downloads as Markdown from the business page.
+
 ## Gujarati in, English out
 
 - The transcript and the quotes stay as spoken.
@@ -54,6 +91,26 @@ Queries filter by tenant as well. The tenant never comes from the client. Operat
 | `owner-boundaries`                               | `sections` in `PATCH /api/meeting-sessions/:id/transcript`, saved together with the text they refer to |
 | `QUEUE_PROVIDER`, `REDIS_URL`                    | not used; the queue is in PostgreSQL                                                                   |
 | `API_BASE_URL`, `OBJECT_STORAGE_PUBLIC_BASE_URL` | not used; one origin, and private files always pass an access check                                    |
+
+## Job queue
+
+Jobs live in `processing_jobs`. A worker runs `WORKER_CONCURRENCY` slots (default 3). Each slot claims
+one due job with `FOR UPDATE SKIP LOCKED`, so no job runs twice, also with several worker processes.
+
+- **Priority.** Transcriptions (seconds, a person is waiting) are claimed before meeting, website and
+  image jobs (minutes); otherwise the oldest first. With more than one slot, the first slot takes only
+  transcriptions, so one is never stuck behind long jobs even when every other slot is busy.
+- **Leases.** A claimed job has a lease (60 s), renewed every 20 s while it runs. A job whose worker
+  died is claimed again once its lease runs out. A worker whose renewal finds the job no longer its
+  own (cancelled, or taken over) stops it at the next step. Cancelling a recording fails its
+  transcription job and the meeting state machine refuses any later change by that job.
+- **Stopping** claims nothing new and waits for the running jobs.
+- **Transactions** hold only database work, never a provider call. The embedded database (one
+  connection) runs them one after another, so concurrent jobs are safe there as well; only their
+  provider calls overlap. Provider retries back off per call, with jitter.
+- **Website designs** are chosen and stored in one transaction under a lock per organization, so
+  websites generated at the same time (owners of one meeting, or two meetings) each see the designs
+  chosen before them and differ.
 
 ## Known limits
 

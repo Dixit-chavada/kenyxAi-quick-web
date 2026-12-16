@@ -93,8 +93,9 @@ describe('suggested items', () => {
     const section = spec.pages[0]!.sections[1]!;
     expect(section.type).toBe('catalog');
     if (section.type !== 'catalog') return;
-    expect(section.items[0]).toMatchObject({ title: 'Student laptops', suggested: true, icon: 'laptop' });
-    expect(section.items[1]).not.toHaveProperty('suggested');
+    // The owner's own product comes first, then the one the AI added, whatever order the draft used
+    expect(section.items[1]).toMatchObject({ title: 'Student laptops', suggested: true, icon: 'laptop' });
+    expect(section.items[0]).not.toHaveProperty('suggested');
     expect(suggested).toEqual(['Student laptops']);
     expect(suggestedItems(spec)).toEqual([{ page: 'home', section: 'Laptops', title: 'Student laptops' }]);
     expect(suggestedWarning(suggested)).toBe(
@@ -169,12 +170,14 @@ describe('suggested items', () => {
     expect(built.spec.pages[0]!.sections).toHaveLength(1);
   });
 
+  // Services keep the limit of 8; typical products in a list of goods have a budget of their own
+  // (MAX_SUGGESTED_PRODUCTS, see suggested-products.test.ts), so this list is now a services list.
   it('limits the number of suggestions in one website', () => {
     const many = Array.from({ length: MAX_SUGGESTED + 2 }, (_, i) =>
-      item(`Laptop category ${'abcdefghijkl'[i]}`, 'Laptops for everyday use.', { suggested: true }),
+      item(`Laptop repair ${'abcdefghijkl'[i]}`, 'Repairs for everyday laptops.', { suggested: true }),
     );
-    expect(checkDraft(draft([catalog(many)]), ctx).join()).toMatch(/at most 8/);
-    expect(buildSpec(draft([catalog(many)]), plan, ctx, { phone: null }).suggested).toHaveLength(
+    expect(checkDraft(draft([catalog(many, 'services')]), ctx).join()).toMatch(/at most 8/);
+    expect(buildSpec(draft([catalog(many, 'services')]), plan, ctx, { phone: null }).suggested).toHaveLength(
       MAX_SUGGESTED,
     );
   });

@@ -11,6 +11,7 @@ import type {
   ReviewFlag,
   Role,
   SessionStatus,
+  SoftwareInfo,
   WebsiteSpec,
   WebsiteStatus,
 } from '@kenyx/shared';
@@ -285,6 +286,8 @@ export const businesses = pgTable(
     /** "startup" when the person plans to start the business; added later, so existing rows read "existing" */
     stage: text().$type<BusinessStage>().notNull().default('existing'),
     nameSuggestions: json<NameSuggestion[]>().notNull().default([]),
+    /** Added later: whether the owner needs software, and its requirement document. Null when never read. */
+    software: json<SoftwareInfo>(),
     status: text().$type<'ACTIVE' | 'ARCHIVED'>().notNull().default('ACTIVE'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -332,6 +335,8 @@ export const websites = pgTable(
     publishedVersion: integer(),
     publishedAt: at(),
     reviewNote: text(),
+    /** Added later: the current version has demo software. */
+    demo: boolean().notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -417,7 +422,7 @@ export const websitePrompts = pgTable(
     tenantId: tenantId(),
     businessId: businessId(),
     jobId: jobId(),
-    kind: text().$type<'PLAN' | 'CONTENT'>().notNull(),
+    kind: text().$type<'PLAN' | 'CONTENT' | 'DEMO'>().notNull(),
     promptVersion: text().notNull(),
     promptContent: text().notNull(),
     inputDataVersion: integer().notNull(),
@@ -439,7 +444,7 @@ export const websiteVersions = pgTable(
     websiteId: websiteId(),
     version: integer().notNull(),
     jobId: uuid().references(() => processingJobs.id, { onDelete: 'set null' }),
-    source: text().$type<'GENERATED' | 'IMAGE' | 'CONTACT'>().notNull(),
+    source: text().$type<'GENERATED' | 'IMAGE' | 'CONTACT' | 'DEMO'>().notNull(),
     websiteSpecification: json<WebsiteSpec>().notNull(),
     /** asset_key -> generated_assets.id */
     assets: json<Record<string, string>>().notNull(),
@@ -448,6 +453,50 @@ export const websiteVersions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex().on(t.websiteId, t.version), uniqueIndex().on(t.websiteId, t.jobId)],
+);
+
+/**
+ * A link to one exact version of a website that works without signing in, for sending to the
+ * business owner before it is published. Only a hash of the token is stored.
+ */
+export const websiteShares = pgTable(
+  'website_shares',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    websiteId: websiteId(),
+    version: integer().notNull(),
+    tokenHash: text().notNull().unique(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    expiresAt: at().notNull(),
+    revokedAt: at(),
+  },
+  (t) => [index().on(t.websiteId, t.version)],
+);
+
+/**
+ * Messages sent through the WhatsApp Business (Cloud) API from the organization's own number.
+ * A test message from the settings has no website. `wamid` is WhatsApp's id, used by status webhooks.
+ */
+export const whatsappMessages = pgTable(
+  'whatsapp_messages',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    websiteId: uuid().references(() => websites.id, { onDelete: 'cascade' }),
+    businessId: uuid().references(() => businesses.id, { onDelete: 'cascade' }),
+    /** E.164 */
+    toNumber: text().notNull(),
+    wamid: text().unique(),
+    status: text().$type<'queued' | 'sent' | 'delivered' | 'read' | 'failed'>().notNull().default('queued'),
+    /** Our code (e.g. WHATSAPP_INVALID_NUMBER) and Meta's numeric code, when it failed */
+    errorCode: text(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index().on(t.tenantId, t.businessId, t.createdAt)],
 );
 
 export const generatedAssets = pgTable(

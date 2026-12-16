@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '../../components/Badge.tsx';
-import { Failure, Part, useAction } from '../../components/ui.tsx';
+import { Failure, Field, Part, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
 import { dateTime } from '../../lib/labels.ts';
 
@@ -10,6 +11,7 @@ export function System() {
     <>
       <h1>System</h1>
       <Settings />
+      <WhatsAppSender />
       <Providers />
       <Queue />
       <Usage />
@@ -49,6 +51,76 @@ function Settings() {
           <span>Check the transcript before websites are made</span>
         </label>
       )}
+    </Part>
+  );
+}
+
+/** Sending website links from the organization's own WhatsApp Business number. */
+function WhatsAppSender() {
+  const wa = useQuery({ queryKey: ['whatsapp'], queryFn: api.whatsapp });
+  const [to, setTo] = useState('');
+  const test = useAction(() => api.whatsappTest(to));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (to.trim()) test.mutate();
+  };
+  const on = wa.data?.configured ?? false;
+  return (
+    <Part
+      title="WhatsApp sender"
+      text={
+        on
+          ? 'Website links are sent from your WhatsApp Business number, without opening WhatsApp.'
+          : '“Send on WhatsApp” opens WhatsApp with the message written in. To send from your own WhatsApp Business number instead, set it up on the server.'
+      }
+    >
+      <Failure error={wa.error} />
+      {wa.data && (
+        <ul className="rows">
+          <li>
+            <strong>Sender</strong>
+            <Badge tone={on ? 'ok' : 'plain'} text={on ? 'Set up' : 'Not set up'} />
+            {on && <span>{wa.data.senderDisplay ?? 'Number not readable yet'}</span>}
+            {on && (
+              <span className="muted">
+                {wa.data.webhooks ? 'Delivery receipts on' : 'Delivery receipts off'}
+              </span>
+            )}
+          </li>
+        </ul>
+      )}
+      <p className="muted small">
+        Setup: the WHATSAPP_ settings in the server&rsquo;s .env, explained in docs/whatsapp.md.{' '}
+        <a
+          href="https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Meta&rsquo;s getting started guide
+        </a>
+      </p>
+      {on && (
+        <form className="row" onSubmit={submit}>
+          <Field label="Send a test message to">
+            <input
+              type="tel"
+              inputMode="tel"
+              placeholder="98250 12345"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </Field>
+          <button disabled={test.isPending || !to.trim()}>
+            {test.isPending ? 'Sending…' : 'Send test message'}
+          </button>
+          {test.isSuccess && (
+            <span className="share-sent" role="status">
+              Sent ✓
+            </span>
+          )}
+        </form>
+      )}
+      <Failure error={test.error} />
     </Part>
   );
 }

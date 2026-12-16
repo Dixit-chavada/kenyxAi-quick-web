@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { AppContext } from '../context.ts';
 import * as t from '../db/schema.ts';
 import { describeError } from '../errors.ts';
@@ -8,6 +8,7 @@ import { getSession, purgeRecordings, purgeTranscripts, setStatus } from '../ser
 import type { Job, JobRun, Outcome } from './job.ts';
 import { runMeeting } from './meeting.ts';
 import { runTranscription } from './transcription.ts';
+import { runDemo } from './demo.ts';
 import { runImage, runWebsite } from './website.ts';
 
 const HANDLERS = {
@@ -15,28 +16,42 @@ const HANDLERS = {
   MEETING: runMeeting,
   WEBSITE: runWebsite,
   IMAGE: runImage,
+  DEMO: runDemo,
 };
 const SWEEP_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+
+type Kind = Job['kind'];
+/** Jobs that take seconds and keep a person waiting on the screen. */
+const SHORT: Kind[] = ['TRANSCRIPTION'];
 
 export interface WorkerOptions {
   pollMs?: number;
   leaseMs?: number;
   retryBaseMs?: number;
+  /** Jobs run at the same time. Default: WORKER_CONCURRENCY. */
+  concurrency?: number;
 }
 
 /**
  * A queue worker on top of PostgreSQL. A job is leased, the lease is renewed while it runs,
  * and a job whose worker disappeared is picked up again when the lease runs out.
+ *
+ * Several slots run jobs at the same time, each claiming on its own with SKIP LOCKED, so no job
+ * runs twice, also across processes. Short jobs (transcription) are claimed first, and with more
+ * than one slot the first slot takes only short jobs: a person waiting for a transcript never waits
+ * behind websites that take minutes.
  */
 export class Worker {
   private stopped = false;
-  private loop: Promise<void> | null = null;
-  private wake: (() => void) | null = null;
+  private slots: Promise<void>[] | null = null;
+  private readonly wakers = new Set<() => void>();
   private lastSweep = 0;
+  private sweeping: Promise<void> | null = null;
   private readonly pollMs: number;
   private readonly leaseMs: number;
   private readonly retryBaseMs: number;
+  readonly concurrency: number;
 
   constructor(
     private readonly ctx: AppContext,
@@ -45,30 +60,44 @@ export class Worker {
     this.pollMs = options.pollMs ?? 1500;
     this.leaseMs = options.leaseMs ?? 60_000;
     this.retryBaseMs = options.retryBaseMs ?? 10_000;
+    this.concurrency = Math.max(1, Math.min(16, options.concurrency ?? ctx.config.WORKER_CONCURRENCY));
   }
 
   start(): void {
-    this.loop ??= this.run();
+    if (this.slots || this.stopped) return;
+    // The embedded database serialises transactions itself, and no job holds one across a
+    // provider call, so concurrent jobs are safe there too: only their database steps take turns.
+    this.ctx.log.info(
+      { concurrency: this.concurrency, embeddedDatabase: this.ctx.db.embedded },
+      'worker slots started',
+    );
+    this.slots = Array.from({ length: this.concurrency }, (_, slot) =>
+      this.runSlot(slot, this.concurrency > 1 && slot === 0 ? SHORT : undefined),
+    );
   }
 
-  /** Lets the current job finish, then stops. */
+  /** Claims nothing new, lets every running job finish, then returns. */
   async stop(): Promise<void> {
     this.stopped = true;
-    this.wake?.();
-    await this.loop;
+    this.wakeAll();
+    await Promise.all(this.slots ?? []);
+    await this.sweeping;
   }
 
-  private async run(): Promise<void> {
+  private async runSlot(slot: number, kinds: Kind[] | undefined): Promise<void> {
     while (!this.stopped) {
       let worked = false;
       try {
         if (Date.now() - this.lastSweep > SWEEP_MS) {
           this.lastSweep = Date.now();
-          await this.sweep();
+          // In the background: a slot must not sit on retention work while jobs wait.
+          this.sweeping = this.sweep().catch((err: unknown) =>
+            this.ctx.log.error({ err }, 'retention sweep failed'),
+          );
         }
-        worked = await this.runOnce();
+        worked = await this.runOnce(kinds, slot);
       } catch (err) {
-        this.ctx.log.error({ err }, 'worker loop error');
+        this.ctx.log.error({ err, slot }, 'worker loop error');
       }
       if (!worked && !this.stopped) await this.idle();
     }
@@ -76,31 +105,41 @@ export class Worker {
 
   private idle(): Promise<void> {
     return new Promise((resolve) => {
-      const timer = setTimeout(resolve, this.pollMs);
-      this.wake = () => {
+      const done = () => {
         clearTimeout(timer);
+        this.wakers.delete(done);
         resolve();
       };
+      const timer = setTimeout(done, this.pollMs);
+      this.wakers.add(done);
     });
   }
 
-  /** Processes everything that is due. Used by tests. */
+  private wakeAll(): void {
+    for (const wake of [...this.wakers]) wake();
+  }
+
+  /** Processes everything that is due, one job after another. Used by tests. */
   async drain(): Promise<void> {
     while (await this.runOnce());
   }
 
-  private async claim(): Promise<Job | undefined> {
+  private async claim(kinds?: Kind[]): Promise<Job | undefined> {
     const j = t.processingJobs;
     const due = this.ctx.db.system
       .select({ id: j.id })
       .from(j)
       .where(
-        or(
-          and(eq(j.status, 'QUEUED'), sql`${j.runAfter} <= now()`),
-          and(eq(j.status, 'RUNNING'), sql`${j.leaseUntil} < now()`),
+        and(
+          or(
+            and(eq(j.status, 'QUEUED'), sql`${j.runAfter} <= now()`),
+            and(eq(j.status, 'RUNNING'), sql`${j.leaseUntil} < now()`),
+          ),
+          kinds ? inArray(j.kind, kinds) : undefined,
         ),
       )
-      .orderBy(j.createdAt)
+      // Short jobs first, then the oldest.
+      .orderBy(sql`case when ${j.kind} in ('TRANSCRIPTION') then 0 else 1 end`, j.createdAt)
       .limit(1)
       .for('update', { skipLocked: true });
     const [job] = await this.ctx.db.system
@@ -117,23 +156,31 @@ export class Worker {
     return job;
   }
 
-  async runOnce(): Promise<boolean> {
-    const job = await this.claim();
+  /** Claims and runs one job. `kinds` limits what is claimed. */
+  async runOnce(kinds?: Kind[], slot = 0): Promise<boolean> {
+    if (this.stopped) return false;
+    const job = await this.claim(kinds);
     if (!job) return false;
+    // There may be more: idle slots look now instead of at their next poll.
+    this.wakeAll();
     const { log } = this.ctx;
-    const j = t.processingJobs;
     let lost = false;
-    const heartbeat = setInterval(() => {
-      this.ctx.db.system
-        .update(j)
-        .set({ leaseUntil: new Date(Date.now() + this.leaseMs) })
-        .where(and(eq(j.id, job.id), eq(j.leaseToken, job.leaseToken!)))
-        .returning({ id: j.id })
-        .then((rows) => {
-          if (!rows.length) lost = true;
-        })
-        .catch((err: unknown) => log.error({ err, jobId: job.id }, 'job heartbeat failed'));
-    }, this.leaseMs / 3);
+    let running = true;
+    let timer: NodeJS.Timeout | undefined;
+    // Renews the lease while the job runs. A job cancelled or taken over by another worker
+    // stops at its next step (assertOwned).
+    const heartbeat = async () => {
+      try {
+        if (!(await this.renewLease(job)) && running) {
+          lost = true;
+          log.warn({ jobId: job.id, kind: job.kind }, 'job no longer owned; stopping at the next step');
+        }
+      } catch (err) {
+        log.error({ err, jobId: job.id }, 'job heartbeat failed');
+      }
+      if (running && !lost) timer = setTimeout(() => void heartbeat(), this.leaseMs / 3);
+    };
+    timer = setTimeout(() => void heartbeat(), this.leaseMs / 3);
     const run: JobRun = {
       ctx: this.ctx,
       job,
@@ -142,7 +189,7 @@ export class Worker {
       },
     };
 
-    log.info({ jobId: job.id, kind: job.kind, attempt: job.attempts }, 'job started');
+    log.info({ jobId: job.id, kind: job.kind, attempt: job.attempts, slot }, 'job started');
     let outcome: Outcome;
     let technicalError: string | null = null;
     try {
@@ -162,10 +209,22 @@ export class Worker {
       log.error({ err, jobId: job.id, kind: job.kind }, 'job failed');
       outcome = { status: 'FAILED', retry: e.transient, errorCode: e.code, safeError: e.safe };
     } finally {
-      clearInterval(heartbeat);
+      running = false;
+      clearTimeout(timer);
     }
     if (!lost) await this.finish(job, outcome, technicalError);
     return true;
+  }
+
+  /** Extends the lease of a running job. False when this worker no longer owns it. */
+  protected async renewLease(job: Job): Promise<boolean> {
+    const j = t.processingJobs;
+    const rows = await this.ctx.db.system
+      .update(j)
+      .set({ leaseUntil: new Date(Date.now() + this.leaseMs) })
+      .where(and(eq(j.id, job.id), eq(j.leaseToken, job.leaseToken!), eq(j.status, 'RUNNING')))
+      .returning({ id: j.id });
+    return rows.length > 0;
   }
 
   private async finish(job: Job, outcome: Outcome, technicalError: string | null): Promise<void> {

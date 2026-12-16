@@ -12,9 +12,13 @@ import type {
   SessionDto,
   SessionSummary,
   SettingsDto,
+  ShareLinkDto,
+  SoftwareNeed,
   UsageDto,
   UserDto,
   WebsiteDto,
+  WhatsAppMessageDto,
+  WhatsAppSettingsDto,
 } from '@kenyx/shared';
 
 export class ApiError extends Error {
@@ -181,9 +185,23 @@ export const api = {
   decideResearch: (id: string, sourceId: string, accepted: boolean) =>
     post(`/businesses/${id}/research/${sourceId}`, { accepted }),
 
+  /** Whether the owner needs software; the server adds or removes the demo software. */
+  setSoftwareNeed: (businessId: string, need: SoftwareNeed) =>
+    patch<{ jobId: string | null }>(`/businesses/${businessId}/software`, { need }),
+  requestDemo: (businessId: string) => post<{ jobId: string }>(`/businesses/${businessId}/demo`),
   generate: (businessId: string, assetKey: string | null = null) =>
     post<{ jobId: string }>(`/businesses/${businessId}/website/generate`, { assetKey }),
   website: (id: string) => get<WebsiteDto>(`/websites/${id}`),
+  /** A link to send the owner: the public address once published, otherwise a preview link that expires. */
+  shareWebsite: (id: string) => post<ShareLinkDto>(`/websites/${id}/share`),
+  /** Sending from the organization's WhatsApp Business number, when the server has it set up */
+  whatsapp: () => get<WhatsAppSettingsDto>('/whatsapp'),
+  sendWhatsApp: (id: string, b: { to: string; ownerName?: string | null }) =>
+    post<WhatsAppMessageDto & { url: string; kind: 'published' | 'share' }>(`/websites/${id}/whatsapp`, b),
+  whatsappTest: (to: string) => post<WhatsAppMessageDto>('/whatsapp/test', { to }),
+  whatsappMessage: (id: string) => get<WhatsAppMessageDto>(`/whatsapp/messages/${id}`),
+  businessWhatsApp: (businessId: string) => get<WhatsAppMessageDto[]>(`/businesses/${businessId}/whatsapp`),
+  revokeShares: (id: string) => del(`/websites/${id}/share`),
   setSlug: (id: string, slug: string) => patch(`/websites/${id}`, { slug }),
   approve: (id: string, version: number) => post(`/websites/${id}/approve`, { version }),
   requestChanges: (id: string, note: string) => post(`/websites/${id}/request-changes`, { note }),

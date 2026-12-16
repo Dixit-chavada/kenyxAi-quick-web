@@ -354,7 +354,8 @@ describe('owners and businesses', () => {
 
   it('gives a business whose name was not said a provisional name from facts, blocked until confirmed', async () => {
     const { results } = await admin.meeting('My name is Rahul Patel. We make gears and shafts.');
-    expect(results.cards[0]).toMatchObject({ businessName: 'Rahul Patel Gears', reviewRequired: true });
+    // The trade as customers name it (gears and shafts: an engineering works), at most four words
+    expect(results.cards[0]).toMatchObject({ businessName: 'Rahul Patel Engineering', reviewRequired: true });
     const websiteId = results.cards[0].website.id;
     expect((await admin.fails('POST', `/api/websites/${websiteId}/approve`, { version: 1 })).code).toBe(
       'APPROVAL_BLOCKED',

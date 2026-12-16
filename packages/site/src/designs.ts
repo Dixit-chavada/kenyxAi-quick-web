@@ -2,9 +2,11 @@ import {
   DESIGN_HEROES,
   FAQ_STYLES,
   FONT_PAIRS,
+  POINT_STYLES,
   PROCESS_STYLES,
   SERVICE_STYLES,
   SHAPES,
+  STORY_STYLES,
   type Design,
   type TemplateKey,
 } from '@kenyx/shared';
@@ -138,7 +140,8 @@ export function chooseDesign(
     pick([fresh]) ??
     pick([])!;
 
-  /** For each finer choice, the option least used by similar websites; the seed breaks ties. */
+  /** For each finer choice (layouts of sections), the option least used by similar websites, above all
+   * those of the same meeting and industry and the most recent; the seed breaks ties. */
   const least = <T extends string | null>(
     name: string,
     options: readonly T[],
@@ -165,5 +168,9 @@ export function chooseDesign(
     process: least('process', PROCESS_STYLES, (d) => d.process),
     faq: least('faq', FAQ_STYLES, (d) => d.faq),
     shape: least('shape', SHAPES, (d) => d.shape),
+    // Layouts of the about section and of the "why us" points, so that two sites with the same
+    // sections still look different. Designs made before them count as the first style.
+    story: least('story', STORY_STYLES, (d) => d.story ?? 'split'),
+    points: least('points', POINT_STYLES, (d) => d.points ?? 'checks'),
   };
 }

@@ -152,7 +152,22 @@ function Production({ steps }: { steps: string[] }) {
   );
 }
 
-export function OpsPanel({ kind, steps, title }: { kind: OpsKind; steps: string[]; title: string }) {
+/** For steps that show how the trade typically works rather than this business's own steps. */
+const TRADE_NOTE =
+  'How this kind of work is typically done: an illustration of the trade, not a record of this business.';
+
+export function OpsPanel({
+  kind,
+  steps,
+  title,
+  trade = false,
+}: {
+  kind: OpsKind;
+  steps: string[];
+  title: string;
+  /** The steps are the trade's usual stages, not this business's own */
+  trade?: boolean;
+}) {
   const body = (() => {
     switch (kind) {
       case 'machining':
@@ -179,10 +194,10 @@ export function OpsPanel({ kind, steps, title }: { kind: OpsKind; steps: string[
         <span className="mk-toast" aria-hidden="true">
           {TOASTS[kind]}
         </span>
-        <span className="ops-tag">Illustration</span>
+        <span className="ops-tag">{trade ? 'Illustration of the trade' : 'Illustration'}</span>
       </div>
       <div className="ops-body">{body}</div>
-      <figcaption className="note">{NOTES[kind]}</figcaption>
+      <figcaption className="note">{trade ? TRADE_NOTE : NOTES[kind]}</figcaption>
     </figure>
   );
 }

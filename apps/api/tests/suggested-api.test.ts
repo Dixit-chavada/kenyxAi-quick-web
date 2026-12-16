@@ -17,10 +17,10 @@ describe('suggested items in the website details', () => {
     // The fake content adds whole sections to complete the site; each is listed once, by heading.
     const sections = [
       'About us',
-      'How we work',
-      'Why work with us',
-      'Questions',
+      'From your drawing to finished parts',
+      'Working from your drawing',
       'Industries we can serve',
+      'Questions',
     ].map((t) => ({
       page: 'home',
       section: t,

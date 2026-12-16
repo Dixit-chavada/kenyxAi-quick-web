@@ -191,6 +191,7 @@ describe('design and motion', () => {
       'On this page',
       'Contact',
       'Back to top',
+      'Get in touch',
     ]);
     expect(visible.filter((t) => !allowed.has(t))).toEqual([]);
   });
@@ -664,5 +665,439 @@ describe('grids and dark pages', () => {
     // Infinite effects move with transform, opacity and clip only (no layout properties)
     const motion = [LIVE_CSS, MOCKUP_CSS, OPS_CSS].join('\n').match(/@keyframes [\w-]+\{[^@]*?\}\}/g) ?? [];
     for (const k of motion) expect(k).not.toMatch(/\b(?:width|height|top|left|margin|padding):/);
+  });
+});
+
+describe('sites made for their business', () => {
+  const base = spec();
+  const hero = base.pages[0]!.sections[0]!;
+  const services = {
+    type: 'services' as const,
+    heading: 'Curd, ghee and paneer',
+    intro: null,
+    image_key: null,
+    fact_ids: ['f1'],
+    items: [
+      { ...item, title: 'Fresh curd' },
+      { ...item, title: 'Ghee' },
+      { ...item, title: 'Paneer' },
+      { ...item, title: 'Butter', suggested: true as const },
+    ],
+  };
+  const cta = (heading: string) => ({
+    type: 'cta' as const,
+    heading,
+    text: 'Tell us what you need.',
+    fact_ids: [],
+  });
+  const page = (sections: WebsiteSpec['pages'][number]['sections'], over: Partial<WebsiteSpec> = {}) =>
+    spec({ pages: [{ ...base.pages[0]!, sections }], ...over });
+  const design = (over: Partial<Design> = {}): Design => ({
+    palette: 'navy-cyan',
+    hero: 'split',
+    fonts: 'grotesk',
+    motif: 'none',
+    services: 'cards',
+    about: 'left',
+    process: 'timeline',
+    faq: 'boxed',
+    shape: 'soft',
+    ...over,
+  });
+  const block = (html: string, cls: string) => {
+    const at = html.indexOf(`class="${cls}`);
+    return at < 0
+      ? ''
+      : html.slice(at, html.indexOf('</section>', at) >= 0 ? html.indexOf('</section>', at) : undefined);
+  };
+
+  it('fills the call-to-action band with a card of the business’s own details, never invented ones', () => {
+    const area = { profile: { summary: null, area: 'Mahisagar' } };
+    // No number: the area and the owner's own offerings, no call button
+    const html = render(
+      page(
+        [
+          hero,
+          services,
+          cta('Bring fresh dairy home'),
+          { type: 'industries', heading: 'Homes we deliver to', labels: ['Families'], fact_ids: [] },
+          cta('Order for a family function'),
+        ],
+        area,
+      ),
+    );
+    const first = block(html, 'sec cta-band"');
+    expect(first).toContain('class="cta-card"');
+    expect(first).toContain('<span>Mahisagar</span>');
+    expect(first).toMatch(/<ul class="cta-offers"><li>Fresh curd<\/li><li>Ghee<\/li><li>Paneer<\/li><\/ul>/);
+    expect(first).not.toContain('Butter'); // an AI suggestion is never presented as an offering
+    expect(html).not.toContain('tel:');
+    // The second band differs: the place, not the same list again
+    const second = block(html, 'sec cta-band cta-alt"');
+    expect(second).toContain('<span>Mahisagar</span>');
+    expect(second).not.toContain('cta-offers');
+    // With an approved number the card carries the call button
+    const phone = render(
+      page([hero, services, cta('Bring fresh dairy home')], { ...area, contact: { phone: '+919876543210' } }),
+    );
+    expect(block(phone, 'sec cta-band"')).toMatch(/class="cta-card".*href="tel:\+919876543210"/);
+    // Nothing to show: the band keeps its copy only
+    expect(render(page([hero, cta('Talk to us')]))).not.toContain('cta-card');
+  });
+
+  it('never shows two call-to-action bands in a row, also when a section between them drops out', () => {
+    const empty = { type: 'gallery' as const, heading: 'Our work', image_keys: ['hero_main'], fact_ids: [] };
+    const sections = [
+      hero,
+      services,
+      cta('Bring fresh dairy home'),
+      empty,
+      cta('Order for a family function'),
+    ];
+    // The gallery shows with its picture, so both bands stay
+    expect(render(page(sections)).match(/class="sec cta-band/g)).toHaveLength(2);
+    // Without pictures the gallery drops out, and so does the second band
+    const html = render(page(sections), { assetUrl: () => null });
+    expect(html.match(/class="sec cta-band/g)).toHaveLength(1);
+    expect(html).toContain('Bring fresh dairy home');
+    expect(html).not.toContain('Order for a family function');
+  });
+
+  it('gives the footer a right column: contact, or the area and the offerings, never an empty third column', () => {
+    const noPhone = render(
+      page([hero, services, cta('Bring fresh dairy home')], {
+        profile: { summary: null, area: 'Mahisagar' },
+      }),
+    );
+    expect(noPhone).toContain('class="foot-grid c3"');
+    expect(noPhone).toMatch(/<div class="foot-contact"><h2 class="foot-h">Find us<\/h2>.*Mahisagar/);
+    expect(noPhone).toMatch(/<ul class="foot-offers"><li><a href="#s1">Fresh curd<\/a><\/li>/);
+    const phone = render(page([hero, services], { contact: { phone: '+919876543210' } }));
+    expect(phone).toMatch(/<div class="foot-contact"><h2 class="foot-h">Contact<\/h2>/);
+    expect(phone).not.toContain('foot-offers');
+    // Only a brand: the grid is told it has fewer columns
+    const bare = render(page([hero]));
+    expect(bare).not.toContain('foot-contact');
+    expect(bare).toContain('class="foot-grid c1"');
+    const css = siteCss();
+    expect(css).toMatch(/\.foot-grid\.c2\{grid-template-columns/);
+    expect(css).toMatch(/\.foot-grid\.c1\{grid-template-columns/);
+  });
+
+  it('renders every layout variant without inline styles, empty cells or text of its own', () => {
+    const about = {
+      type: 'about' as const,
+      heading: 'A family dairy in Mahisagar',
+      paragraphs: ['Every product is made at home.', 'We sell what we make.'],
+      image_key: null,
+      fact_ids: ['f1'],
+    };
+    const points = {
+      type: 'differentiators' as const,
+      heading: 'Made the way a home kitchen makes it',
+      items: [
+        { ...item, title: 'Made at home' },
+        { ...item, title: 'Sold by the makers' },
+        { ...item, title: 'Small batches' },
+      ],
+      fact_ids: ['f1'],
+    };
+    const process = {
+      type: 'process' as const,
+      heading: 'From morning milk to curd',
+      items: ['Milk collected', 'Set overnight', 'Churned'].map((title) => ({ ...item, title })),
+      fact_ids: ['f1'],
+    };
+    const sections = [hero, about, services, points, process];
+    const quote = render(
+      page(sections, { design: design({ story: 'quote', points: 'grid', services: 'showcase' }) }),
+    );
+    expect(quote).toContain(
+      '<div class="story-quote"><h2>A family dairy in Mahisagar</h2><p class="pull">Every product is made at home.</p>',
+    );
+    expect(quote).toContain('class="points-grid fit cols-3"');
+    expect(quote).toMatch(/<ul class="showcase fit cols-4"><li><span class="sc-art" aria-hidden="true"><svg/);
+    const panel = render(page(sections, { design: design({ story: 'panel' }) }));
+    expect(panel).toContain(
+      '<div class="story-panel"><h2>A family dairy in Mahisagar</h2><div class="prose">',
+    );
+    // Designs made before these layouts keep the split about section and the checklist
+    const before = render(page(sections, { design: design() }));
+    expect(before).toContain('<div class="two"><h2>A family dairy in Mahisagar</h2>');
+    expect(before).toContain('<ul class="points">');
+    for (const process of ['timeline', 'cards', 'list', 'zigzag', 'band'] as const) {
+      const html = render(page(sections, { design: design({ process }) }));
+      expect(html).toContain(` pr-${process} `);
+      expect(html).not.toMatch(/ style=|<style/);
+    }
+    const css = siteCss();
+    for (const rule of [
+      '.pr-band .steps{',
+      '.pr-zigzag .steps{',
+      '.showcase{',
+      '.story-panel{',
+      '.points-grid{',
+      '.cta-card{',
+    ])
+      expect(css, rule).toContain(rule);
+    // No drawing behind the band's copy on phones
+    expect(css).toMatch(/@media \(max-width:859px\)\{[^}]*\.cta-band \.motif\{display:none\}/);
+  });
+
+  it('varies the section layouts between owners of one meeting and recent websites', () => {
+    const used: UsedDesign[] = [];
+    for (const seed of ['b1', 'b2', 'b3', 'b4', 'b5']) {
+      const d = chooseDesign('agriculture', seed, used);
+      used.forEach((u) => (u.recency += 1));
+      used.unshift({ design: d, template: 'agriculture', sameMeeting: true, recency: 0 });
+    }
+    const designs = used.map((u) => u.design);
+    expect(new Set(designs.map((d) => d.process)).size).toBe(5);
+    expect(new Set(designs.map((d) => d.story)).size).toBe(3);
+    expect(new Set(designs.map((d) => d.points)).size).toBe(2);
+    expect(new Set(designs.map((d) => d.services)).size).toBe(5);
+    // Each pair of these sites differs in at least two section layouts
+    for (let i = 0; i < designs.length; i++)
+      for (let j = i + 1; j < designs.length; j++) {
+        const [a, b] = [designs[i]!, designs[j]!];
+        const differ = (['services', 'process', 'story', 'points'] as const).filter((k) => a[k] !== b[k]);
+        expect(differ.length, `${i} ${j}`).toBeGreaterThanOrEqual(2);
+      }
+  });
+
+  it('marks a panel of the trade’s usual stages as an illustration of the trade', () => {
+    const panel = {
+      type: 'ops' as const,
+      kind: 'workflow' as const,
+      heading: 'From design to finished piece',
+      steps: ['Design', 'Wax model', 'Casting', 'Stone setting', 'Polishing'],
+      fact_ids: ['f1'],
+      trade: true as const,
+    };
+    const html = render(page([hero, panel]));
+    expect(html).toContain('<span class="ops-tag">Illustration of the trade</span>');
+    expect(html).toContain('an illustration of the trade, not a record of this business.');
+    expect(html).not.toMatch(/Order received|Stock on the shelf/);
+  });
+});
+
+describe('product listings', () => {
+  const base = spec();
+  const hero = base.pages[0]!.sections[0]!;
+  const product = (title: string, category: string, details?: string[]) => ({
+    title,
+    description: `${title}, made fresh every morning.`,
+    fact_ids: ['f1'],
+    category,
+    ...(details ? { details } : {}),
+  });
+  const products = [
+    product('Cow milk', 'Milk and curd', ['500 ml and 1 litre pouches']),
+    product('Dahi', 'Milk and curd'),
+    product('Masala chaas', 'Milk and curd'),
+    product('Cow ghee', 'Ghee and butter', ['500 g and 1 kg tins']),
+    product('White butter', 'Ghee and butter'),
+    product('Paneer', 'Paneer and sweets'),
+    product('Shrikhand', 'Paneer and sweets'),
+  ];
+  const full = {
+    type: 'catalog' as const,
+    heading: 'Everything we make',
+    intro: 'Fresh from our dairy each day.',
+    fact_ids: ['f1'],
+    items: products,
+  };
+  const contact = { type: 'contact' as const, heading: 'Order fresh', text: 'Call us.', fact_ids: [] };
+  const site = (phone: string | null) =>
+    spec({
+      theme: { template_key: 'retail', palette: 'primary', hero_layout: 'split' },
+      contact: { phone },
+      pages: [
+        {
+          ...base.pages[0]!,
+          sections: [
+            hero,
+            {
+              ...full,
+              heading: 'Fresh this morning',
+              intro: null,
+              items: products.slice(0, 4),
+              more: 'products',
+            },
+            contact,
+          ],
+        },
+        {
+          slug: 'products',
+          nav_label: 'Products',
+          seo_title: 'Products',
+          seo_description: 'Milk, curd, ghee and paneer',
+          sections: [full, contact],
+        },
+      ],
+    });
+
+  it('filters products by category with radio buttons and CSS only, no script', () => {
+    const html = render(site('+919825012345'), { page: 'products' });
+    expect(html).not.toContain('<script');
+    expect(html).not.toMatch(/ style="/);
+    // All, then one chip per category, each a label for a hidden radio button
+    expect(html.match(/<input type="radio"/g)).toHaveLength(4);
+    expect(html).toMatch(/<input type="radio"[^>]*class="f0"[^>]*checked/);
+    for (const c of ['All', 'Milk and curd', 'Ghee and butter', 'Paneer and sweets'])
+      expect(html).toMatch(new RegExp(`<label for="[^"]+" class="l\\d">${c}</label>`));
+    // Each card is in its category's class, which the stylesheet hides when another chip is chosen
+    expect(html.match(/<li class="k1">/g)).toHaveLength(3);
+    expect(html.match(/<li class="k3">/g)).toHaveLength(2);
+    const css = siteCss();
+    expect(css).toContain('.f1:checked~.catalog>li:not(.k1)');
+    expect(css).toContain('.f8:checked~.catalog>li:not(.k8)');
+    expect(css).toContain('.f3:checked~.chips .l3');
+  });
+
+  it('shows only stated details, and per-card WhatsApp and call links only with a public number', () => {
+    const html = render(site('+919825012345'), { page: 'products' });
+    expect(html).toContain('<li>500 ml and 1 litre pouches</li>');
+    expect(html).toContain('<p class="cat-tag">Ghee and butter</p>');
+    const wa = `https://wa.me/919825012345?text=${encodeURIComponent('Hello Prime Engineering, I would like to know about Cow ghee.')}`;
+    expect(html).toContain(`href="${wa.replace(/&/g, '&amp;')}"`);
+    expect(html).toContain('Enquire on WhatsApp');
+    expect(html).toContain('aria-label="Call to order: Paneer"');
+    expect(html).not.toMatch(/₹|price|in stock|bestseller|rating/i);
+    // No public number: no actions at all
+    const none = render(site(null), { page: 'products' });
+    expect(none).not.toContain('wa.me');
+    expect(none).not.toContain('Call to order');
+    // A landline gets a call link but no WhatsApp
+    const landline = render(site('+912652345678'), { page: 'products' });
+    expect(landline).not.toContain('wa.me');
+    expect(landline).toContain('Call to order');
+    // A firm that offers services invites a question, never an order
+    const firm = site('+919825012345');
+    const advice = render(
+      { ...firm, theme: { ...firm.theme, template_key: 'professional' } },
+      { page: 'products' },
+    );
+    expect(advice).toContain('aria-label="Call to ask: Paneer"');
+    expect(advice).not.toContain('Call to order');
+  });
+
+  it('features a few products on the home page, linking to the page with all of them', () => {
+    const html = render(site('+919825012345'));
+    expect(html).toContain('catalog fit cols-4 prod featured');
+    expect(html).toContain('href="/sites/x/products"');
+    expect(html).toContain('See all 7 on Products');
+    // The featured row has no filter of its own
+    expect(html).not.toContain('type="radio"');
+  });
+
+  it('keeps catalogs without categories, and stored ones without the new fields, as before', () => {
+    const plain = {
+      ...full,
+      items: products
+        .slice(0, 3)
+        .map(({ title, description, fact_ids }) => ({ title, description, fact_ids })),
+    };
+    const html = render(spec({ pages: [{ ...base.pages[0]!, sections: [hero, plain, contact] }] }));
+    expect(html).not.toContain('type="radio"');
+    expect(html).not.toContain('cat-tag');
+    expect(html).not.toContain('class="attrs"');
+    expect(html).not.toContain('More on');
+  });
+
+  it('refuses a featured row that links nowhere', () => {
+    const broken = site(null);
+    const home = broken.pages[0]!;
+    const result = websiteSpecSchema.safeParse({ ...broken, pages: [home] });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('products added as typical of the trade', () => {
+  const product = (title: string, extra: Record<string, unknown> = {}) => ({
+    title,
+    description: `${title} for everyday cooking.`,
+    fact_ids: ['f1'],
+    ...extra,
+  });
+  const dairy = (items: unknown[], phone: string | null = '+919876543210') => {
+    const base = spec({ contact: { phone } });
+    const catalog = {
+      type: 'catalog' as const,
+      heading: 'Milk and milk products',
+      intro: null,
+      fact_ids: [],
+      items,
+    };
+    return websiteSpecSchema.parse({
+      ...base,
+      theme: { ...base.theme, template_key: 'agriculture' },
+      images: {
+        ...base.images,
+        p1: { alt: 'Milk' },
+        p2: { alt: 'Paneer' },
+        p3: { alt: 'Ghee' },
+        p4: { alt: 'Lassi' },
+      },
+      pages: [{ ...base.pages[0]!, sections: [base.pages[0]!.sections[0]!, catalog] }],
+    });
+  };
+  const items = [
+    product('Milk', { image_key: 'p1' }),
+    product('Paneer', { image_key: 'p2', suggested: true }),
+    product('Ghee', { image_key: 'p3', suggested: true }),
+    product('Lassi', { image_key: 'p4', suggested: true }),
+  ];
+  // p4 was never made (failed): its card keeps the icon header among the picture cards
+  const assetUrl = (k: string) => (k === 'p4' ? null : `/img/${k}.webp`);
+
+  it('shows pictures on most cards and the icon on a card whose picture is missing', () => {
+    const html = render(dairy(items), { assetUrl });
+    expect(html.match(/class="pic cat-pic"/g)).toHaveLength(3);
+    expect(html).toMatch(/<span class="cat-ico cat-pic"><svg/);
+    expect(html.match(/<li class="has-pic/g)).toHaveLength(4);
+    // Without images the cards are the icon cards they always were
+    const off = render(dairy(items), { assetUrl: () => null });
+    expect(off).not.toContain('<img');
+    expect(off).not.toContain('has-pic');
+    expect(off.match(/<span class="cat-ico">/g)).toHaveLength(4);
+  });
+
+  it('asks about availability for added products only, and never marks them', () => {
+    const html = render(dairy(items), { assetUrl });
+    expect(html).toContain('<p class="cat-note">Ask us which of these are available.</p>');
+    expect(html).toContain(encodeURIComponent('Hello Prime Engineering, do you have Paneer available?'));
+    expect(html).toContain('aria-label="Ask on WhatsApp whether Paneer is available"');
+    expect(html).toContain('aria-label="Call to ask: Paneer"');
+    // The owner's own product is ordered as before
+    expect(html).toContain(encodeURIComponent('Hello Prime Engineering, I would like to know about Milk.'));
+    expect(html).toContain('aria-label="Call to order: Milk"');
+    expect(html).not.toContain('suggested');
+    // A catalog of the owner's own products has no note
+    const own = render(dairy([product('Milk'), product('Curd')]));
+    expect(own).not.toContain('cat-note');
+  });
+
+  it('keeps the contact card to the owner’s own offerings', () => {
+    const base = dairy(items);
+    const cta = { type: 'cta' as const, heading: 'Order milk today', text: 'Call us.', fact_ids: [] };
+    const s = websiteSpecSchema.parse({
+      ...base,
+      pages: [{ ...base.pages[0]!, sections: [...base.pages[0]!.sections, cta] }],
+    });
+    expect(render(s, { assetUrl })).toMatch(/<ul class="cta-offers"><li>Milk<\/li><\/ul>/);
+  });
+
+  it('never shows a group name such as "Milk products" as an offering, also on older websites', () => {
+    const base = dairy([product('Milk'), product('Milk products'), product('Curd')], null);
+    const cta = { type: 'cta' as const, heading: 'Order milk today', text: 'Visit us.', fact_ids: [] };
+    const s = websiteSpecSchema.parse({
+      ...base,
+      pages: [{ ...base.pages[0]!, sections: [...base.pages[0]!.sections, cta] }],
+    });
+    const html = render(s);
+    expect(html).toMatch(/<ul class="cta-offers"><li>Milk<\/li><li>Curd<\/li><\/ul>/);
+    expect(html).toMatch(/<ul class="foot-offers">/);
+    expect(html.match(/<ul class="foot-offers">.*?<\/ul>/s)![0]).not.toContain('Milk products');
   });
 });

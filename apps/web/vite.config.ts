@@ -10,6 +10,7 @@ export default defineConfig({
   server: {
     port: 3000,
     strictPort: true,
-    proxy: { '/api': { target: api, ws: true }, '/sites': api, '/site-assets': api },
+    // Links sent to owners are /s/<token>; a plain '/s' prefix would also catch app pages like /settings.
+    proxy: { '/api': { target: api, ws: true }, '/sites': api, '/site-assets': api, '^/s/': api },
   },
 });

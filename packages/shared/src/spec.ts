@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { demoAppSchema } from './demo.ts';
 
 export const TEMPLATE_KEYS = [
   'manufacturing',
@@ -76,8 +77,13 @@ export type IconKey = (typeof ICON_KEYS)[number];
  */
 export const DESIGN_HEROES = ['split', 'full', 'framed', 'stacked', 'collage'] as const;
 export const FONT_PAIRS = ['grotesk', 'serif', 'industrial', 'editorial', 'modern'] as const;
-export const SERVICE_STYLES = ['rows', 'cards', 'numbered', 'tiles', 'bento'] as const;
-export const PROCESS_STYLES = ['timeline', 'cards', 'list'] as const;
+// Values are only ever appended, so stored designs keep rendering.
+export const SERVICE_STYLES = ['rows', 'cards', 'numbered', 'tiles', 'bento', 'showcase'] as const;
+export const PROCESS_STYLES = ['timeline', 'cards', 'list', 'zigzag', 'band'] as const;
+/** The about section: text beside its heading or picture, a pull quote, or a highlighted panel. */
+export const STORY_STYLES = ['split', 'quote', 'panel'] as const;
+/** The "why us" points: a checklist, or a grid of numbered cards. */
+export const POINT_STYLES = ['checks', 'grid'] as const;
 export const FAQ_STYLES = ['boxed', 'lines'] as const;
 export const SHAPES = ['sharp', 'soft', 'round'] as const;
 /** Illustrative product screens drawn in HTML and CSS for a digital product idea; always tagged "Sample". */
@@ -120,6 +126,9 @@ export const designSchema = z.strictObject({
   process: z.enum(PROCESS_STYLES),
   faq: z.enum(FAQ_STYLES),
   shape: z.enum(SHAPES),
+  /** Added later; designs made before them render as "split" and "checks". */
+  story: z.enum(STORY_STYLES).optional(),
+  points: z.enum(POINT_STYLES).optional(),
 });
 export type Design = z.infer<typeof designSchema>;
 
@@ -139,6 +148,8 @@ const draftItem = z.object({
   suggested: z.boolean().default(false).describe('true for an offering you added'),
   icon: z.string().default('').describe('icon name or ""'),
   image_key: z.string().default('').describe('catalog: asset_key or ""'),
+  category: z.string().default('').describe('catalog: its category or ""'),
+  details: z.array(z.string()).default([]).describe('catalog: stated facts such as pack sizes'),
 });
 
 /** A whole section written by the AI to complete the site, not taken from the owner's words. */
@@ -226,6 +237,10 @@ export const websitePlanSchema = z.object({
   fonts: z.array(z.string()).default([]).describe('Up to two font pairs, best first'),
   motifs: z.array(z.string()).default([]).describe('Up to two motif names, or "none"'),
   services_style: z.string().default('').describe('One services style'),
+  sections: z
+    .array(z.string())
+    .default([])
+    .describe('The sections of this website in order, each "type: what it covers for this business"'),
   omitted_topics: z.array(z.string()).describe('Topics to leave out because no fact supports them'),
   images: z.array(
     z.object({
@@ -294,7 +309,7 @@ export const sectionSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.enum(['process', 'differentiators', 'faq']),
     heading: plain(120),
-    items: z.array(item).min(1).max(8),
+    items: z.array(item).min(1).max(10),
     fact_ids: ids,
     suggested: added,
   }),
@@ -303,11 +318,23 @@ export const sectionSchema = z.discriminatedUnion('type', [
     heading: plain(120),
     intro: plain(400).nullable(),
     items: z
-      .array(item.extend({ image_key: key.optional() }))
+      .array(
+        item.extend({
+          image_key: key.optional(),
+          /** Added later: the category a visitor can filter by, and facts such as pack sizes. */
+          category: plain(40).optional(),
+          details: z.array(plain(60)).min(1).max(4).optional(),
+        }),
+      )
       .min(1)
-      .max(12),
+      .max(16),
     fact_ids: ids,
     suggested: added,
+    /** A featured row of a catalog shown in full on this page of the site. */
+    more: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,39}$/)
+      .optional(),
   }),
   z.strictObject({
     type: z.enum(['industries', 'materials', 'technologies']),
@@ -335,6 +362,8 @@ export const sectionSchema = z.discriminatedUnion('type', [
     /** The stages or items the panel animates, from the site's own process or services */
     steps: z.array(plain(60)).min(2).max(6),
     fact_ids: ids,
+    /** The steps show how the trade typically works, not this business's own record. */
+    trade: z.literal(true).optional(),
   }),
   z.strictObject({
     type: z.literal('gallery'),
@@ -356,7 +385,7 @@ export const pageSchema = z.strictObject({
   nav_label: plain(40),
   seo_title: plain(70),
   seo_description: plain(170),
-  sections: z.array(sectionSchema).min(1).max(12),
+  sections: z.array(sectionSchema).min(1).max(16),
 });
 
 export const websiteSpecSchema = z
@@ -380,6 +409,8 @@ export const websiteSpecSchema = z
     design: designSchema.optional(),
     /** Optional, added later: the owner's own description and area, for the footer. */
     profile: z.strictObject({ summary: plain(300).nullable(), area: plain(160).nullable() }).optional(),
+    /** Optional, added later: demo software with sample data, when the owner needs software. */
+    demo_app: demoAppSchema.optional(),
     pages: z.array(pageSchema).min(1).max(5),
   })
   .superRefine((spec, ctx) => {
@@ -387,6 +418,11 @@ export const websiteSpecSchema = z
     if (spec.pages[0]?.slug !== 'home') fail('The first page must be "home"');
     if (new Set(spec.pages.map((p) => p.slug)).size !== spec.pages.length) fail('Page slugs must be unique');
     if (spec.pages[0]?.sections[0]?.type !== 'hero') fail('The home page must start with a hero');
+    const slugs = new Set(spec.pages.map((p) => p.slug));
+    for (const p of spec.pages)
+      for (const s of p.sections)
+        if (s.type === 'catalog' && s.more && (s.more === p.slug || !slugs.has(s.more)))
+          fail(`A featured catalog must link to another page of the site, not "${s.more}"`);
     for (const used of imageKeysIn(spec.pages.flatMap((p) => p.sections))) {
       if (!spec.images[used]) fail(`Unknown image "${used}"`);
     }
@@ -403,6 +439,21 @@ export function imageKeysIn(sections: (SiteSection | DraftSection)[]): string[] 
       : []),
   ]);
 }
+
+/**
+ * A name for a group of products, not a product: "Milk products", "Dairy items", "Electrical goods",
+ * "All types of jewellery", "Various sweets". It may name a category, never a product card or an
+ * offering on its own.
+ */
+const PRODUCT_GROUP =
+  /\b(?:products|items|goods|varieties)$|^(?:all|various|different|many|assorted|other)\s+(?:types?|kinds?|sorts?|varieties|ranges?)\s+of\b|^(?:various|assorted|other)\s+\w|\b(?:types?|kinds?|range) of (?:products|items|goods)\b/iu;
+/** A whole trade's goods named in one or two words: a category too, never one product. */
+const BARE_GROUP =
+  /^(?:sweets|mithai|spare parts|dairy|groceries|grocery|jewell?ery|electricals?|electronics|hardware|stationery|garments|clothing|furniture|cosmetics)$/iu;
+export const isProductGroup = (title: string): boolean => {
+  const t = title.trim().replace(/[.!]+$/, '');
+  return PRODUCT_GROUP.test(t) || BARE_GROUP.test(t);
+};
 
 /**
  * What the AI added to complete the site: whole sections (listed once, by heading) and single
@@ -429,7 +480,15 @@ export function sectionTexts(s: SiteSection | DraftSection): string[] {
   if ('heading' in s) out.push(s.heading);
   if ('paragraphs' in s) out.push(...s.paragraphs);
   if ('intro' in s) out.push(s.intro);
-  if ('items' in s) out.push(...s.items.flatMap((i) => [i.title, i.description]));
+  if ('items' in s)
+    out.push(
+      ...s.items.flatMap((i) => [
+        i.title,
+        i.description,
+        ...('category' in i && i.category ? [i.category] : []),
+        ...('details' in i && i.details ? i.details : []),
+      ]),
+    );
   if ('labels' in s) out.push(...s.labels);
   if ('rows' in s) out.push(...s.rows.flat());
   if ('steps' in s) out.push(...s.steps);

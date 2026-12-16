@@ -1,3 +1,4 @@
+import type { SoftwareInfo } from './demo.ts';
 import type { BusinessStage, NameSuggestion, BusinessData, ReviewFlag } from './extraction.ts';
 import type { OwnerSection } from './segmentation.ts';
 import type {
@@ -101,6 +102,28 @@ export interface SettingsDto {
   /** Show the transcript for checking before the websites are made; otherwise they are made right away. */
   reviewBeforeGenerate: boolean;
 }
+export interface WhatsAppSettingsDto {
+  /** The server's .env has the WhatsApp Cloud API settings; otherwise WhatsApp is opened (wa.me) */
+  configured: boolean;
+  /** The sender's number as WhatsApp shows it, when it could be read */
+  senderDisplay: string | null;
+  /** Delivery and read receipts arrive through the status webhook */
+  webhooks: boolean;
+}
+export type WhatsAppStatus = 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
+export interface WhatsAppMessageDto {
+  id: string;
+  websiteId: string | null;
+  businessId: string | null;
+  /** E.164 */
+  to: string;
+  status: WhatsAppStatus;
+  /** Our code, e.g. WHATSAPP_INVALID_NUMBER, when it failed */
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 export interface JobItemDto {
   id: string;
   sequence: number;
@@ -130,6 +153,8 @@ export interface WebsiteSummary {
   version: number;
   approvedVersion: number | null;
   publishedVersion: number | null;
+  /** The current version has demo software (an admin panel with sample data). Optional until the server fills it. */
+  demo?: boolean;
 }
 export interface ResultCard {
   ownerId: string;
@@ -193,6 +218,8 @@ export interface BusinessDto {
   research: ResearchDto[];
   sourceText: string | null;
   website: WebsiteSummary | null;
+  /** Whether the owner needs software, why, and the requirement document. Admin only; null when never read. */
+  software?: SoftwareInfo | null;
 }
 export interface AssetDto {
   id: string;
@@ -226,6 +253,14 @@ export interface WebsiteDto extends WebsiteSummary {
   publishedAt: string | null;
   publicUrl: string | null;
   activeJobId: string | null;
+  /** The owner's contact number in E.164, for sending them the website; null when unknown or not yet confirmed */
+  ownerPhone?: string | null;
+}
+/** A link to send the business owner: the public address once published, otherwise an expiring preview link. */
+export interface ShareLinkDto {
+  url: string;
+  expiresAt: string | null;
+  kind: 'published' | 'share';
 }
 export interface PublishingRow extends WebsiteSummary {
   businessId: string;

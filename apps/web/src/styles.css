@@ -1149,6 +1149,89 @@ dialog::backdrop {
   height: var(--tap);
   padding: var(--s2);
 }
+/* Sending the website to its owner on WhatsApp, and copying the same link */
+.share {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 100%;
+}
+.share .lost {
+  flex-basis: 100%;
+}
+.share.compact .lost {
+  flex-basis: auto;
+  max-width: 24ch;
+}
+.share .mark {
+  width: 20px;
+  height: 20px;
+}
+/* The panel with the owner's details and the message, before WhatsApp opens */
+dialog.share-panel {
+  width: min(420px, calc(100vw - var(--s4)));
+  gap: var(--s3);
+  padding: var(--s4) var(--s5);
+}
+.share-panel h2 {
+  font-size: var(--t-lg);
+}
+.share-form {
+  display: grid;
+  gap: var(--s3);
+}
+.share-note {
+  margin-top: calc(-1 * var(--s2));
+  font-size: var(--t-sm);
+  color: var(--wait);
+  font-weight: 600;
+}
+.share-form input[readonly] {
+  background: var(--tint);
+  color: var(--muted);
+}
+.share-preview > span {
+  display: block;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  margin-bottom: var(--s1);
+}
+.share-preview p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--s3);
+  border-radius: var(--r-sm);
+  background: #e7f8ee;
+  font-size: var(--t-sm);
+}
+/* WhatsApp green, with dark text: white on this green is too faint to read */
+.wa-send:not(:disabled) {
+  background: #25d366;
+  border-color: #25d366;
+  color: var(--navy);
+}
+.wa-send:hover:not(:disabled) {
+  background: #1fbe5b;
+  border-color: #1fbe5b;
+}
+/* On phones the panel is a sheet at the bottom of the screen */
+@media (max-width: 719px) {
+  dialog.share-panel {
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    margin: auto 0 0;
+    border-radius: var(--r-md) var(--r-md) 0 0;
+  }
+  .share-form .actions > button {
+    flex: 1 1 auto;
+  }
+}
+.share-url {
+  width: min(100%, 32ch);
+  font-size: var(--t-sm);
+}
 /* A server that does not answer, or audio that was lost: one quiet line inside the box */
 .lost {
   display: block;
@@ -2582,6 +2665,42 @@ td {
   position: absolute;
   inset: 0;
   background: radial-gradient(rgb(11 20 64 / 0.06) 0.6px, transparent 0.8px) 0 0 / 3px 3px;
+}
+
+/* Demo software: the owner switches between the website and the demo */
+.demo-switch {
+  position: fixed;
+  left: 50%;
+  bottom: var(--s3);
+  translate: -50% 0;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 var(--s4);
+  border-radius: var(--r-full);
+  background: rgb(15 23 42 / 0.92);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow);
+}
+.demo-switch:hover {
+  background: rgb(15 23 42);
+}
+.software .quotes q {
+  font-style: italic;
+}
+.software .requirements {
+  margin-top: var(--s3);
+}
+.software .requirements summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.software .requirements h3 {
+  margin: var(--s3) 0 var(--s1);
+  font-size: 0.95rem;
 }
 
 /* ---------- 16. Reduced motion ---------- */

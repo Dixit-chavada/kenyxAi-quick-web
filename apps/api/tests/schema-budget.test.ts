@@ -1,4 +1,5 @@
 import {
+  demoAppDraftSchema,
   nameSuggestionsSchema,
   ownerExtractionSchema,
   websiteDraftSchema,
@@ -29,21 +30,33 @@ const BUDGETS: Record<
     branches: number;
   }
 > = {
+  // With software need detection (extract-v6, 2,083 bytes, 75 properties): accepted by the real API.
   owner_extraction: {
     schema: ownerExtractionSchema,
     bytes: 2_200,
     enumValues: 4,
     anyOf: 1,
-    properties: 67,
+    properties: 75,
     branches: 2,
   },
-  // With art direction (plan-v6): accepted by the real API.
+  // Demo software: twelve block kinds share one block shape (demo-v1, 2,065 bytes, 28 properties):
+  // accepted by the real API.
+  demo_app: {
+    schema: demoAppDraftSchema,
+    bytes: 2_100,
+    enumValues: 12,
+    anyOf: 0,
+    properties: 28,
+    branches: 0,
+  },
+  // With art direction (plan-v6) and a section plan (plan-v9, 2,673 bytes, 24 properties): accepted
+  // by the real API.
   website_plan: {
     schema: websitePlanSchema,
-    bytes: 2_600,
+    bytes: 2_700,
     enumValues: 16,
     anyOf: 0,
-    properties: 23,
+    properties: 24,
     branches: 0,
   },
   // Names for a business being started (names-v1): accepted by the real API.
@@ -58,13 +71,14 @@ const BUDGETS: Record<
   // Business research with industry notes, a found business name and name checks: accepted by the real API.
   research: { schema: resultSchema, bytes: 2_000, enumValues: 9, anyOf: 0, properties: 16, branches: 0 },
   // Ten section types share the labels shape (three label lists and seven sample screens): accepted
-  // by the real API.
+  // by the real API. With a catalog item's category and details (content-v11, 3,874 bytes, 46
+  // properties): accepted by the real API.
   website_content: {
     schema: websiteDraftSchema,
     bytes: 3_900,
     enumValues: 10,
     anyOf: 2,
-    properties: 44,
+    properties: 46,
     branches: 6,
   },
 };

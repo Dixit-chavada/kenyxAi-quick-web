@@ -15,7 +15,7 @@ import { System } from './pages/admin/System.tsx';
 import { Team } from './pages/admin/Team.tsx';
 import { MeetingPage, NewMeeting } from './pages/Meeting.tsx';
 import { SignIn } from './pages/SignIn.tsx';
-import { Website, WebsiteReview } from './pages/Website.tsx';
+import { Website, WebsiteApp, WebsiteReview } from './pages/Website.tsx';
 import { recorder } from './recorder/recorder.ts';
 
 export function App() {
@@ -53,6 +53,7 @@ export function App() {
         </Route>
         {/* The website fills the window, as for its visitors */}
         <Route path="/websites/:id" element={<Website />} />
+        <Route path="/websites/:id/app" element={<WebsiteApp />} />
         {/* The same, for the team: state, checks and decisions in a bar above it */}
         <Route path="/admin/websites/:id" element={<WebsiteReview />} />
         <Route path="/admin" element={<AdminLayout />}>

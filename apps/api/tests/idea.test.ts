@@ -153,6 +153,13 @@ function ideaDraft(user: string): WebsiteDraft {
             fact_ids: [about],
             suggested: true,
           },
+          // The band sits between sections, never right beside the contact band
+          {
+            type: 'cta',
+            heading: 'Be the first to know',
+            text: 'Get in touch before we launch.',
+            fact_ids: [],
+          },
           {
             type: 'faq',
             heading: 'Questions',
@@ -188,12 +195,6 @@ function ideaDraft(user: string): WebsiteDraft {
             ],
             fact_ids: [about],
             suggested: true,
-          },
-          {
-            type: 'cta',
-            heading: 'Be the first to know',
-            text: 'Get in touch before we launch.',
-            fact_ids: [],
           },
           {
             type: 'contact',
@@ -455,13 +456,15 @@ describe('the animated "how work moves" panel', () => {
     });
   });
 
-  it('uses the process steps for a general workflow, and is never added to an idea', () => {
+  // Replaced behaviour: the panel used to repeat the process steps (or made up "Enquiry, Discussion,
+  // Work, Handover"); now a process section that shows the work is enough, and nothing is made up.
+  it('leaves a general workflow to its process section, and is never added to an idea', () => {
     const process = {
       type: 'process' as const,
       heading: 'How we work',
       intro: null,
       image_key: null,
-      items: ['Share the drawing', 'We confirm', 'We make it'].map((title) => ({
+      items: ['Review your books', 'Plan the filing', 'File the returns'].map((title) => ({
         title,
         description: `${title}.`,
         fact_ids: [],
@@ -473,11 +476,8 @@ describe('the animated "how work moves" panel', () => {
     const { spec } = buildSpec(site([process]), { ...plan, template_key: 'professional' }, general, {
       phone: null,
     });
-    const panel = spec.pages[0]!.sections.find((s) => s.type === 'ops');
-    expect(panel).toMatchObject({
-      kind: 'workflow',
-      steps: ['Share the drawing', 'We confirm', 'We make it'],
-    });
+    expect(spec.pages[0]!.sections.map((s) => s.type)).toContain('process');
+    expect(spec.pages[0]!.sections.map((s) => s.type)).not.toContain('ops');
     const idea = buildSpec(site([process]), plan, { ...ctx, startup: true, idea: true }, { phone: null });
     expect(idea.spec.pages[0]!.sections.map((s) => s.type)).not.toContain('ops');
   });

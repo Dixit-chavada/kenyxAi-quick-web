@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -10,12 +11,13 @@ import {
   ASSET_KEY,
   businessDataSchema,
   ROLES,
+  SOFTWARE_NEEDS,
   type FeaturesDto,
   type TypedMeetingResponse,
   type Role,
   type UserDto,
 } from '@kenyx/shared';
-import { SITE_ASSETS, SITE_CSS, SITE_CSS_VERSION } from '@kenyx/site';
+import { APP_CSS, APP_CSS_VERSION, SITE_ASSETS, SITE_CSS, SITE_CSS_VERSION } from '@kenyx/site';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -30,6 +32,8 @@ import * as jobs from './services/jobs.ts';
 import * as sessions from './services/sessions.ts';
 import * as settings from './services/settings.ts';
 import * as websites from './services/websites.ts';
+import * as whatsapp from './services/whatsapp.ts';
+import { webhooksEnabled } from './providers/whatsapp.ts';
 
 const COOKIE = 'kenyx_session';
 const require = createRequire(import.meta.url);
@@ -147,6 +151,8 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
 
   app.addHook('onRequest', async (req) => {
     if (!req.url.startsWith('/api/') || req.method === 'GET' || req.method === 'HEAD') return;
+    // Meta's servers call the status webhook; its signature is checked instead.
+    if (req.url.startsWith('/api/webhooks/whatsapp')) return;
     // A cross-site page can neither set this header nor present our origin.
     const { origin } = req.headers;
     const foreign = origin !== undefined && !allowedOrigins.has(origin);
@@ -466,6 +472,17 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     await businesses.updateBusiness(ctx, await actorOf(req), idParams.parse(req.params).id, body);
     return { ok: true };
   });
+  // Whether the owner needs software; changing it makes or removes the demo software.
+  app.patch('/api/businesses/:id/software', limit(20), async (req) => {
+    const { need } = z.object({ need: z.enum(SOFTWARE_NEEDS) }).parse(req.body);
+    const actor = await actorOf(req, 'ADMIN', 'REVIEWER');
+    return businesses.setSoftwareNeed(ctx, actor, idParams.parse(req.params).id, need);
+  });
+  app.post('/api/businesses/:id/demo', limit(10), async (req, reply) => {
+    const actor = await actorOf(req, 'ADMIN', 'REVIEWER');
+    const jobId = await websites.requestDemo(ctx, actor, idParams.parse(req.params).id);
+    return reply.status(202).send({ jobId });
+  });
   app.delete('/api/businesses/:id', async (req) =>
     businesses.deleteBusiness(ctx, await actorOf(req, 'ADMIN'), idParams.parse(req.params).id),
   );
@@ -527,6 +544,77 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     await websites.unpublishWebsite(ctx, actor, idParams.parse(req.params).id);
     return { ok: true };
   });
+  // A link to send the owner. Anyone who may see the website may send it; only reviewers withdraw links.
+  app.post('/api/websites/:id/share', limit(30), async (req) =>
+    websites.shareWebsite(ctx, await actorOf(req), idParams.parse(req.params).id),
+  );
+  app.delete('/api/websites/:id/share', limit(30), async (req) => {
+    const actor = await actorOf(req, 'ADMIN', 'REVIEWER');
+    await websites.revokeShares(ctx, actor, idParams.parse(req.params).id);
+    return { ok: true };
+  });
+  // Sending from the organization's own WhatsApp Business number (Cloud API), when it is set up.
+  const sendTo = z.object({
+    to: z.string().trim().min(1).max(40),
+    ownerName: z.string().trim().max(160).nullable().optional(),
+  });
+  app.get('/api/whatsapp', async (req) => {
+    await actorOf(req);
+    return whatsapp.whatsAppSettings(ctx);
+  });
+  app.post('/api/websites/:id/whatsapp', limit(30), async (req) =>
+    whatsapp.sendWebsite(ctx, await actorOf(req), idParams.parse(req.params).id, sendTo.parse(req.body)),
+  );
+  app.post('/api/whatsapp/test', limit(10), async (req) => {
+    const { to } = sendTo.pick({ to: true }).parse(req.body);
+    return whatsapp.sendTest(ctx, await actorOf(req, 'ADMIN'), to);
+  });
+  app.get('/api/whatsapp/messages/:id', async (req) =>
+    whatsapp.messageDetail(ctx, await actorOf(req), idParams.parse(req.params).id),
+  );
+  app.get('/api/businesses/:id/whatsapp', async (req) =>
+    whatsapp.businessMessages(ctx, await actorOf(req), idParams.parse(req.params).id),
+  );
+  // Delivery receipts from Meta, only when both webhook settings are present.
+  if (webhooksEnabled(config)) {
+    await app.register(async (hooks) => {
+      // The signature covers the exact bytes, so the body is kept raw here.
+      hooks.removeContentTypeParser('application/json');
+      hooks.addContentTypeParser('application/json', { parseAs: 'buffer' }, asBuffer);
+      hooks.get('/api/webhooks/whatsapp', async (req, reply) => {
+        const q = req.query as Record<string, string | undefined>;
+        const given = Buffer.from(q['hub.verify_token'] ?? '');
+        const expected = Buffer.from(config.WHATSAPP_WEBHOOK_VERIFY_TOKEN!);
+        const ok =
+          q['hub.mode'] === 'subscribe' &&
+          given.length === expected.length &&
+          timingSafeEqual(given, expected);
+        if (!ok) return reply.status(403).send({ error: { code: 'FORBIDDEN', message: 'Not allowed.' } });
+        return reply.type('text/plain').send(q['hub.challenge'] ?? '');
+      });
+      hooks.post('/api/webhooks/whatsapp', limit(600), async (req, reply) => {
+        const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        const signature = req.headers['x-hub-signature-256'];
+        if (
+          !whatsapp.validSignature(
+            config.WHATSAPP_APP_SECRET!,
+            raw,
+            typeof signature === 'string' ? signature : undefined,
+          )
+        ) {
+          return reply.status(401).send({ error: { code: 'BAD_SIGNATURE', message: 'Not allowed.' } });
+        }
+        let payload: unknown;
+        try {
+          payload = JSON.parse(raw.toString('utf8'));
+        } catch {
+          return reply.status(400).send({ error: { code: 'BAD_REQUEST', message: 'Invalid JSON.' } });
+        }
+        await whatsapp.applyStatuses(ctx, payload as Parameters<typeof whatsapp.applyStatuses>[1]);
+        return { ok: true };
+      });
+    });
+  }
   app.get('/api/publishing', async (req) => websites.listPublishing(ctx, await actorOf(req)));
   app.get('/api/assets/:id', async (req, reply) => {
     const data = await websites.readAsset(ctx, await actorOf(req), idParams.parse(req.params).id);
@@ -553,7 +641,19 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
       return sendSite(reply, await websites.renderPreview(ctx, await actorOf(req), id, page));
     });
   }
+  // Demo software (an admin panel with sample data) of a version that has one. Never indexed.
+  const appPage = z.object({ page: z.string().max(40) });
+  app.get('/api/websites/:id/preview/app/:page', async (req, reply) => {
+    const { id, page } = idParams.extend(appPage.shape).parse(req.params);
+    reply.header('cache-control', 'private, no-store').header('x-robots-tag', 'noindex, nofollow');
+    return sendSite(reply, await websites.renderAppPreview(ctx, await actorOf(req), id, page));
+  });
   const slugParam = z.object({ slug: z.string().max(80) });
+  app.get('/sites/:slug/app/:page', async (req, reply) => {
+    const { slug, page } = slugParam.extend(appPage.shape).parse(req.params);
+    reply.header('cache-control', 'public, max-age=60').header('x-robots-tag', 'noindex, nofollow');
+    return sendSite(reply, await websites.renderAppPublished(ctx, slug, page));
+  });
   for (const path of ['/sites/:slug', '/sites/:slug/:page']) {
     app.get(path, async (req, reply) => {
       const { slug, page } = slugParam.extend(pageParam.shape).parse(req.params);
@@ -567,6 +667,59 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     return reply.type('image/webp').header('cache-control', 'public, max-age=3600').send(data);
   });
 
+  // Links sent to the owner: one exact version, no sign-in, never indexed or cached. A link that does
+  // not work says only that, without any detail.
+  const tokenParam = z.object({ token: z.string().max(100) });
+  const shareFailed = (err: unknown, reply: FastifyReply) => {
+    if (!(err instanceof AppError) || (err.status !== 404 && err.status !== 410)) throw err;
+    const status = err.status;
+    const text =
+      status === 410
+        ? 'This link has expired. Ask for a new one.'
+        : 'This link does not work. Ask for a new one.';
+    return reply
+      .status(status)
+      .type('text/html; charset=utf-8')
+      .header('cache-control', 'no-store')
+      .header('x-robots-tag', 'noindex, nofollow')
+      .header(
+        'content-security-policy',
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
+      )
+      .send(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Link not available</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#333}p{font-size:1.1rem;padding:1rem;text-align:center}</style></head><body><p>${text}</p></body></html>`,
+      );
+  };
+  for (const path of ['/s/:token', '/s/:token/:page']) {
+    app.get(path, async (req, reply) => {
+      const { token, page } = tokenParam.extend(pageParam.shape).parse(req.params);
+      reply.header('cache-control', 'private, no-store').header('x-robots-tag', 'noindex, nofollow');
+      try {
+        return sendSite(reply, await websites.renderShared(ctx, token, page));
+      } catch (err) {
+        return shareFailed(err, reply);
+      }
+    });
+  }
+  app.get('/s/:token/app/:page', async (req, reply) => {
+    const { token, page } = tokenParam.extend(appPage.shape).parse(req.params);
+    reply.header('cache-control', 'private, no-store').header('x-robots-tag', 'noindex, nofollow');
+    try {
+      return sendSite(reply, await websites.renderAppShared(ctx, token, page));
+    } catch (err) {
+      return shareFailed(err, reply);
+    }
+  });
+  app.get('/s/:token/images/:key/:file', async (req, reply) => {
+    const { token, key } = tokenParam.extend({ key: z.string().regex(ASSET_KEY) }).parse(req.params);
+    const data = await websites.readSharedImage(ctx, token, key);
+    return reply
+      .type('image/webp')
+      .header('cache-control', 'private, no-store')
+      .header('x-robots-tag', 'noindex, nofollow')
+      .send(data);
+  });
+
   // Pages link site.css?v=<hash of this CSS>: that exact version may be cached for good. Other
   // requests (old pages, no version) get the current file with a short lifetime.
   app.get(`${SITE_ASSETS}/site.css`, async (req, reply) => {
@@ -574,6 +727,12 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     const cache =
       v === SITE_CSS_VERSION ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate';
     return reply.type('text/css; charset=utf-8').header('cache-control', cache).send(SITE_CSS);
+  });
+  app.get(`${SITE_ASSETS}/app.css`, async (req, reply) => {
+    const { v } = req.query as { v?: unknown };
+    const cache =
+      v === APP_CSS_VERSION ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate';
+    return reply.type('text/css; charset=utf-8').header('cache-control', cache).send(APP_CSS);
   });
   const fonts = ['anek-latin', 'fraunces', 'bricolage-grotesque'];
   for (const font of fonts) {
@@ -615,7 +774,7 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     await app.register(fastifyStatic, { root: webRoot, decorateReply: false, wildcard: false, index: false });
   }
   app.setNotFoundHandler((req, reply) => {
-    const isPage = req.method === 'GET' && !/^\/(api|sites|site-assets|assets)(\/|$)/.test(req.url);
+    const isPage = req.method === 'GET' && !/^\/(api|sites|site-assets|assets|s)(\/|$)/.test(req.url);
     if (page && isPage)
       return reply.type('text/html; charset=utf-8').header('cache-control', 'no-cache').send(page);
     return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } });

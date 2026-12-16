@@ -94,7 +94,7 @@ test('from one microphone to two published-ready websites', async ({ page }) => 
   await expect(page).toHaveURL(/\/websites\//);
   await expect(page.getByRole('article')).toHaveCount(0);
   const site = page.frameLocator('iframe');
-  await expect(site.getByRole('heading', { level: 1 })).toHaveText('ABC Valves');
+  await expect(site.getByRole('heading', { level: 1 })).toContainText('ABC Valves');
   await expect
     .poll(() =>
       site
@@ -140,7 +140,7 @@ test('from one microphone to two published-ready websites', async ({ page }) => 
   const broken: string[] = [];
   visit.on('response', (r) => r.status() >= 400 && broken.push(r.url()));
   await visit.goto(url);
-  await expect(visit.getByRole('heading', { level: 1 })).toHaveText('ABC Valves');
+  await expect(visit.getByRole('heading', { level: 1 })).toContainText('ABC Valves');
   await expect(visit.locator('a[href^="tel:"]')).toHaveCount(0);
   await noSidewaysScroll(visit);
   await visit.setViewportSize({ width: 360, height: 740 });

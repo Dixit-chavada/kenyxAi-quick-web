@@ -94,7 +94,7 @@ export type JobStage = (typeof JOB_STAGES)[number] | (typeof TRANSCRIPTION_STAGE
 
 export const JOB_STATUSES = ['QUEUED', 'RUNNING', 'COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
-export const JOB_KINDS = ['TRANSCRIPTION', 'MEETING', 'WEBSITE', 'IMAGE'] as const;
+export const JOB_KINDS = ['TRANSCRIPTION', 'MEETING', 'WEBSITE', 'IMAGE', 'DEMO'] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export const ITEM_STATUSES = [

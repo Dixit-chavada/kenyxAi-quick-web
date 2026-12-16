@@ -252,10 +252,19 @@ main{counter-reset:sec}
 .foot-call svg{width:1em;height:1em}
 .foot-call:hover{text-decoration:underline;text-underline-offset:5px}
 .btn-foot{padding:.7rem 1.35rem}
+.foot-cta{justify-self:start;gap:.55rem;margin-top:.25rem}
+.foot-cta svg{width:1.05rem;height:1.05rem}
 .foot a:focus-visible{outline-color:var(--on-deep)}
-.foot-base{display:flex;flex-wrap:wrap;gap:.5rem 2rem;justify-content:space-between;padding-top:1.5rem;border-top:1px solid color-mix(in srgb,var(--on-deep) 16%,transparent);color:var(--soft);font-size:.9rem}
+.foot-base{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 2rem;justify-content:space-between;padding-top:1.5rem;border-top:1px solid color-mix(in srgb,var(--on-deep) 16%,transparent);color:var(--soft);font-size:.9rem}
 .foot-base a{color:inherit;text-underline-offset:4px}
 .foot-base a:hover{color:var(--on-deep)}
+.top-anchor{position:absolute;top:0;left:0;width:1px;height:1px}
+/* Back to top: stays at the right edge of the window */
+.to-top{position:fixed;right:1.5rem;bottom:1.5rem;z-index:44;display:grid;place-items:center;width:3rem;height:3rem;border-radius:999px;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:var(--on-accent);text-decoration:none;box-shadow:0 12px 26px -12px var(--accent),0 0 0 4px color-mix(in srgb,var(--bg) 60%,transparent)}
+.to-top svg{width:1.25rem;height:1.25rem}
+.to-top:focus-visible{outline:3px solid var(--ink);outline-offset:4px}
+@media (max-width:859px){body:has(.fab) .to-top{bottom:5.25rem;right:1rem}}
+@media print{.to-top{display:none}}
 
 /* Call button that stays in reach on phones */
 .fab{position:fixed;right:1rem;bottom:1rem;z-index:45;display:inline-flex;align-items:center;gap:.5rem;padding:.85rem 1.25rem;border-radius:999px;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:var(--on-accent);font-weight:700;line-height:1.2;text-decoration:none;box-shadow:0 14px 30px -10px var(--accent),0 0 0 4px color-mix(in srgb,var(--bg) 70%,transparent)}
@@ -355,7 +364,7 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
    border, a soft light beam in the hero. The strengths come from custom properties; dark palettes set
    their own in the theme CSS. A dark page is never a flat black field. */
 .sec:not(.contact):not(.cta-band){background:radial-gradient(55% 45% at 0% 0%,color-mix(in srgb,var(--accent) var(--depth-a),transparent),transparent 70%),radial-gradient(45% 40% at 100% 100%,color-mix(in srgb,var(--accent) var(--depth-b),transparent),transparent 70%),var(--sec-bg)}
-.sec :is(.cards,.tiles,.bento,.numbered,.rows) li,.sec .catalog li:not(.has-pic),.sec .points li,.sec .faq details,.pr-cards .steps li{background:linear-gradient(160deg,var(--card-1),var(--card-2)) padding-box,linear-gradient(140deg,color-mix(in srgb,var(--accent) var(--card-edge),transparent),color-mix(in srgb,var(--line) 80%,transparent) 40%,color-mix(in srgb,var(--accent) calc(var(--card-edge) / 2),transparent)) border-box;border:1px solid transparent;box-shadow:var(--card-shadow),inset 0 1px 0 color-mix(in srgb,#fff 7%,transparent)}
+.sec :is(.cards,.tiles,.bento,.numbered,.rows) li,.sec .catalog>li:not(.has-pic),.sec .points li,.sec .faq details,.pr-cards .steps li{background:linear-gradient(160deg,var(--card-1),var(--card-2)) padding-box,linear-gradient(140deg,color-mix(in srgb,var(--accent) var(--card-edge),transparent),color-mix(in srgb,var(--line) 80%,transparent) 40%,color-mix(in srgb,var(--accent) calc(var(--card-edge) / 2),transparent)) border-box;border:1px solid transparent;box-shadow:var(--card-shadow),inset 0 1px 0 color-mix(in srgb,#fff 7%,transparent)}
 .fx::before{content:'';position:absolute;inset:-20% -40%;background:linear-gradient(105deg,transparent 40%,color-mix(in srgb,var(--accent) 10%,transparent) 50%,transparent 60%);pointer-events:none}
 .sec .labels li{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 10%,var(--sec-bg)),color-mix(in srgb,var(--sec-bg) 80%,transparent));border-color:color-mix(in srgb,var(--accent) 22%,var(--line))}
 /* A light wash behind the hero, so a light page opens with colour rather than a blank field */
@@ -388,14 +397,14 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .head-row{display:grid;gap:1rem}
 .head-row .lead{margin-top:0}
 .catalog{list-style:none;padding:0;margin-top:2.75rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:1.25rem}
-.catalog li{position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;border-radius:calc(var(--radius) + 6px);background:var(--bg);border:1px solid color-mix(in srgb,var(--line) 85%,transparent);box-shadow:var(--shadow)}
-.catalog li::after{content:'';position:absolute;inset:auto 0 0;height:3px;background:linear-gradient(90deg,var(--accent),var(--accent-2));transform:scaleX(0);transform-origin:left}
+.catalog>li{position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;border-radius:calc(var(--radius) + 6px);background:var(--bg);border:1px solid color-mix(in srgb,var(--line) 85%,transparent);box-shadow:var(--shadow)}
+.catalog>li::after{content:'';position:absolute;inset:auto 0 0;height:3px;background:linear-gradient(90deg,var(--accent),var(--accent-2));transform:scaleX(0);transform-origin:left}
 .cat-pic{aspect-ratio:4/3;border-radius:0}
 /* A catalog card with a picture: the picture fills it, the caption sits on a gradient */
-.catalog li.has-pic{min-height:clamp(20rem,30vw,25rem);justify-content:flex-end;background:var(--deep);color:#fff;border-color:transparent}
-.catalog li.has-pic .cat-pic{position:absolute;inset:0;z-index:-2;height:100%;aspect-ratio:auto}
-.catalog li.has-pic::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(to top,rgb(0 0 0/.88) 0%,rgb(0 0 0/.5) 40%,rgb(0 0 0/0) 72%)}
-.catalog li.has-pic .cat-body p{color:rgb(255 255 255/.88)}
+.catalog>li.has-pic{min-height:clamp(20rem,30vw,25rem);justify-content:flex-end;background:var(--deep);color:#fff;border-color:transparent}
+.catalog>li.has-pic .cat-pic{position:absolute;inset:0;z-index:-2;height:100%;aspect-ratio:auto}
+.catalog>li.has-pic::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(to top,rgb(0 0 0/.88) 0%,rgb(0 0 0/.5) 40%,rgb(0 0 0/0) 72%)}
+.catalog>li.has-pic .cat-body p{color:rgb(255 255 255/.88)}
 .cat-body{display:grid;gap:.5rem;padding:1.35rem 1.5rem 1.6rem}
 .cat-body p{color:var(--muted)}
 .cat-ico{position:relative;display:grid;place-items:center;height:8.5rem;overflow:hidden;color:var(--accent-ink);background:radial-gradient(80% 90% at 25% 15%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 70%),linear-gradient(135deg,var(--surface),color-mix(in srgb,var(--accent) 7%,var(--bg)))}
@@ -420,10 +429,10 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 
 @media (max-width:639px){
   h1,h2,h3{-webkit-hyphens:auto;hyphens:auto}
-  .catalog li:not(.has-pic){flex-direction:row;align-items:stretch}
-  .catalog li:not(.has-pic) .cat-ico{flex:none;width:5.5rem;height:auto;min-height:100%}
-  .catalog li:not(.has-pic) .cat-ico svg{width:1.6rem;height:1.6rem;padding:.7rem}
-  .catalog li:not(.has-pic) .cat-body{padding:1.1rem 1.2rem}
+  .catalog>li:not(.has-pic){flex-direction:row;align-items:stretch}
+  .catalog>li:not(.has-pic) .cat-ico{flex:none;width:5.5rem;height:auto;min-height:100%}
+  .catalog>li:not(.has-pic) .cat-ico svg{width:1.6rem;height:1.6rem;padding:.7rem}
+  .catalog>li:not(.has-pic) .cat-body{padding:1.1rem 1.2rem}
   .cards li.has-ico{grid-template-columns:auto minmax(0,1fr);column-gap:1rem;padding:1.25rem}
   .cards li.has-ico .ico{grid-row:span 2;margin:0}
 }
@@ -509,9 +518,180 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 }
 `;
 
+/*
+ * Layouts a design chooses per website (designs.ts), so that two sites with the same sections look
+ * different: process as zig-zag or a band of steps, services as showcase cards, the about section as
+ * a pull quote or a panel, the "why us" points as a grid. Also the contact card of call-to-action
+ * bands and the footer's right column. Static; motion is added at the end, only without a request
+ * for reduced motion.
+ */
+const VARIANTS = `
+/* Process: a band of steps in one row, joined by chevrons */
+.pr-band .steps{display:flex;flex-wrap:wrap;gap:1.25rem 2.5rem;margin-top:2.5rem;padding:clamp(1.25rem,3vw,2.25rem);border-radius:calc(var(--radius) + 8px);background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 10%,var(--surface)),color-mix(in srgb,var(--accent) 3%,var(--bg)));border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line))}
+.pr-band .steps li{flex:1 1 13rem;min-width:0;min-height:0;padding:0;display:grid;gap:.45rem;align-content:start}
+.pr-band .steps li::before{position:static;width:2.5rem;height:2.5rem;margin-bottom:.35rem;box-shadow:none;background:var(--bg)}
+.pr-band .steps li::after{content:'';display:block;position:absolute;left:auto;right:-1.6rem;top:.9rem;bottom:auto;width:.6rem;height:.6rem;border:solid var(--accent-ink);border-width:2px 2px 0 0;background:none;transform:rotate(45deg)}
+.pr-band .steps li:last-child::after{display:none}
+
+/* Services: large cards, each with an illustrated header */
+.showcase{list-style:none;padding:0;margin-top:2.75rem}
+.showcase li{display:flex;flex-direction:column;overflow:hidden;border-radius:calc(var(--radius) + 8px);border:1px solid color-mix(in srgb,var(--line) 85%,transparent);background:linear-gradient(160deg,var(--card-1),var(--card-2));box-shadow:var(--card-shadow)}
+.sc-art{position:relative;display:grid;place-items:center;height:7.5rem;color:var(--accent-ink);background:radial-gradient(70% 90% at 20% 10%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 70%),linear-gradient(135deg,color-mix(in srgb,var(--accent) 10%,var(--surface)),var(--surface));border-bottom:1px solid color-mix(in srgb,var(--accent) 18%,var(--line))}
+.sc-art::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,var(--pd) 1px,transparent 1.5px) 0 0/16px 16px;-webkit-mask-image:radial-gradient(closest-side,#000,transparent);mask-image:radial-gradient(closest-side,#000,transparent)}
+.sc-art svg{position:relative;box-sizing:content-box;width:2.2rem;height:2.2rem;padding:.85rem;border-radius:var(--badge-radius);background:var(--bg);box-shadow:0 12px 30px -12px color-mix(in srgb,var(--accent) 60%,transparent)}
+.sc-body{display:grid;gap:.5rem;padding:1.4rem 1.5rem 1.6rem}
+.sc-body p{color:var(--muted)}
+.media .showcase{margin-top:0}
+
+/* About: a pull quote */
+.pull{margin:0;padding-left:1.35rem;border-left:3px solid var(--accent);font:var(--weight) clamp(1.3rem,1.05rem + 1vw,1.85rem)/1.38 var(--display);letter-spacing:-.01em;color:var(--ink);max-width:32em}
+.story-quote:not(.two){display:grid;gap:1.75rem}
+.story-quote .prose{align-content:start}
+/* About: a highlighted panel */
+.story-panel{position:relative;display:grid;gap:2rem;padding:clamp(1.5rem,4vw,3.25rem);border-radius:calc(var(--radius) + 12px);border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));background:radial-gradient(80% 120% at 0% 0%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 60%),color-mix(in srgb,var(--surface) 72%,var(--bg));box-shadow:var(--shadow-lg)}
+.story-panel .prose{max-width:none}
+.story-panel .pic{aspect-ratio:4/3;box-shadow:var(--shadow)}
+
+/* Why us: a grid of numbered cards */
+.points-grid{counter-reset:pg;list-style:none;padding:0;margin-top:2.5rem}
+.points-grid li{counter-increment:pg;position:relative;display:grid;gap:.5rem;align-content:start;padding:1.5rem 1.6rem 1.7rem;border-radius:calc(var(--radius) + 6px);border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line));background:linear-gradient(160deg,var(--card-1),var(--card-2));box-shadow:var(--card-shadow)}
+.points-grid li::before{content:counter(pg,decimal-leading-zero);content:counter(pg,decimal-leading-zero) / '';font:var(--weight) clamp(1.9rem,1.5rem + 1.4vw,2.6rem)/1 var(--display);letter-spacing:-.04em;background:linear-gradient(160deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:.35rem}
+.points-grid p{color:var(--muted)}
+.showcase.fit,.points-grid.fit{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--gap)}
+
+/* Call-to-action band: a contact card beside the copy, so the band is never half empty */
+.cta-card{flex:0 1 25rem;min-width:0;display:grid;gap:.85rem;justify-items:start;padding:1.4rem 1.5rem 1.5rem;border-radius:calc(var(--radius) + 8px);background:color-mix(in srgb,var(--on-deep) 9%,var(--deep));border:1px solid color-mix(in srgb,var(--on-deep) 20%,transparent);box-shadow:0 24px 50px -30px rgb(0 0 0/.6)}
+.cta-band .cta-card p{font-size:1rem}
+.cta-band .cta-name{display:flex;align-items:center;gap:.65rem;font:var(--weight) 1.2rem/1.25 var(--display);color:var(--on-deep)}
+.cta-card .mark::after{background:var(--deep)}
+.cta-area{display:flex;gap:.55rem;align-items:flex-start}
+.cta-area svg{flex:none;width:1.1em;height:1.1em;margin-top:.22em;color:var(--on-deep)}
+.cta-offers{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.45rem;max-width:100%}
+.cta-offers li{max-width:100%;padding:.35rem .8rem;border-radius:999px;border:1px solid color-mix(in srgb,var(--on-deep) 24%,transparent);color:var(--on-deep);font-size:.92rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cta-card .btn{margin-top:.2rem}
+.cta-alt .wrap{flex-direction:row-reverse}
+
+/* Footer: the right column */
+.foot-h-next{margin-top:.5rem}
+.foot-offers{list-style:none;padding:0;display:grid;gap:.55rem}
+.foot-offers a,.foot-offers li{color:var(--soft);text-decoration:none}
+.foot-offers a:hover{color:var(--on-deep);text-decoration:underline;text-underline-offset:4px}
+.foot-contact .foot-area{margin:0}
+
+@media (max-width:639px){
+  .pr-band .steps{flex-direction:column;gap:2rem}
+  .pr-band .steps li{flex-basis:auto}
+  .pr-band .steps li::after{right:auto;left:1rem;top:auto;bottom:-1.25rem;transform:rotate(135deg)}
+}
+@media (max-width:859px){
+  /* On phones the copy spans the band: no drawing behind it */
+  .cta-band .motif{display:none}
+  .cta-card{flex-basis:100%}
+  .cta-alt .wrap{flex-direction:row}
+}
+@media (min-width:860px){
+  .pr-zigzag .steps{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem;max-width:64rem;margin-inline:auto}
+  .pr-zigzag .steps::before{content:'';position:absolute;left:50%;top:.5rem;bottom:.5rem;width:1px;background:linear-gradient(var(--accent),var(--line))}
+  .pr-zigzag .steps li{width:calc(50% - 2.5rem);min-height:0;padding:1.35rem 1.5rem 1.5rem 4.6rem;border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line));border-radius:calc(var(--radius) + 4px);background:linear-gradient(160deg,var(--card-1),var(--card-2));box-shadow:var(--card-shadow)}
+  .pr-zigzag .steps li:nth-child(even){justify-self:end}
+  .pr-zigzag .steps li::before{left:1.1rem;top:1.15rem;width:2.6rem;height:2.6rem;box-shadow:none}
+  .pr-zigzag .steps li::after,.pr-zigzag .steps li:last-child::after{display:block;content:'';position:absolute;top:1.95rem;bottom:auto;left:auto;right:-2.9rem;width:.8rem;height:.8rem;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--sec-bg)}
+  .pr-zigzag .steps li:nth-child(even)::after{right:auto;left:-2.9rem}
+  .story-quote:not(.two){grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:clamp(3rem,6vw,5rem);align-items:start}
+  .story-quote:not(.two)>h2{grid-column:1/-1}
+  .story-quote.solo>.pull{grid-column:1/-1}
+  .story-panel{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:start;column-gap:clamp(2.5rem,5vw,4.5rem)}
+  .story-panel.has-pic{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);align-items:center}
+  .foot-grid.c2{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+  .foot-grid.c1{grid-template-columns:minmax(0,1fr)}
+}
+@media (min-width:1100px){
+  .pr-band .steps li{padding:0}
+  .pr-band .steps li::before{top:auto}
+}
+@media (prefers-reduced-motion:no-preference){
+  .showcase li{transition:transform .35s var(--ease),box-shadow .35s var(--ease)}
+  .showcase li:hover{transform:translateY(-5px);box-shadow:var(--shadow-lg)}
+  .sc-art svg{transition:transform .5s var(--ease)}
+  .showcase li:hover .sc-art svg{transform:rotate(-6deg) scale(1.08)}
+  .points-grid li{transition:border-color .3s,transform .35s var(--ease)}
+  .points-grid li:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+}
+@media (hover:none){
+  .showcase li:hover,.points-grid li:hover{transform:none}
+}
+`;
+
+/*
+ * Product listings: category chips that filter the cards (radio buttons and CSS, no script), facts
+ * about a product as small tags, and ways to ask about it. A featured row links to the full list.
+ */
+const FILTERS = Array.from({ length: 8 }, (_, n) => n + 1);
+const PRODUCTS = `
+.btn-line{background:transparent;color:inherit;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,currentColor 55%,transparent)}
+.btn-line::after{display:none}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem}
+.hero-framed .acts{justify-content:center}
+.cat-filter{position:relative}
+.cat-filter>input{position:absolute;top:0;left:0;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:2rem}
+.chips-h{margin-right:.35rem;font-size:.9rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chips label{cursor:pointer;padding:.5rem 1.05rem;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-weight:600;font-size:.95rem;line-height:1.2}
+.chips label:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+.cat-filter .catalog{margin-top:1.5rem}
+.f0:checked~.chips .l0,${FILTERS.map((n) => `.f${n}:checked~.chips .l${n}`).join(',')}{background:var(--accent-ink);border-color:var(--accent-ink);color:var(--bg)}
+.f0:focus-visible~.chips .l0,${FILTERS.map((n) => `.f${n}:focus-visible~.chips .l${n}`).join(',')}{outline:2px solid var(--accent);outline-offset:3px}
+${FILTERS.map((n) => `.f${n}:checked~.catalog>li:not(.k${n})`).join(',')}{display:none}
+.cat-tag{font-size:.78rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent-ink)}
+.attrs{display:flex;flex-wrap:wrap;gap:.4rem;list-style:none;padding:0;margin:.15rem 0 0}
+.attrs li{padding:.25rem .65rem;border-radius:999px;background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 22%,transparent);font-size:.85rem;font-weight:600;color:var(--ink)}
+.cat-act{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:auto;padding-top:.6rem}
+.act{display:inline-flex;align-items:center;gap:.45rem;padding:.55rem .9rem;border-radius:var(--btn-radius);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent-ink);font-weight:600;font-size:.92rem;line-height:1.2;text-decoration:none}
+.act svg{width:1.05em;height:1.05em;flex:none}
+.act:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.act:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.catalog.prod>li{min-height:0}
+.catalog.prod>li:not(.has-pic) .cat-ico{height:6rem}
+.catalog.prod>li .cat-body{flex:1;align-content:start}
+.catalog.prod>li.has-pic{justify-content:flex-start;background:var(--bg);color:var(--ink);border-color:color-mix(in srgb,var(--line) 85%,transparent)}
+.catalog.prod>li.has-pic::before{display:none}
+.catalog.prod>li.has-pic .cat-pic{position:relative;inset:auto;z-index:auto;height:auto;aspect-ratio:4/3}
+.catalog.prod>li.has-pic .cat-body p{color:var(--muted)}
+.catalog.prod>li.has-pic .cat-body .cat-tag{color:var(--accent-ink)}
+.more{margin-top:2.25rem;text-align:center}
+/* A card whose picture is missing among picture cards keeps the picture's place, with its icon */
+.catalog>li.has-pic .cat-ico.cat-pic{place-items:start center;padding-top:18%}
+.catalog.prod>li.has-pic .cat-ico.cat-pic{place-items:center;padding-top:0}
+.cat-note{margin-top:1.5rem;text-align:center;color:var(--muted);font-size:.95rem}
+.featured .cat-body>p:not(.cat-tag){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+@media (max-width:859px){
+  .catalog.prod>li:not(.has-pic){flex-direction:column}
+  .catalog.prod>li:not(.has-pic) .cat-ico{width:auto;height:6rem;min-height:0}
+  .chips{gap:.4rem}
+  .chips label{padding:.45rem .85rem;font-size:.9rem}
+}
+/* On a phone a product card leads with its name: the icon becomes a small badge above the category */
+@media (max-width:639px){
+  .catalog.prod>li:not(.has-pic) .cat-ico{height:auto;place-items:center start;padding:1.1rem 1.2rem 0;background:none}
+  .catalog.prod>li:not(.has-pic) .cat-ico::before{display:none}
+  .catalog.prod>li:not(.has-pic) .cat-ico svg{width:1.35rem;height:1.35rem;padding:.6rem}
+  .catalog.prod>li:not(.has-pic) .cat-body{padding:.85rem 1.2rem 1.2rem}
+  .catalog.prod{gap:.9rem}
+}
+@media (prefers-reduced-motion:no-preference){
+  .chips label,.act{transition:background-color .25s,border-color .25s,color .25s}
+}
+`;
+
 const MOTION = `
 @property --spin{syntax:'<angle>';inherits:false;initial-value:200deg}
 @media (prefers-reduced-motion:no-preference){
+  .to-top{transition:box-shadow .2s}
+  .to-top:hover{box-shadow:0 16px 34px -10px var(--accent),0 0 0 6px color-mix(in srgb,var(--bg) 60%,transparent)}
+  @supports (animation-timeline:scroll()){
+    .to-top{animation:kx-totop linear both;animation-timeline:scroll(root);animation-range:200px 500px}
+    @keyframes kx-totop{from{opacity:0;transform:translateY(12px);visibility:hidden}to{opacity:1;transform:none;visibility:visible}}
+  }
   html{scroll-behavior:smooth}
   @keyframes kx-up{from{opacity:.25;transform:translateY(22px)}}
   @keyframes kx-fade{from{opacity:0}}
@@ -567,14 +747,14 @@ const MOTION = `
   .chip-lines i:nth-of-type(2){animation-delay:.35s}
   .chip-lines i:nth-of-type(3){animation-delay:.7s}
   .fab::before{content:'';position:absolute;inset:0;border-radius:inherit;border:2px solid var(--accent);animation:kx-ring 2.8s ease-out infinite}
-  .catalog li{transition:transform .4s var(--ease),box-shadow .4s var(--ease),border-color .4s}
-  .catalog li:hover{transform:translateY(-6px);box-shadow:var(--shadow-lg);border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
-  .catalog li::after{transition:transform .6s var(--ease)}
-  .catalog li:hover::after{transform:scaleX(1)}
+  .catalog>li{transition:transform .4s var(--ease),box-shadow .4s var(--ease),border-color .4s}
+  .catalog>li:hover{transform:translateY(-6px);box-shadow:var(--shadow-lg);border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
+  .catalog>li::after{transition:transform .6s var(--ease)}
+  .catalog>li:hover::after{transform:scaleX(1)}
   .cat-pic img,.media-pic img{transition:transform 1.2s var(--ease)}
-  .catalog li:hover .cat-pic img,.media-pic:hover img{transform:scale(1.06)}
+  .catalog>li:hover .cat-pic img,.media-pic:hover img{transform:scale(1.06)}
   .cat-ico svg{transition:transform .5s var(--ease)}
-  .catalog li:hover .cat-ico svg{transform:rotate(-6deg) scale(1.08)}
+  .catalog>li:hover .cat-ico svg{transform:rotate(-6deg) scale(1.08)}
   .ico{transition:transform .4s var(--ease)}
   .cards li:hover .ico,.rows li:hover .ico{transform:rotate(-6deg) scale(1.06)}
   .foot-nav a{transition:transform .25s var(--ease),color .25s}
@@ -624,7 +804,7 @@ const MOTION = `
   .gallery .pic:hover img,.two .pic:hover img{transform:scale(1.045)}
 }
 @media (hover:none){
-  .cards li:hover,.labels li:hover,.btn:hover,.catalog li:hover{transform:none}
+  .cards li:hover,.labels li:hover,.btn:hover,.catalog>li:hover{transform:none}
 }
 `;
 
@@ -655,4 +835,4 @@ const SCROLL = `
 `;
 
 export const siteCss = (): string =>
-  `${BASE}\n${LIVE_CSS}\n${MOCKUP_CSS}\n${OPS_CSS}\n${MOTION}\n${SCROLL}\n${themeCss()}`;
+  `${BASE}\n${VARIANTS}\n${PRODUCTS}\n${LIVE_CSS}\n${MOCKUP_CSS}\n${OPS_CSS}\n${MOTION}\n${SCROLL}\n${themeCss()}`;

@@ -12,7 +12,7 @@ import {
   type WebsiteSpec,
 } from '@kenyx/shared';
 import { chooseDesign, renderSitePage } from '@kenyx/site';
-import { and, desc, eq, isNotNull, ne } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { z } from 'zod';
 import { audit, metered } from '../context.ts';
@@ -27,8 +27,10 @@ import {
   checkDraft,
   depthProblems,
   normalizePlan,
+  productPictures,
   type CheckContext,
 } from './checks.ts';
+import { assertRenders, demoWarning, generateDemo, wantsDemo, type DemoOutput } from './demo.ts';
 import { NAME_NOT_CONFIRMED, nameNotConfirmed, websiteReadiness } from './extraction.ts';
 import { recentDesigns } from '../services/websites.ts';
 import { inTenant, setJobStage, type JobRun, type Outcome } from './job.ts';
@@ -44,6 +46,8 @@ import {
   PLAN_PROMPT_VERSION,
   planSystem,
   planUser,
+  PRODUCT_IMAGE_PROMPT_VERSION,
+  productImagePrompt,
   repairUser,
 } from './prompts.ts';
 
@@ -65,7 +69,7 @@ interface NewVersion {
   assets: Record<string, string>;
   dataVersion: number;
   warnings: string[];
-  source: 'GENERATED' | 'IMAGE' | 'CONTACT';
+  source: 'GENERATED' | 'IMAGE' | 'CONTACT' | 'DEMO';
   jobId: string | null;
 }
 
@@ -90,6 +94,7 @@ export async function addVersion(tx: Tx, websiteId: string, v: NewVersion): Prom
     .set({
       contentVersion: version,
       templateKey: v.spec.theme.template_key,
+      demo: !!v.spec.demo_app,
       status: 'AWAITING_REVIEW',
       reviewNote: null,
     })
@@ -256,6 +261,8 @@ export async function generateWebsite(
     stage: business.stage,
   };
 
+  // Tokens this generation used for the plan and the content, recorded with the version it made
+  const spent = { inputTokens: 0, outputTokens: 0, calls: 0 };
   const generate = async <T>(
     task: string,
     system: string,
@@ -269,6 +276,9 @@ export async function generateWebsite(
       () => withRetry(() => ai.generate({ task, system, user, schema })),
       (r) => ({ usage: r.usage }),
     );
+    spent.inputTokens += result.usage.inputTokens;
+    spent.outputTokens += result.usage.outputTokens;
+    spent.calls++;
     return result.output;
   };
   /** Runs an AI step once per job and stores its prompt and output. */
@@ -358,7 +368,6 @@ export async function generateWebsite(
     return { output, prompt: `${CONTENT_SYSTEM}\n\n${user}`, validation: problems };
   });
 
-  await stage('VALIDATING_WEBSITE');
   if (!draft.pages.length) {
     throw new ProviderError(
       'permanent',
@@ -370,34 +379,99 @@ export async function generateWebsite(
   // What the AI added is listed to the reviewer from the spec itself (WebsiteDto.suggested).
   const built = buildSpec(draft, plan, check, { phone });
   warnings.push(...built.removed);
-  // The look is chosen in code to differ from the tenant's other websites, above all those of the
-  // same meeting and industry. A regeneration takes a fresh design, different from the current one.
-  const design = await inTenant(run, async (tx) => {
-    const used = await recentDesigns(tx, job.tenantId, businessId, business.meetingSessionId);
-    const current = (await currentVersion(tx, website.id))?.websiteSpecification.design;
-    // The plan's art direction says what suits the business; the variety rules still decide.
-    const prefer = {
-      look: plan.look,
-      palettes: plan.palettes,
-      heroes: plan.heroes,
-      fonts: plan.fonts,
-      motifs: plan.motifs,
-      services: plan.services_style ? [plan.services_style] : [],
-    };
-    return chooseDesign(built.spec.theme.template_key, businessId, used, { avoid: current, prefer });
-  });
-  const spec = websiteSpecSchema.parse({ ...built.spec, design });
-  // The repair round asked for a complete site; say so if the checks still left it short.
-  const short = depthProblems(spec.pages, idea);
-  if (short.length)
-    warnings.push(
-      `The website is shorter than usual: ${short.map((p) => p.replace('site depth: ', '')).join('; ')}.`,
-    );
+
+  // A photo for each product card, in one style, made once the products are known. Only with an
+  // image provider: without one the cards keep their icons and nothing else changes. A failed photo
+  // leaves its card with the icon and never fails the website.
+  if (ctx.providers.image) {
+    const products = productPictures(built.spec, {
+      max: ctx.config.PRODUCT_IMAGE_MAX,
+      idea,
+      taken: plan.images.map((i) => i.asset_key),
+    });
+    if (products.pictures.length) {
+      await stage('GENERATING_IMAGES');
+      for (const p of products.pictures) {
+        const asset = await produceAsset(run, {
+          websiteId: website.id,
+          businessId,
+          assetKey: p.asset_key,
+          prompt: productImagePrompt(p),
+          aspectRatio: '4:3',
+          purpose: 'product card',
+          altText: p.alt,
+          promptVersion: PRODUCT_IMAGE_PROMPT_VERSION,
+        });
+        assets[p.asset_key] = asset.id;
+        if (asset.status === 'FAILED') warnings.push(imageWarning(p.asset_key, asset.safeErrorMessage));
+      }
+      built.spec = products.spec;
+    }
+  }
+
+  await stage('VALIDATING_WEBSITE');
+  // The plan's art direction says what suits the business; the variety rules still decide.
+  const prefer = {
+    look: plan.look,
+    palettes: plan.palettes,
+    heroes: plan.heroes,
+    fonts: plan.fonts,
+    motifs: plan.motifs,
+    services: plan.services_style ? [plan.services_style] : [],
+  };
+
+  // Demo software (an admin panel with sample data), only when the owner needs software. Its failure
+  // never fails the website: the reviewer is told, and can ask for the demo again.
+  let demo: DemoOutput | null = null;
+  if (wantsDemo(business.software)) {
+    try {
+      demo = await generateDemo(run, {
+        businessId,
+        businessName: name,
+        facts,
+        software: business.software!,
+        industry: research.industry,
+        stage: business.stage,
+        dataVersion: business.dataVersion,
+      });
+    } catch (err) {
+      run.assertOwned();
+      ctx.log.warn({ err, jobId: job.id }, 'demo software failed');
+      warnings.push(demoWarning(describeError(err).safe));
+    }
+  }
 
   await stage('CREATING_PREVIEWS');
-  for (const page of spec.pages)
-    renderSitePage({ spec, page: page.slug, basePath: '', assetUrl: () => null });
+  // The look is chosen in code to differ from the tenant's other websites, above all those of the
+  // same meeting and industry. A regeneration takes a fresh design, different from the current one.
+  // Websites are generated at the same time (owners of one meeting, other meetings), so the design is
+  // chosen and stored in one transaction under a lock per organization: each choice sees the ones
+  // made before it. Only database work and code run inside it, no provider call.
   await inTenant(run, async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`website-design:${job.tenantId}`}))`);
+    const used = await recentDesigns(tx, job.tenantId, businessId, business.meetingSessionId);
+    const current = (await currentVersion(tx, website.id))?.websiteSpecification.design;
+    const design = chooseDesign(built.spec.theme.template_key, businessId, used, { avoid: current, prefer });
+    let spec = websiteSpecSchema.parse({ ...built.spec, design });
+    if (demo) {
+      try {
+        const withDemo = websiteSpecSchema.parse({ ...spec, demo_app: demo.app });
+        assertRenders(withDemo);
+        spec = withDemo;
+      } catch (err) {
+        ctx.log.warn({ err, jobId: job.id }, 'demo software could not be drawn');
+        demo = null;
+        warnings.push(demoWarning('it could not be drawn.'));
+      }
+    }
+    // The repair round asked for a complete site; say so if the checks still left it short.
+    const short = depthProblems(spec.pages, idea);
+    if (short.length)
+      warnings.push(
+        `The website is shorter than usual: ${short.map((p) => p.replace('site depth: ', '')).join('; ')}.`,
+      );
+    for (const page of spec.pages)
+      renderSitePage({ spec, page: page.slug, basePath: '', assetUrl: () => null });
     const [done] = await tx
       .select({ id: t.websiteVersions.id })
       .from(t.websiteVersions)
@@ -411,8 +485,22 @@ export async function generateWebsite(
       source: 'GENERATED',
       jobId: job.id,
     });
+    if (demo) {
+      await tx
+        .update(t.businesses)
+        .set({ software: { ...business.software!, requirements: demo.requirements } })
+        .where(eq(t.businesses.id, businessId));
+    }
     await audit(tx, job.tenantId, job.createdByUserId, 'website.generated', 'website', website.id, {
       version,
+      aiCalls: spent.calls,
+      inputTokens: spent.inputTokens,
+      outputTokens: spent.outputTokens,
+      ...(demo && {
+        demoCalls: demo.tokens.calls,
+        demoInputTokens: demo.tokens.inputTokens,
+        demoOutputTokens: demo.tokens.outputTokens,
+      }),
     });
   });
   return warnings;
@@ -429,6 +517,8 @@ interface AssetRequest {
   aspectRatio: string;
   purpose: string;
   altText: string;
+  /** The prompt's version, when it is not the plan's scene prompt */
+  promptVersion?: string;
 }
 
 /** Creates one image at most once per job. A failure is recorded and never blocks the website. */
@@ -438,7 +528,12 @@ async function produceAsset(run: JobRun, request: AssetRequest): Promise<Asset> 
   const row = await inTenant(run, async (tx) => {
     await tx
       .insert(t.generatedAssets)
-      .values({ ...request, tenantId: job.tenantId, jobId: job.id, promptVersion: IMAGE_PROMPT_VERSION })
+      .values({
+        ...request,
+        tenantId: job.tenantId,
+        jobId: job.id,
+        promptVersion: request.promptVersion ?? IMAGE_PROMPT_VERSION,
+      })
       .onConflictDoNothing();
     const [asset] = await tx
       .select()
@@ -720,6 +815,7 @@ export async function runImage(run: JobRun): Promise<Outcome> {
       aspectRatio: previous.aspectRatio,
       purpose: previous.purpose,
       altText: previous.altText,
+      promptVersion: previous.promptVersion,
     });
     if (asset.status !== 'READY') {
       const safeError = asset.safeErrorMessage ?? undefined;

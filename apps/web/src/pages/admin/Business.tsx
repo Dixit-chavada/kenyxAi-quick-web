@@ -1,9 +1,11 @@
 import {
   LIST_FIELDS,
+  requirementsMarkdown,
   SINGLE_FIELDS,
   type BusinessData,
   type BusinessDto,
   type JobDto,
+  type SoftwareNeed,
   type WebsiteDto,
 } from '@kenyx/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,11 +13,12 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Badge, WebsiteBadge } from '../../components/Badge.tsx';
 import { JobNow } from '../../components/Pipeline.tsx';
+import { ShareButton } from '../../components/ShareButton.tsx';
 import { BackLink, Confirm, Failure, Field, Notice, Spinner, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
 
-import { fieldLabel } from '../../lib/labels.ts';
-import { useUser } from '../../lib/session.ts';
+import { dateTime, fieldLabel } from '../../lib/labels.ts';
+import { useCanReview, useUser } from '../../lib/session.ts';
 import { nameUnconfirmed, stageOf } from '../../lib/startup.ts';
 
 export function Business() {
@@ -186,6 +189,7 @@ function Details({
               Open preview
             </Link>
           )}
+          {ready && <ShareButton websiteId={b.website!.id} businessId={b.id} copy />}
           <button
             className="primary"
             disabled={generate.isPending || working}
@@ -231,6 +235,8 @@ function Details({
           <DataForm key={b.dataVersion} b={b} />
         </div>
         <div>
+          <Software b={b} working={working} onJob={onJob} />
+          <WhatsAppSends businessId={b.id} />
           <Sources b={b} />
           <Research b={b} />
           {site.data && <Checks site={site.data} />}
@@ -258,6 +264,122 @@ function Details({
         </div>
       )}
     </>
+  );
+}
+
+const NEEDS: Record<SoftwareNeed, string> = {
+  website: 'Website only',
+  software: 'Software only',
+  both: 'Website and software',
+};
+
+/**
+ * Whether the owner needs software, with their own words, the demo software and the requirement
+ * document. Only the team sees this; the owner sees the demo itself.
+ */
+function Software({ b, working, onJob }: { b: BusinessDto; working: boolean; onJob: (id: string) => void }) {
+  const canReview = useCanReview();
+  const info = b.software ?? null;
+  const change = useAction(async (need: SoftwareNeed) => {
+    const { jobId } = await api.setSoftwareNeed(b.id, need);
+    if (jobId) onJob(jobId);
+  });
+  const again = useAction(async () => onJob((await api.requestDemo(b.id)).jobId));
+  const need = info?.need ?? 'website';
+  const demo = !!b.website?.demo;
+  const download = () => {
+    if (!info) return;
+    const blob = new Blob([requirementsMarkdown(b.name ?? 'Business', info)], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(b.name ?? 'business').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-requirements.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const r = info?.requirements;
+  return (
+    <section className="card software" aria-label="Software need">
+      <h2>Software need</h2>
+      <div className="row">
+        <Field label="What the owner needs">
+          <select
+            value={need}
+            disabled={!canReview || change.isPending || working}
+            onChange={(e) => change.mutate(e.target.value as SoftwareNeed)}
+          >
+            {(Object.keys(NEEDS) as SoftwareNeed[]).map((n) => (
+              <option key={n} value={n}>
+                {NEEDS[n]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <p className="muted">
+        {!info
+          ? 'Not read from this interview. Choose software to make demo software for the website.'
+          : info.source === 'admin'
+            ? 'Set by a person.'
+            : info.confidence
+              ? `Read from the interview, ${info.confidence} confidence.`
+              : 'Nothing in the interview pointed to software.'}{' '}
+        {need !== 'website' && 'The owner gets demo software with sample data next to the website.'}
+      </p>
+      {info && info.evidence.length > 0 && (
+        <ul className="bullets quotes">
+          {info.evidence.map((e) => (
+            <li key={e.quote}>
+              <q>{e.quote}</q> <small className="muted">{e.value}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+      {need !== 'website' && b.website && (
+        <div className="actions">
+          {demo && (
+            <a
+              className="button"
+              href={`/api/websites/${b.website.id}/preview/app/dashboard`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open demo software
+            </a>
+          )}
+          {canReview && (
+            <button disabled={again.isPending || working} onClick={() => again.mutate()}>
+              {demo ? 'Make the demo again' : 'Make demo software'}
+            </button>
+          )}
+        </div>
+      )}
+      <Failure error={change.error ?? again.error} />
+      {r && need !== 'website' && (
+        <details className="requirements">
+          <summary>Requirement document</summary>
+          {[
+            ['The problem', r.problems],
+            ['Proposed modules', r.modules.map((m) => `${m.name}: ${m.summary}`)],
+            ['Users and roles', r.roles.map((u) => `${u.role}: ${u.access}`)],
+            ['Priorities', r.priorities],
+            ['Nice to have', r.niceToHave],
+          ].map(([title, items]) => (
+            <div key={title as string}>
+              <h3>{title as string}</h3>
+              <ul className="bullets">
+                {(items as string[]).map((i) => (
+                  <li key={i}>{i}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <button className="quiet" onClick={download}>
+            Download as Markdown
+          </button>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -385,6 +507,41 @@ function DataForm({ b }: { b: BusinessDto }) {
         Save corrections
       </button>
     </form>
+  );
+}
+
+const WA_STATUS: Record<string, string> = {
+  queued: 'Sending',
+  sent: 'Sent',
+  delivered: 'Delivered',
+  read: 'Read',
+  failed: 'Failed',
+};
+
+/** The latest website links sent from the WhatsApp Business number, with what WhatsApp reported. */
+function WhatsAppSends({ businessId }: { businessId: string }) {
+  const sends = useQuery({
+    queryKey: ['business-whatsapp', businessId],
+    queryFn: () => api.businessWhatsApp(businessId),
+  });
+  if (!sends.data?.length) return null;
+  return (
+    <section className="card">
+      <h2>Sent on WhatsApp</h2>
+      <ul className="rows">
+        {sends.data.map((m) => (
+          <li key={m.id}>
+            <span>{m.to}</span>
+            <Badge
+              tone={m.status === 'failed' ? 'bad' : m.status === 'queued' ? 'busy' : 'ok'}
+              text={WA_STATUS[m.status] ?? m.status}
+            />
+            <span className="muted small">{dateTime(m.createdAt)}</span>
+            {m.errorMessage && <p className="muted small">{m.errorMessage}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

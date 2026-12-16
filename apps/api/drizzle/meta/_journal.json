@@ -50,6 +50,27 @@
       "when": 1797233412100,
       "tag": "0006_startup_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797385999403,
+      "tag": "0007_website_shares",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797400619072,
+      "tag": "0008_whatsapp_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797411419359,
+      "tag": "0009_demo_software",
+      "breakpoints": true
     }
   ]
 }
