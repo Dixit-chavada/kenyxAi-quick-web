@@ -138,6 +138,59 @@ test.describe('with speech-to-text', () => {
     await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
     expect(problems).toEqual([]);
   });
+
+  // Pictures of every state of the quick page, signed in, at a phone's width and a desktop's (only
+  // with SHOTS): at rest, listening (the bars follow Chromium's fake microphone), recognising (the
+  // answer held back a moment), the typed form, and the microphone again after ×.
+  test('the quick page in every state, at 390 and 1440', async ({ page }) => {
+    test.skip(!process.env.SHOTS, 'pictures only');
+    await signUp(page, 'Pictures');
+    let hold = false;
+    await page.route('**/api/leads/voice*', async (route) => {
+      if (hold) await new Promise((r) => setTimeout(r, 2500));
+      await route.continue();
+    });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/leads/new');
+      const mic = page.getByRole('button', { name: 'Say the name and number' });
+      await expect(mic).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Account' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'New meeting' })).toHaveCount(0);
+      const box = async () => (await mic.boundingBox())!;
+      const rest = await box();
+      await shot(page, `idle-${width}`);
+
+      await mic.click();
+      await expect(page.getByText('Listening… tap to stop')).toBeVisible();
+      await page.waitForTimeout(1200);
+      // The microphone does not move between states
+      expect(await page.getByRole('button', { name: 'Stop' }).boundingBox()).toEqual(rest);
+      await shot(page, `listening-${width}`);
+      hold = true;
+      await page.getByRole('button', { name: 'Stop' }).click();
+      await expect(page.getByText('Recognising')).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${process.env.SHOTS}/recognising-${width}.png`, fullPage: true });
+      hold = false;
+      const card = page.getByRole('form', { name: 'Check and save' });
+      await expect(card).toBeVisible();
+      await shot(page, `heard-${width}`);
+      await card.getByRole('button', { name: 'Discard' }).click();
+
+      await page.getByRole('button', { name: 'Type instead' }).click();
+      await shot(page, `typed-empty-${width}`);
+      await page.getByRole('textbox', { name: 'Name' }).fill('Ramesh Patel');
+      await page.getByRole('textbox', { name: 'Mobile number' }).fill('98765 43210');
+      await shot(page, `typed-${width}`);
+      await page.getByRole('textbox', { name: 'Name' }).fill('');
+      await page.getByRole('textbox', { name: 'Mobile number' }).fill('');
+      await page.getByRole('button', { name: 'Close quick lead' }).click();
+      await expect(mic).toBeVisible();
+      await expect(page).toHaveURL(/\/leads\/new$/);
+      await shot(page, `closed-to-mic-${width}`);
+    }
+  });
 });
 
 test.describe('without speech-to-text', () => {

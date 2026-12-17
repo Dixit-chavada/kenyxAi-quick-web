@@ -41,6 +41,15 @@ meeting** and no account menu; every other client page keeps both.
    person. It never shows the name or number, and there is no list of saved leads on the page: the
    phone may be handed around at an expo. Saved leads are on **Leads**.
 
+What the microphone shows (`components/VoiceViz.tsx`): at rest it breathes, with slow rings spreading
+from it. While listening a waveform of 28 bars and red rings follow the loudness of the microphone
+(Web Audio `AnalyserNode` on the stream being recorded, read each animation frame and let go on stop,
+Cancel and leaving the page; nothing of it is recorded or sent), a ring around the button counts down
+the 15 seconds, and after about three seconds without sound it says "Can’t hear you, speak closer".
+After stop a wave runs across the bars with "Recognising…"; what was heard comes in with a check. With
+reduced motion the bars stay still and there are no rings. Every state keeps the same size, so nothing
+moves.
+
 The Mobile number field (typed form and **Edit**) is masked: `+91` is shown fixed in front, only
 digits are taken, shown as `98765 43210`, ten at most. A pasted, filled-in or heard number loses its
 spaces, dashes and brackets and a leading `+91`, `0091`, `91` (twelve digits) or `0`; what does not
