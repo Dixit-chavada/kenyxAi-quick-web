@@ -122,7 +122,8 @@ another. Now:
 ## Tenant isolation
 
 Requests run under a PostgreSQL role restricted by row-level security to the tenant of the signed-in user.
-Queries filter by tenant as well. The tenant never comes from the client. Operators see only their own meetings.
+Queries filter by tenant as well. The tenant never comes from the client. Operators see only their own meetings
+and the quick leads they saved ([leads.md](leads.md)); nothing about leads is public.
 
 ## API differences from the specification
 

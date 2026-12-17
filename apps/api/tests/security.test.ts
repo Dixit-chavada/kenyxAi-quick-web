@@ -226,6 +226,6 @@ describe('configuration', () => {
   it('can close public sign-up', async () => {
     const closed = { ...h.ctx, config: { ...h.ctx.config, ALLOW_SIGNUP: false } };
     const account = { organization: 'x', name: 'x', email: 'x@example.com', password: 'x'.repeat(12) };
-    await expect(signUp(closed, account)).rejects.toThrow(/cannot be created/);
+    await expect(signUp(closed, account)).rejects.toThrow(/can't be created here/);
   });
 });

@@ -1,9 +1,20 @@
 import type {
+  AiAccountDto,
+  AiAccountsDto,
+  AiProvider,
   AuditDto,
   BusinessData,
   BusinessDto,
   FeaturesDto,
   JobDto,
+  LeadDto,
+  LeadSaveResult,
+  LeadsSummaryDto,
+  LeadStatus,
+  LeadVoiceResult,
+  QuickLeadLinkDto,
+  QuickLinkInfoDto,
+  QuickLinkSaveResult,
   OwnerSection,
   PublishingDto,
   QueueDto,
@@ -199,6 +210,8 @@ export const api = {
     post<{ jobId: string | null }>(`/businesses/${businessId}/details`, values),
   generate: (businessId: string, assetKey: string | null = null) =>
     post<{ jobId: string }>(`/businesses/${businessId}/website/generate`, { assetKey }),
+  /** Makes again only the photos of the website that could not be made; the content stays. */
+  makePhotos: (businessId: string) => post<{ jobId: string }>(`/businesses/${businessId}/website/photos`),
   website: (id: string) => get<WebsiteDto>(`/websites/${id}`),
   /** A link to send the owner: the public address once published, otherwise a preview link that expires. */
   shareWebsite: (id: string) => post<ShareLinkDto>(`/websites/${id}/share`),
@@ -223,5 +236,75 @@ export const api = {
   queue: () => get<QueueDto>('/admin/queue'),
   usage: () => get<UsageDto[]>('/admin/usage'),
   audit: () => get<AuditDto[]>('/admin/audit'),
+
+  // Quick leads: name and number when every recorder is busy
+  leads: (f: { status?: LeadStatus; search?: string; event?: string } = {}) =>
+    get<LeadDto[]>(`/leads${leadQuery(f)}`),
+  leadsSummary: () => get<LeadsSummaryDto>('/leads/summary'),
+  /** The address of the CSV download of the same leads */
+  leadsCsvUrl: (f: { status?: LeadStatus; search?: string; event?: string } = {}) =>
+    `/api/leads/export.csv${leadQuery(f)}`,
+  saveLead: (b: {
+    name: string;
+    phone: string;
+    event?: string | null;
+    source?: 'typed' | 'voice';
+    /** The voice note it was said in, kept with the lead */
+    noteId?: string | null;
+  }) => post<LeadSaveResult>('/leads', b),
+  /**
+   * A voice note heard as name and number, to fill the form. The audio is kept (noteId) for the lead;
+   * the lead itself is saved only by saveLead. When voice is not available the error's details carry
+   * the noteId too.
+   */
+  leadVoice: (audio: Blob, mimeType: string) =>
+    post<LeadVoiceResult>(`/leads/voice?mimeType=${encodeURIComponent(mimeType)}`, audio),
+  /** Removes a voice note never saved with a lead, audio included (Quick lead closed or Discard). */
+  discardLeadVoice: (noteId: string) => del(`/leads/voice/${noteId}`),
+  updateLead: (id: string, b: { status: LeadStatus }) => patch<LeadDto>(`/leads/${id}`, b),
+  deleteLead: (id: string) => del(`/leads/${id}`),
+  /** The organization's Quick lead link (administrators): null when there is none */
+  quickLeadLink: () => get<{ link: QuickLeadLinkDto | null }>('/leads/quick-link').then((r) => r.link),
+  /** Makes the link, or replaces it: the one before stops working at once */
+  rotateQuickLeadLink: () => post<QuickLeadLinkDto>('/leads/quick-link'),
+  disableQuickLeadLink: () => del('/leads/quick-link'),
+  // Through the Quick lead link, without signing in: the token is the whole permission. A null token
+  // is a device that opened the link before (/leads/new): its httpOnly cookie stands for the token.
+  quickLink: (token: string) => get<QuickLinkInfoDto>(quickPath(token)),
+  /** The link this device opened before, if it still works (401/404/410 otherwise) */
+  quickDevice: () => get<QuickLinkInfoDto>(quickPath(null)),
+  /** Forget this device: its cookie is removed; the link keeps working elsewhere */
+  forgetQuickDevice: () => del(quickPath(null)),
+  quickLinkVoice: (token: string | null, audio: Blob, mimeType: string) =>
+    post<LeadVoiceResult>(`${quickPath(token)}/voice?mimeType=${encodeURIComponent(mimeType)}`, audio),
+  quickLinkSave: (
+    token: string | null,
+    b: {
+      name: string;
+      phone: string;
+      event?: string | null;
+      source?: 'typed' | 'voice';
+      noteId?: string | null;
+      /** Never shown: a person leaves it empty */
+      website?: string;
+    },
+  ) => post<QuickLinkSaveResult>(`${quickPath(token)}/leads`, b),
+  quickLinkDiscard: (token: string | null, noteId: string) => del(`${quickPath(token)}/voice/${noteId}`),
+  startInterview: (id: string) => post<{ meetingId: string }>(`/leads/${id}/interview`),
+
+  // Settings > AI accounts (administrators)
+  aiAccounts: () => get<AiAccountsDto>('/admin/ai-accounts'),
+  /** One very cheap call to the provider; at most once in 30 seconds per account */
+  checkAiAccount: (provider: AiProvider) => post<AiAccountDto>(`/admin/ai-accounts/${provider}/check`),
 };
 export type Api = typeof api;
+
+/** The Quick lead link's routes: by token, or (null) by this device's cookie */
+function quickPath(token: string | null): string {
+  return token === null ? '/quick/device' : `/quick/${encodeURIComponent(token)}`;
+}
+
+function leadQuery(f: Record<string, string | undefined>): string {
+  const q = new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => !!e[1]));
+  return q.size ? `?${q}` : '';
+}

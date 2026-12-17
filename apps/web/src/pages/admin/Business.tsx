@@ -19,6 +19,7 @@ import { JobNow } from '../../components/Pipeline.tsx';
 import { ShareButton } from '../../components/ShareButton.tsx';
 import { Confirm, Failure, Field, Notice, Spinner, useAction } from '../../components/ui.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
+import { PhotosNotice } from '../../components/PhotosNotice.tsx';
 import { api } from '../../lib/api.ts';
 import { useBackState } from '../../lib/back.ts';
 
@@ -247,6 +248,7 @@ function Details({
           The details changed after the website was made. Regenerate it to use them.
         </Notice>
       )}
+      {site.data && !working && <PhotosNotice site={site.data} busy={working} onJob={onJob} />}
       <BusinessName key={`${b.dataVersion}|${b.name}`} b={b} />
       {b.reviewRequired && (
         <div className="check-points">

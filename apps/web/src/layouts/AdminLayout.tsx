@@ -1,6 +1,18 @@
-import { Activity, ArrowLeft, ChevronDown, Globe, House, Plus, Rows3, Users } from 'lucide-react';
+import {
+  Activity,
+  ArrowLeft,
+  ChevronDown,
+  Globe,
+  House,
+  Plus,
+  Rows3,
+  Settings,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { AiAccountsBanner } from '../components/AiAccountsBanner.tsx';
 import { PageTitle, type Heading } from '../lib/pageTitle.ts';
 import { useUser } from '../lib/session.ts';
 import { PageBoundary, RecordingLink, SignOut } from './Session.tsx';
@@ -9,8 +21,10 @@ const SECTIONS = [
   { to: '/admin', name: 'Overview', Icon: House },
   { to: '/admin/meetings', name: 'Meetings', Icon: Rows3 },
   { to: '/admin/publishing', name: 'Publishing', Icon: Globe },
+  { to: '/admin/leads', name: 'Leads', Icon: UserPlus },
   { to: '/admin/team', name: 'Team', Icon: Users, adminOnly: true },
   { to: '/admin/system', name: 'System', Icon: Activity, adminOnly: true },
+  { to: '/admin/settings', name: 'Settings', Icon: Settings, adminOnly: true },
 ];
 
 /** The section a path belongs to: businesses are reached from meetings, websites from publishing. */
@@ -146,6 +160,7 @@ export function AdminLayout() {
             <UserMenu />
           </div>
         </div>
+        {me.role === 'ADMIN' && !pathname.startsWith('/admin/settings') && <AiAccountsBanner />}
         <PageTitle value={setHeading}>
           <PageBoundary key={pathname}>
             <Outlet />

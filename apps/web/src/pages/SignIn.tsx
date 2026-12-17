@@ -1,11 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { Failure, Field, useAction } from '../components/ui.tsx';
+import { Link } from 'react-router-dom';
+import { Failure, Field, Spinner, useAction } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 
-export function SignIn() {
+/**
+ * Sign in, and "Create a new organization" only when public sign-up is on (ALLOW_SIGNUP, off by
+ * default). `signup` is the /signup address: the new-organization form when sign-up is on, otherwise
+ * a short note with the way back to Sign in.
+ */
+export function SignIn({ signup = false }: { signup?: boolean }) {
   const features = useQuery({ queryKey: ['features'], queryFn: api.features });
-  const [create, setCreate] = useState(false);
+  const [create, setCreate] = useState(signup);
   const submit = useAction((form: FormData) => {
     const v = (k: string) => String(form.get(k) ?? '');
     const login = { email: v('email'), password: v('password') };
@@ -17,6 +23,9 @@ export function SignIn() {
     e.preventDefault();
     submit.mutate(new FormData(e.currentTarget));
   };
+  if (signup && features.isPending) return <Spinner page />;
+  // Off, or not known to be on: nothing to fill in.
+  if (signup && !features.data?.signupOpen) return <SignupClosed />;
   return (
     // A plain, still page: no drawing or coloured light before signing in.
     <main className="signin">
@@ -61,6 +70,25 @@ export function SignIn() {
           {create ? 'I already have an account' : 'Create a new organization'}
         </button>
       )}
+    </main>
+  );
+}
+
+function SignupClosed() {
+  return (
+    <main className="signin">
+      <div className="headline">
+        <h1>
+          <img src="/icon-192.png" alt="KenyxAI" width={56} height={56} />
+          <span>New organization</span>
+        </h1>
+      </div>
+      <div className="box">
+        <p>New organizations can't be created here. Ask your administrator to add you.</p>
+        <Link className="button primary wide" to="/">
+          Sign in
+        </Link>
+      </div>
     </main>
   );
 }

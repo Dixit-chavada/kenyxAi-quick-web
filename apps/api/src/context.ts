@@ -1,4 +1,5 @@
 import type { Role } from '@kenyx/shared';
+import { noteCall } from './ai-status.ts';
 import type { AudioTools } from './audio.ts';
 import type { Config } from './config.ts';
 import type { Database, Tx } from './db/index.ts';
@@ -83,6 +84,8 @@ export async function recordUsage(
   } catch (err) {
     ctx.log.error({ err, operation: target.operation }, 'could not record provider usage');
   }
+  // The AI account answered: it works (Settings > AI accounts). Failures are read in `metered`.
+  if (success) await noteCall(ctx.db, ctx.log, provider.name, { ok: true });
 }
 
 /** Runs a provider call and records what it used, whether it worked or not. */
@@ -102,6 +105,8 @@ export async function metered<T>(
     return result;
   } catch (err) {
     await record(false, {});
+    // Out of credit, key refused or too many requests, for Settings > AI accounts. Never throws.
+    await noteCall(ctx.db, ctx.log, provider.name, { ok: false, err });
     throw err;
   }
 }

@@ -34,7 +34,12 @@ export class ProviderError extends Error {
 }
 
 /** Where credit for a provider is added, as people know it. */
-const ACCOUNT: Record<string, string> = { Claude: 'Anthropic', OpenAI: 'OpenAI' };
+const ACCOUNT: Record<string, string> = {
+  Claude: 'Anthropic',
+  OpenAI: 'OpenAI',
+  'OpenAI Images': 'OpenAI',
+  Gemini: 'Google AI',
+};
 
 export function providerHttpError(provider: string, status: number, body: string): ProviderError {
   const technical = `${provider} HTTP ${status}: ${body.slice(0, 500)}`;
@@ -42,7 +47,9 @@ export function providerHttpError(provider: string, status: number, body: string
   // OpenAI 429 with insufficient_quota).
   if (
     status === 402 ||
-    /credit balance is too low|insufficient_quota|exceeded your current quota|billing_hard_limit/i.test(body)
+    /credit balance is too low|insufficient_quota|credit_balance_exhausted|billing_not_active|exceeded your current quota|billing_hard_limit/i.test(
+      body,
+    )
   ) {
     return new ProviderError(
       'config',

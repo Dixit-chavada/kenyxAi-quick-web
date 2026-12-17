@@ -37,10 +37,13 @@ export function ClientLayout() {
   const { pathname } = useLocation();
   const me = useUser();
   const mood = useMood();
+  /** Quick lead is for saving a lead fast: only the logo (which leads home) in its header */
+  const quick = pathname === '/leads/new';
   return (
     <>
       <Aurora />
-      <Backdrop mood={mood} />
+      {/* Quick lead is a plain, quiet form: no moving threads behind it */}
+      {!quick && <Backdrop mood={mood} />}
       <header className="top">
         <Link to="/">
           <img src="/logo-horizontal.png" alt="KenyxAI" className="logo" />
@@ -48,24 +51,29 @@ export function ClientLayout() {
         <div className="top-end">
           <RecordingLink />
           {/* useMood follows the recorder, so this updates; hidden while recording, so starting changes nothing here */}
-          {pathname !== '/' && !recorder.busy && (
+          {pathname !== '/' && !quick && !recorder.busy && (
             <Link className="button quiet" to="/">
               <Plus size={18} aria-hidden /> New meeting
             </Link>
           )}
-          <button className="account" popoverTarget="account" aria-label="Account">
-            {me.name.trim().charAt(0).toUpperCase()}
-          </button>
-          <div className="account-menu" id="account" popover="auto">
-            <p>
-              <strong>{me.name}</strong>
-              <span>{me.organization}</span>
-            </p>
-            <Link className="button quiet" to="/admin">
-              Admin panel
-            </Link>
-            <SignOut />
-          </div>
+          {/* The account menu (and signing out) is on every other page, one tap away through the logo */}
+          {!quick && (
+            <>
+              <button className="account" popoverTarget="account" aria-label="Account">
+                {me.name.trim().charAt(0).toUpperCase()}
+              </button>
+              <div className="account-menu" id="account" popover="auto">
+                <p>
+                  <strong>{me.name}</strong>
+                  <span>{me.organization}</span>
+                </p>
+                <Link className="button quiet" to="/admin">
+                  Admin panel
+                </Link>
+                <SignOut />
+              </div>
+            </>
+          )}
         </div>
       </header>
       <main id="main" className="page" tabIndex={-1}>

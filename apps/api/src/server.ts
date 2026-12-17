@@ -22,7 +22,9 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Actor, AppContext } from './context.ts';
+import { aiAccountRoutes } from './ai-accounts-routes.ts';
 import { AppError } from './errors.ts';
+import { leadRoutes } from './leads-routes.ts';
 import { LIVE_MAX_MESSAGE, LiveHub, type LiveRequest } from './live/hub.ts';
 import type { LiveOptions } from './live/session.ts';
 import { featureStatus } from './providers/index.ts';
@@ -188,6 +190,8 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     });
 
   app.post('/api/auth/signup', limit(10, '1 hour'), async (req, reply) => {
+    // Closed sign-up answers the same whatever was sent, before reading the form.
+    auth.assertSignupOpen(ctx);
     const body = z.object({ organization: name, name, email, password }).parse(req.body);
     signIn(reply, await auth.signUp(ctx, body));
     return { ok: true };
@@ -525,6 +529,10 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     const jobId = await websites.requestGeneration(ctx, actor, idParams.parse(req.params).id, assetKey);
     return reply.status(202).send({ jobId });
   });
+  app.post('/api/businesses/:id/website/photos', limit(10), async (req, reply) => {
+    const jobId = await websites.requestPhotos(ctx, await actorOf(req), idParams.parse(req.params).id);
+    return reply.status(202).send({ jobId });
+  });
   app.get('/api/websites/:id', async (req) =>
     websites.websiteDetail(ctx, await actorOf(req), idParams.parse(req.params).id),
   );
@@ -784,6 +792,14 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
   app.get('/api/admin/usage', async (req) => websites.usageSummary(ctx, await actorOf(req, 'ADMIN')));
   app.get('/api/admin/audit', async (req) => websites.listAudit(ctx, await actorOf(req, 'ADMIN')));
 
+  // ---------- Quick leads: name and number when every recorder is busy, and the Quick lead link ----------
+
+  leadRoutes(app, ctx, actorOf);
+
+  // ---------- Settings: the AI accounts (OpenAI, Anthropic), for administrators ----------
+
+  aiAccountRoutes(app, ctx, actorOf);
+
   // ---------- The web application ----------
 
   const webRoot = options.webRoot && resolve(options.webRoot);
@@ -794,8 +810,13 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
   }
   app.setNotFoundHandler((req, reply) => {
     const isPage = req.method === 'GET' && !/^\/(api|sites|site-assets|assets|s)(\/|$)/.test(req.url);
+    // The Quick lead link's page: never indexed, never cached
+    if (page && isPage && req.url.startsWith('/q/')) reply.header('x-robots-tag', 'noindex, nofollow');
     if (page && isPage)
-      return reply.type('text/html; charset=utf-8').header('cache-control', 'no-cache').send(page);
+      return reply
+        .type('text/html; charset=utf-8')
+        .header('cache-control', req.url.startsWith('/q/') ? 'no-store' : 'no-cache')
+        .send(page);
     return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
   });
   return app;

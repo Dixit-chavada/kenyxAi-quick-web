@@ -12,7 +12,7 @@ import {
   type WebsiteSpec,
 } from '@kenyx/shared';
 import { chooseDesign, renderSitePage } from '@kenyx/site';
-import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { z } from 'zod';
 import { audit, metered } from '../context.ts';
@@ -521,6 +521,7 @@ export async function generateWebsite(
       const design = chooseDesign(built.spec.theme.template_key, businessId, used, {
         avoid: current,
         prefer,
+        industry: tradeWords(business),
       });
       let spec = websiteSpecSchema.parse({ ...built.spec, design });
       if (demo) {
@@ -587,6 +588,14 @@ async function settleAll<T>(list: Promise<T>[]): Promise<T[]> {
   const failed = results.find((r) => r.status === 'rejected');
   if (failed) throw failed.reason;
   return results.map((r) => (r as PromiseFulfilledResult<T>).value);
+}
+
+/** What the business does, in the owner's words, for colours that suit the trade (chooseDesign). */
+function tradeWords(business: Business): string {
+  const d = business.structuredData;
+  return [business.industry, d.industry, d.description, ...d.products_services.slice(0, 12)]
+    .filter((s): s is string => !!s)
+    .join('. ');
 }
 
 const imageWarning = (key: string, reason: string | null) =>
@@ -899,7 +908,8 @@ export async function runWebsite(run: JobRun): Promise<Outcome> {
 /** Regenerates one image and adds a version that uses it. The old image stays if this fails. */
 export async function runImage(run: JobRun): Promise<Outcome> {
   const { job } = run;
-  const key = job.assetKey!;
+  if (!job.assetKey) return runFailedPhotos(run);
+  const key = job.assetKey;
   await setJobStage(run, 'GENERATING_IMAGES');
   const { website, version, previous } = await inTenant(run, async (tx) => {
     const [website] = await tx.select().from(t.websites).where(eq(t.websites.businessId, job.businessId!));
@@ -934,6 +944,75 @@ export async function runImage(run: JobRun): Promise<Outcome> {
         jobId: job.id,
       });
       await audit(tx, job.tenantId, job.createdByUserId, 'website.image_regenerated', 'website', website.id);
+    });
+  }
+  await setJobStage(run, 'AWAITING_REVIEW');
+  return { status: 'COMPLETED', retry: false };
+}
+
+/**
+ * Makes again every photo of the current version that could not be made (no credit, a busy service),
+ * with the prompts they had, and adds one version that uses those that now worked. Nothing else of the
+ * website changes; photos that fail again keep their art and their note.
+ */
+async function runFailedPhotos(run: JobRun): Promise<Outcome> {
+  const { job } = run;
+  await setJobStage(run, 'GENERATING_IMAGES');
+  const { website, version, failed } = await inTenant(run, async (tx) => {
+    const [website] = await tx.select().from(t.websites).where(eq(t.websites.businessId, job.businessId!));
+    const version = website && (await currentVersion(tx, website.id));
+    if (!website || !version) throw notFound('Website');
+    const ids = Object.values(version.assets);
+    const failed = ids.length
+      ? await tx
+          .select()
+          .from(t.generatedAssets)
+          .where(and(inArray(t.generatedAssets.id, ids), eq(t.generatedAssets.status, 'FAILED')))
+      : [];
+    return { website, version, failed };
+  });
+  if (version.jobId !== job.id && failed.length) {
+    const made = await Promise.all(
+      failed.map((previous) =>
+        produceAsset(run, {
+          websiteId: website.id,
+          businessId: previous.businessId,
+          assetKey: previous.assetKey,
+          prompt: previous.prompt,
+          aspectRatio: previous.aspectRatio,
+          purpose: previous.purpose,
+          altText: previous.altText,
+          promptVersion: previous.promptVersion,
+        }),
+      ),
+    );
+    const ready = made.filter((a) => a.status === 'READY');
+    if (!ready.length) {
+      const safeError = made[0]?.safeErrorMessage ?? undefined;
+      return { status: 'FAILED', retry: false, errorCode: 'IMAGE_FAILED', safeError };
+    }
+    const keys = new Set(ready.map((a) => a.assetKey));
+    await inTenant(run, async (tx) => {
+      await addVersion(tx, website.id, {
+        spec: version.websiteSpecification,
+        assets: { ...version.assets, ...Object.fromEntries(ready.map((a) => [a.assetKey, a.id])) },
+        dataVersion: version.dataVersion,
+        warnings: version.warnings.filter((w) => ![...keys].some((k) => w.startsWith(`Image “${k}”`))),
+        source: 'IMAGE',
+        jobId: job.id,
+      });
+      await audit(
+        tx,
+        job.tenantId,
+        job.createdByUserId,
+        'website.photos_regenerated',
+        'website',
+        website.id,
+        {
+          made: ready.length,
+          failed: made.length - ready.length,
+        },
+      );
     });
   }
   await setJobStage(run, 'AWAITING_REVIEW');

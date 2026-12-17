@@ -8,6 +8,7 @@ import { App } from './App.tsx';
 import { ApiError } from './lib/api.ts';
 import { GLOW } from './lib/glow.ts';
 import './styles.css';
+import './settings.css';
 
 const client = new QueryClient({
   defaultOptions: {

@@ -7,6 +7,7 @@ import { ClientLayout } from '../src/layouts/ClientLayout.tsx';
 import { api } from '../src/lib/api.ts';
 import { UserContext } from '../src/lib/session.ts';
 import { MeetingPage } from '../src/pages/Meeting.tsx';
+import { QuickLead } from '../src/pages/QuickLead.tsx';
 import { Website } from '../src/pages/Website.tsx';
 
 const meeting = {
@@ -57,6 +58,7 @@ const open = (path: string) =>
             <Route element={<ClientLayout />}>
               <Route path="/meetings/:id" element={<MeetingPage />} />
               <Route path="/websites/:id" element={<Website />} />
+              <Route path="/leads/new" element={<QuickLead />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -107,4 +109,28 @@ it('shows the last known state beside a lost connection, until a request succeed
   expect(screen.getByText('Two owners')).toBeTruthy();
   await act(() => client.refetchQueries({ queryKey: ['meeting', 'm1'] }));
   await waitFor(() => expect(screen.queryByText(/Connection lost/)).toBeNull());
+});
+
+// Quick lead is for saving a lead fast: only the logo (which leads home) in its header, no New
+// meeting and no account menu; every other client page keeps both.
+it('shows New meeting and the account menu on client pages, but not on Quick lead', async () => {
+  open('/meetings/m1');
+  await screen.findByText('Two owners');
+  expect(screen.getByRole('link', { name: 'New meeting' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Account' })).toBeTruthy();
+  cleanup();
+
+  open('/websites/w1');
+  await screen.findByRole('heading', { name: 'ABC Valves' });
+  expect(screen.getByRole('link', { name: 'New meeting' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Account' })).toBeTruthy();
+  cleanup();
+
+  open('/leads/new');
+  await screen.findByRole('heading', { level: 1, name: 'Quick lead' });
+  expect(screen.queryByRole('link', { name: 'New meeting' })).toBeNull();
+  expect(screen.getByRole('img', { name: 'KenyxAI' }).closest('a')!.getAttribute('href')).toBe('/');
+  expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Event' })).toBeNull();
 });

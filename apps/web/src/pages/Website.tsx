@@ -6,6 +6,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { WebsiteBadge } from '../components/Badge.tsx';
 import { Mark } from '../components/Mark.tsx';
 import { NameBlocker } from '../components/NameBlocker.tsx';
+import { PhotosNotice } from '../components/PhotosNotice.tsx';
 import { ShareButton } from '../components/ShareButton.tsx';
 import { Dialog, Failure, Field, Notice, Spinner, useAction } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
@@ -464,6 +465,7 @@ function Images({ site }: { site: WebsiteDto }) {
         AI-generated illustrations. They do not show the real business, staff or products.
       </p>
       <Failure error={again.error} calm />
+      <PhotosNotice site={site} />
       <ul className="images">
         {site.assets.map((a) => (
           <li key={a.id}>

@@ -1,0 +1,300 @@
+/* Settings > AI accounts, and the banner about them on the admin pages. Tokens from styles.css. */
+
+.ai-accounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: var(--s4);
+  align-items: start;
+}
+.ai-card {
+  --accent: var(--edge);
+  display: grid;
+  gap: var(--s4);
+  min-width: 0;
+  padding: var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-r);
+  background: var(--paper);
+  box-shadow:
+    inset 0 3px 0 var(--accent),
+    var(--panel-shadow);
+}
+.ai-card.ok {
+  --accent: #2fae6c;
+}
+.ai-card.bad {
+  --accent: var(--bad);
+}
+.ai-card.wait {
+  --accent: #e0a100;
+}
+.ai-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s3);
+}
+.ai-card-head h2 {
+  font-size: var(--t-lg);
+}
+.ai-card-head p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ai-card-head code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--tint);
+}
+.ai-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--plain-soft);
+  color: var(--muted);
+}
+.ai-card.ok .ai-icon {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.ai-card.bad .ai-icon {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.ai-card.wait .ai-icon {
+  background: var(--wait-soft);
+  color: var(--wait);
+}
+.ai-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-md);
+  background: var(--plain-soft);
+}
+.ai-status.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.ai-status.bad {
+  background: var(--bad-soft);
+  color: #7c101c;
+}
+.ai-status.wait {
+  background: var(--wait-soft);
+  color: var(--wait);
+}
+.ai-status > svg {
+  margin-top: 1px;
+}
+.ai-status > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-status p {
+  margin: 0;
+}
+.ai-status-line {
+  font-size: var(--t-lg);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.ai-status a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  color: inherit;
+  font-weight: 700;
+}
+.ai-limits {
+  display: grid;
+  gap: var(--s2);
+}
+.ai-limits h3 {
+  margin: 0;
+}
+.ai-limits dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: var(--s2);
+  margin: 0;
+}
+.ai-limits dl > div {
+  padding: var(--s2) var(--s3);
+  border-radius: 12px;
+  background: var(--tint);
+}
+.ai-limits dt {
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+.ai-limits dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ai-limits dd small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.ai-limits p {
+  margin: 0;
+}
+.ai-card h3 {
+  margin: 0 0 var(--s1);
+  font-size: var(--t-sm);
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ai-uses ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ai-uses li {
+  padding: 4px 12px;
+  border-radius: var(--r-full);
+  background: var(--tint);
+  font-size: var(--t-sm);
+}
+.ai-spend {
+  display: grid;
+  gap: var(--s2);
+}
+.ai-spend p,
+.ai-spend h3 {
+  margin: 0;
+}
+.ai-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2);
+  margin: 0;
+}
+.ai-figures > div {
+  min-width: 0;
+  padding: var(--s3);
+  border-radius: 12px;
+  background: var(--tint);
+}
+.ai-figures dt {
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+.ai-figures dd {
+  margin: 2px 0 0;
+  font-size: var(--t-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ai-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.ai-check p {
+  flex: 1 1 200px;
+  margin: 0;
+}
+.ai-check button {
+  white-space: nowrap;
+}
+.ai-check .spin {
+  animation: turn 0.9s linear infinite;
+}
+.ai-footnote {
+  margin: 0;
+}
+
+/* The banner at the top of the admin pages */
+.ai-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+  padding: var(--s3) var(--s3) var(--s3) var(--s4);
+  border: 1px solid;
+  border-radius: var(--r-md);
+}
+.ai-banner.bad {
+  border-color: #f2b8be;
+  background: var(--bad-soft);
+  color: #7c101c;
+}
+.ai-banner.warn {
+  border-color: #f0d68a;
+  background: var(--wait-soft);
+  color: var(--wait);
+}
+.ai-banner-icon {
+  margin-top: 2px;
+}
+.ai-banner-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  min-width: 0;
+}
+.ai-banner-text p {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ai-banner-text a {
+  color: inherit;
+  font-weight: 700;
+}
+button.ai-banner-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: inherit;
+}
+button.ai-banner-close:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.06);
+}
+
+@media (max-width: 720px) {
+  .ai-card {
+    padding: var(--s4);
+  }
+  .ai-card-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .ai-card-head .badge {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  /* Seven sections fit the navigation at the lower edge */
+  .rail nav:has(> a:nth-child(7)) a {
+    font-size: 0.6875rem;
+    letter-spacing: -0.01em;
+  }
+}

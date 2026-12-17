@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { webmAudio } from '../apps/api/tests/helpers.ts';
 import { signUp } from './helpers.ts';
 
 // The admin pages at four widths: the top bar stays at the top, tab labels never overlap, the tab
@@ -77,7 +78,7 @@ async function checkLayout(page: Page, path: string, width: number) {
 test('admin pages keep their header, tabs and top bar in shape at every width', async ({ page }) => {
   await signUp(page, 'Layla');
   for (const width of WIDTHS) {
-    for (const path of ['/admin', '/admin/meetings']) await checkLayout(page, path, width);
+    for (const path of ['/admin', '/admin/meetings', '/admin/leads']) await checkLayout(page, path, width);
   }
 });
 
@@ -319,4 +320,79 @@ test('System, the meeting page, the business page and the preview bar fit every 
     await noSideways(page, `preview at ${width}`);
     expect(await misplaced(page, '.float-bar'), `preview bar at ${width}`).toEqual([]);
   }
+});
+
+// The Leads page with long names, events, a number to check and a voice note, and the quick page
+// in its typed form (this server has no speech-to-text): nothing leaves the window or overlaps.
+test('the Leads page and the quick page fit every width', async ({ page }) => {
+  await signUp(page, 'Lina');
+  const headers = { 'x-kenyx-request': '1' };
+  // Without speech-to-text the voice note is still kept, and goes with the lead typed instead.
+  const heard = await page.request.post('/api/leads/voice?mimeType=audio%2Fwebm', {
+    headers: { ...headers, 'content-type': 'application/octet-stream' },
+    data: webmAudio(),
+  });
+  expect(heard.status()).toBe(503);
+  const { noteId } = ((await heard.json()) as { error: { details: { noteId: string } } }).error.details;
+  const leads = [
+    { name: 'Ramesh Patel', phone: '9876543210', event: 'Rajkot Engineering Expo 2026', noteId },
+    {
+      name: 'Bhavanishankar Venkataraghavan Subramaniam',
+      phone: '98250 1234',
+      event: 'Gujarat Industrial Machinery and Tools Exhibition, Gandhinagar Hall B',
+    },
+    { name: '', phone: '9909988776', event: null },
+  ];
+  for (const lead of leads) {
+    expect(
+      (await page.request.post('/api/leads', { headers, data: { source: 'typed', ...lead } })).ok(),
+    ).toBe(true);
+  }
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/admin/leads?tab=all');
+    await expect(page.getByRole('heading', { level: 1, name: 'Leads' })).toBeVisible();
+    await expect(page.locator('.lead-row')).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'Play voice note of Ramesh Patel' })).toBeVisible();
+    await page.waitForTimeout(300);
+    await noSideways(page, `leads at ${width}`);
+    expect(await misplaced(page, 'main'), `leads at ${width}`).toEqual([]);
+
+    await page.goto('/leads/new');
+    await expect(page.getByRole('heading', { level: 1, name: 'Quick lead' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Event' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'New meeting' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Account' })).toHaveCount(0);
+    await page.getByRole('textbox', { name: 'Mobile number' }).fill('98765 4321');
+    await page.waitForTimeout(300);
+    await noSideways(page, `quick lead at ${width}`);
+    expect(await misplaced(page, 'main'), `quick lead at ${width}`).toEqual([]);
+  }
+});
+
+// Settings > AI accounts on a server without AI keys (no provider is ever called): both accounts are
+// shown as not set up, the seven sections fit the navigation, and nothing leaves the window.
+test('Settings and its AI accounts fit every width', async ({ page }) => {
+  await signUp(page, 'Sejal');
+  const sections = page.getByRole('navigation', { name: 'Admin' }).getByRole('link');
+  for (const width of ALL_WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/admin/settings');
+    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /AI accounts/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'OpenAI' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Anthropic' })).toBeVisible();
+    await expect(page.getByText('Not set up: no key on the server')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Check OpenAI now' })).toBeDisabled();
+    await page.waitForTimeout(300);
+    await noSideways(page, `settings at ${width}`);
+    expect(await misplaced(page, 'main'), `settings at ${width}`).toEqual([]);
+    await expect(sections).toHaveCount(7);
+    // Every section's label fits its place in the navigation.
+    const clipped = await sections.evaluateAll((els) =>
+      els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+    );
+    expect(clipped, `navigation at ${width}`).toEqual([]);
+  }
+  await expect(sections.last()).toHaveText('Settings');
 });

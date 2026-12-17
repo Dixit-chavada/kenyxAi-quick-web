@@ -23,11 +23,17 @@ const envSchema = z.object({
   DATA_DIR: z.preprocess(blank, z.string().default('./data')),
   DATABASE_URL: str,
   AUTH_SECRET: str,
-  ALLOW_SIGNUP: flag(true),
+  // Public sign-up ("Create a new organization"). Off unless set to true: new people are added by an
+  // administrator in Team. Turn it on only to create the first organization.
+  ALLOW_SIGNUP: flag(false),
 
   // OpenAI turns speech into text and makes the images; Claude (Anthropic) writes the websites.
   OPENAI_API_KEY: str,
   ANTHROPIC_API_KEY: str,
+  // Optional admin keys, only to read the official spend in Settings > AI accounts (the providers'
+  // cost reports). They can manage the whole organization at the provider: keep them in .env only.
+  OPENAI_ADMIN_KEY: str,
+  ANTHROPIC_ADMIN_KEY: str,
   STT_MODEL: str,
   STT_LANGUAGE: str,
   // Text while people speak, with OpenAI Realtime transcription. On whenever OPENAI_API_KEY is set.
@@ -101,11 +107,42 @@ const envSchema = z.object({
   RECORDING_MAX_DURATION_SECONDS: int(10_800),
   RECORDING_MAX_SIZE_MB: int(300),
   RECORDING_RETENTION_DAYS: int(30),
+  /** Voice notes the Quick lead link may send for transcription in 24 hours, per link (bounds the cost) */
+  QUICK_LEAD_DAILY_VOICE_LIMIT: int(300),
+  /** Days a device that opened the Quick lead link may use /leads/new without signing in */
+  QUICK_LEAD_DEVICE_DAYS: int(30),
   TRANSCRIPT_RETENTION_DAYS: int(365),
   FFMPEG_PATH: str,
 });
 
 export type Config = z.infer<typeof envSchema> & { AUTH_SECRET: string };
+
+/**
+ * List prices in US dollars, used only to estimate spend from this app's own usage records when no
+ * admin key is set (Settings > AI accounts says it is an estimate). From the providers' pricing pages,
+ * December 2026; a model not listed uses its provider's fallback. Update them when prices change.
+ */
+export const AI_PRICES = {
+  /** Per million tokens: [input, output] */
+  tokens: {
+    'claude-opus-5-5': [4, 20],
+    'claude-sonnet-5-5': [2, 10],
+    'claude-sonnet-5': [2, 10],
+    'claude-haiku-5-5': [0.1, 0.5],
+    'claude-haiku-4-5': [1, 5],
+  } as Record<string, readonly [number, number]>,
+  tokenFallback: { anthropic: [4, 20], openai: [5, 30] } as Record<string, readonly [number, number]>,
+  /** Per minute of audio */
+  audioMinute: {
+    'gpt-transcribe': 0.0045,
+    'gpt-live-transcribe': 0.017,
+    'gpt-realtime-whisper': 0.017,
+    'whisper-1': 0.006,
+  } as Record<string, number>,
+  audioMinuteFallback: 0.017,
+  /** Per image at high quality (about 6,000 output tokens at $30 per million) */
+  image: 0.2,
+};
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
   const parsed = envSchema.safeParse(env);

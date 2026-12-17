@@ -20,6 +20,7 @@ import { audit, type Actor, type AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { AppError, conflict, notFound } from '../errors.ts';
+import { photosFailure } from '../failures.ts';
 import { HEARD_NUMBER } from '../pipeline/heard.ts';
 import { currentVersion } from '../pipeline/website.ts';
 import { NAME_NOT_CONFIRMED, websiteReadiness } from '../pipeline/extraction.ts';
@@ -158,6 +159,11 @@ export async function websiteDetail(ctx: AppContext, actor: Actor, id: string): 
         error: a.safeErrorMessage,
       })),
       blockers: await blockersFor(tx, w, b),
+      photos: (() => {
+        const failed = assets.filter((a) => a.status === 'FAILED');
+        const why = photosFailure(failed.map((a) => a.safeErrorMessage));
+        return why ? { failed: failed.length, ...why } : null;
+      })(),
       warnings: version?.warnings ?? [],
       suggested: version ? suggestedItems(version.websiteSpecification) : [],
       contentStale: !!version && version.dataVersion !== b.dataVersion,
@@ -235,6 +241,60 @@ export async function requestGeneration(
       .returning({ id: j.id });
     await audit(tx, actor.tenantId, actor.userId, 'website.regeneration_requested', 'business', businessId, {
       image: assetKey,
+    });
+    return job!.id;
+  });
+}
+
+/**
+ * Queues the photos of the current version that could not be made, all in one job: only the image
+ * step runs again, never the content. The website stays as it is until a photo is made.
+ */
+export async function requestPhotos(ctx: AppContext, actor: Actor, businessId: string): Promise<string> {
+  if (!ctx.providers.image) {
+    throw new AppError(503, 'IMAGE_NOT_CONFIGURED', 'The image provider is not set up on the server.');
+  }
+  return ctx.db.tenant(actor.tenantId, async (tx) => {
+    const { b, w } = await loadBusiness(tx, actor, businessId);
+    if (b.status !== 'ACTIVE')
+      throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
+    const version = w && (await currentVersion(tx, w.id));
+    const ids = Object.values(version?.assets ?? {});
+    const failed = ids.length
+      ? await tx
+          .select({ id: t.generatedAssets.id })
+          .from(t.generatedAssets)
+          .where(and(inArray(t.generatedAssets.id, ids), eq(t.generatedAssets.status, 'FAILED')))
+      : [];
+    if (!failed.length) throw conflict('NO_FAILED_PHOTOS', 'Every photo of this website was made.');
+    const j = t.processingJobs;
+    const [busy] = await tx
+      .select({ id: j.id })
+      .from(j)
+      .where(
+        and(
+          inArray(j.status, ['QUEUED', 'RUNNING']),
+          or(
+            eq(j.businessId, businessId),
+            and(eq(j.meetingSessionId, b.meetingSessionId), eq(j.kind, 'MEETING')),
+          ),
+        ),
+      );
+    if (busy) throw conflict('ALREADY_GENERATING', 'This website is already being generated.');
+    const [job] = await tx
+      .insert(j)
+      .values({
+        tenantId: actor.tenantId,
+        kind: 'IMAGE',
+        meetingSessionId: b.meetingSessionId,
+        businessId,
+        assetKey: null,
+        idempotencyKey: `photos:${randomUUID()}`,
+        createdByUserId: actor.userId,
+      })
+      .returning({ id: j.id });
+    await audit(tx, actor.tenantId, actor.userId, 'website.photos_requested', 'business', businessId, {
+      photos: failed.length,
     });
     return job!.id;
   });

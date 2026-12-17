@@ -5,6 +5,8 @@ import type {
   JobKind,
   JobStage,
   JobStatus,
+  LeadSource,
+  LeadStatus,
   NameSuggestion,
   OwnerExtraction,
   OwnerSection,
@@ -587,3 +589,107 @@ export const providerUsage = pgTable(
   },
   (t) => [index().on(t.tenantId, t.createdAt)],
 );
+
+/**
+ * The organization's Quick lead link: opens the quick page without signing in, to save leads only.
+ * The token is derived from `seed` with the server secret, so the same link can be shown again while
+ * only a hash of it is stored. Rotating or disabling it sets `revokedAt`; at most one is active.
+ */
+export const quickLeadLinks = pgTable(
+  'quick_lead_links',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    /** 32 random bytes, hex; never leaves the server */
+    seed: text().notNull(),
+    tokenHash: text().notNull().unique(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    revokedAt: at(),
+  },
+  (t) => [index().on(t.tenantId, t.createdAt)],
+);
+
+/**
+ * A voice note said for a quick lead: the owner's name and number. Kept privately like meeting
+ * recordings, until the retention period ends; a note never saved as a lead is removed after a day.
+ */
+export const leadVoiceNotes = pgTable(
+  'lead_voice_notes',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /** Null once the audio was deleted */
+    storageKey: text(),
+    mimeType: text().notNull(),
+    durationMs: integer(),
+    /** What speech-to-text heard, in English letters; empty when it failed */
+    heardText: text().notNull().default(''),
+    expiresAt: at().notNull(),
+    /** Recorded through the Quick lead link (created_by is then null) */
+    linkId: uuid().references(() => quickLeadLinks.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.tenantId, t.createdAt)],
+);
+
+/**
+ * A business owner to call back: only a name and a mobile number, saved in seconds when every
+ * recorder is busy. One row per number in an organization.
+ */
+export const leads = pgTable(
+  'leads',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    name: text().notNull().default(''),
+    /** E.164; null when the number could not be recognised */
+    phone: text(),
+    /** As typed or heard, tidied */
+    phoneAsHeard: text().notNull().default(''),
+    /** Incomplete, not a mobile number, or more than one number */
+    phoneCheck: boolean().notNull().default(false),
+    event: text(),
+    source: text().$type<LeadSource>().notNull(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    status: text().$type<LeadStatus>().notNull().default('new'),
+    /** The voice note it was said in */
+    voiceNoteId: uuid().references(() => leadVoiceNotes.id, { onDelete: 'set null' }),
+    /** The interview started from this lead */
+    meetingSessionId: uuid().references(() => meetingSessions.id, { onDelete: 'set null' }),
+    /** Saved through the Quick lead link, without signing in (created_by is then null) */
+    viaLink: boolean().notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('leads_one_per_phone')
+      .on(t.tenantId, t.phone)
+      .where(sql`phone is not null`),
+    index().on(t.tenantId, t.createdAt),
+  ],
+);
+
+/**
+ * The AI accounts of the whole installation (the keys are in the server's .env, one per provider):
+ * what was last learned about each. No keys are stored.
+ */
+export const aiAccounts = pgTable('ai_accounts', {
+  /** openai | anthropic */
+  provider: text().primaryKey(),
+  /** working | no_credit | key_invalid | rate_limited | unknown */
+  status: text().notNull().default('unknown'),
+  /** check (Check now) | app (a real call of the app) */
+  statusFrom: text(),
+  statusAt: at(),
+  /** A short reason for the status, in plain words; never a provider message or a key */
+  statusNote: text(),
+  lastCheckedAt: at(),
+  // Not used: kept because migration 0014 may already have created them (an earlier "credit added"
+  // form that was dropped before release). Nothing reads or writes them.
+  creditAddedCents: integer(),
+  creditSince: at(),
+  alertBelowCents: integer().notNull().default(500),
+  updatedAt: updatedAt(),
+});

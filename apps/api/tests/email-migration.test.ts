@@ -129,7 +129,11 @@ describe('0011: dixit.openmalo@gmail.com becomes hello@openmalo.com', () => {
       cpSync(FOLDER, dir, { recursive: true });
       const journalPath = join(dir, 'meta/_journal.json');
       const journal = JSON.parse(readFileSync(journalPath, 'utf8'));
-      journal.entries = journal.entries.filter((e: { tag: string }) => e.tag !== TAG);
+      // Everything before it: later migrations are newer than it, so they are left out too (the
+      // migrator only applies migrations newer than the last one applied).
+      const at = journal.entries.findIndex((e: { tag: string }) => e.tag === TAG);
+      expect(at).toBeGreaterThan(0);
+      journal.entries = journal.entries.slice(0, at);
       writeFileSync(journalPath, JSON.stringify(journal));
       await migrate(db, { migrationsFolder: dir });
 

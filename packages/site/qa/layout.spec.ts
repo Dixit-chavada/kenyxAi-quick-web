@@ -8,6 +8,9 @@
  *   QA_ONLY=bento npm run test:layout         cases whose name matches
  *   QA_SHOTS=<dir> npm run test:layout        also full-page pictures at 1440 and 390 for review
  *
+ * The no-photo cases (matrix.ts, noPhotoCases) render with every picture missing, as when the image
+ * service has no credit: the audit checks the art drawn instead and the text contrast around it.
+ *
  * Failing sections are saved as pictures to test-results/layout-qa/<case>/, the issues of each case
  * to test-results/layout-qa/<case>.json.
  */
@@ -85,7 +88,7 @@ async function check(page: Page, c: QaCase): Promise<Found[]> {
         spec: c.spec,
         page: p.slug,
         basePath: `/c/${c.name}`,
-        assetUrl: (k) => `/img/${k}.svg`,
+        assetUrl: (k) => (c.noImages ? null : `/img/${k}.svg`),
       }),
     );
     for (const width of WIDTHS) {

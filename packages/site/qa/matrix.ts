@@ -30,6 +30,8 @@ export interface QaCase {
   /** File-name safe */
   name: string;
   spec: WebsiteSpec;
+  /** Every photo missing (not made or failed): the page draws art in their place */
+  noImages?: boolean;
 }
 
 const SHORT_DESC = 'Turned to your drawing, checked and packed.';
@@ -357,4 +359,50 @@ export function matrixCases(): QaCase[] {
   return cases;
 }
 
-export const allCases = (): QaCase[] => [...matrixCases(), ...fixtureCases()];
+/** The palettes made for trades (drinks, food, dairy, jewellery, a steel works, events, schools). */
+const TRADE_PALETTES = [
+  'citrus-fizz',
+  'berry-splash',
+  'lime-aqua',
+  'mango-tango',
+  'night-fizz',
+  'fresh-cream',
+  'royal-gold',
+  'ruby-noir',
+  'safety-orange',
+  'crayon',
+  'marigold-fest',
+];
+
+/**
+ * Websites whose photos all failed, one per trade palette, the services styles, heroes and other
+ * layouts rotating so every one is drawn without photos: each picture becomes art (sections.tsx, Art).
+ */
+export function noPhotoCases(): QaCase[] {
+  return TRADE_PALETTES.map((palette, v) => {
+    const design = { ...designFor(v % SERVICE_STYLES.length), palette, hero: pick(DESIGN_HEROES, v) };
+    const heading = (s: SiteSection) => ('heading' in s ? s.heading : '');
+    const lists = listSections(v);
+    const others = otherSections(v, v % 2 === 0);
+    const sections = [
+      // Featured catalog with categories and photos, a full one, every services style's list
+      others.find((s) => s.type === 'catalog' && s.items.length === 4 && heading(s).includes('pictures'))!,
+      lists.find((s) => heading(s) === 'Services 6 short with picture')!,
+      others.find((s) => s.type === 'industries' && s.labels.length === 5)!,
+      others.find((s) => s.type === 'about' && heading(s) === 'About 3 with picture')!,
+      lists.find((s) => heading(s) === 'Products 5 with picture')!,
+      others.find((s) => s.type === 'cta')!,
+      others.find((s) => s.type === 'differentiators' && heading(s) === 'Why us 3 short')!,
+      lists.find((s) => heading(s) === 'Services 4 long')!,
+      others.find((s) => s.type === 'catalog' && s.items.length === 8 && heading(s).includes('pictures'))!,
+      others.find((s) => s.type === 'faq')!,
+      ...others.filter((s) => s.type === 'contact'),
+    ];
+    return sitesOf(`no-photo-${palette}`, sections, design, v % 2 === 0, v).map((c) => ({
+      ...c,
+      noImages: true,
+    }));
+  }).flat();
+}
+
+export const allCases = (): QaCase[] => [...matrixCases(), ...noPhotoCases(), ...fixtureCases()];

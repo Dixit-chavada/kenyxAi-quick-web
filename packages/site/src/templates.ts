@@ -395,8 +395,189 @@ export const PALETTE_COLORS = {
     '#120b26',
     '#f4efff',
   ),
+  // Industry palettes: bright, fresh and festive colour combinations for trades that sell colour and
+  // taste (drinks, food, sweets, dairy, jewellery, events, schools) and a strong industrial one. Each
+  // brings its own three decoration colours (POPS below).
+  'citrus-fizz': c(
+    '#fffaf2',
+    '#ffedd5',
+    '#22140a',
+    '#6b4a2e',
+    '#f6d3ad',
+    '#c2410c',
+    '#ffffff',
+    '#4a1206',
+    '#fff1e6',
+  ),
+  'berry-splash': c(
+    '#fff7fa',
+    '#ffe4ee',
+    '#2a0b18',
+    '#6d4255',
+    '#f2c4d6',
+    '#be123c',
+    '#ffffff',
+    '#46091f',
+    '#ffeef4',
+  ),
+  'lime-aqua': c(
+    '#f3fdf8',
+    '#d8f6ea',
+    '#062a22',
+    '#3d5f56',
+    '#b2e5d3',
+    '#047857',
+    '#ffffff',
+    '#053b33',
+    '#e7fbf3',
+  ),
+  'mango-tango': c(
+    '#fffbeb',
+    '#fef0c7',
+    '#2b1a02',
+    '#6a5226',
+    '#f1da98',
+    '#b45309',
+    '#ffffff',
+    '#3d1a03',
+    '#fff6dc',
+  ),
+  'night-fizz': c(
+    '#1b1033',
+    '#251845',
+    '#f7f1ff',
+    '#bcafd8',
+    '#36265e',
+    '#ff8a3d',
+    '#2a0d00',
+    '#0e0720',
+    '#f7f1ff',
+  ),
+  'fresh-cream': c(
+    '#fffdf5',
+    '#eef6e4',
+    '#13240f',
+    '#4b5e45',
+    '#d1e4c3',
+    '#2e7a31',
+    '#ffffff',
+    '#173a1b',
+    '#f1f9ea',
+  ),
+  'royal-gold': c(
+    '#fcf9f3',
+    '#f1e8d8',
+    '#1d1430',
+    '#5c536e',
+    '#ded0b8',
+    '#6d28d9',
+    '#ffffff',
+    '#1e1240',
+    '#f4effd',
+  ),
+  'ruby-noir': c(
+    '#22111b',
+    '#2e1825',
+    '#fbeef3',
+    '#cfaebc',
+    '#43233a',
+    '#f2b84b',
+    '#2a1700',
+    '#170a12',
+    '#fbeef3',
+  ),
+  'safety-orange': c(
+    '#f4f6f8',
+    '#e2e7ed',
+    '#121a24',
+    '#485564',
+    '#c8d1db',
+    '#c2410c',
+    '#ffffff',
+    '#17212d',
+    '#eef2f6',
+  ),
+  crayon: c(
+    '#fbfaff',
+    '#e9efff',
+    '#14183a',
+    '#4b5176',
+    '#cbd5f4',
+    '#2557d6',
+    '#ffffff',
+    '#1a1f5c',
+    '#eef1ff',
+  ),
+  'marigold-fest': c(
+    '#fffaf2',
+    '#ffe9cf',
+    '#2a0f0a',
+    '#6b463a',
+    '#f0cdab',
+    '#a3123a',
+    '#ffffff',
+    '#3f0a1c',
+    '#fff0e6',
+  ),
 } satisfies Record<string, Colors>;
 export type PaletteName = keyof typeof PALETTE_COLORS;
+
+type Pops = readonly [string, string, string];
+/**
+ * Three decoration colours per palette, for what is drawn instead of a missing photo, icon badges and
+ * tinted sections: never for text. The industry palettes have hand-picked sets; the others get the
+ * accent and two neighbours on the colour wheel (popsOf).
+ */
+const POPS: Partial<Record<PaletteName, Pops>> = {
+  'citrus-fizz': ['#f97316', '#e11d48', '#84cc16'],
+  'berry-splash': ['#e11d48', '#f59e0b', '#8b5cf6'],
+  'lime-aqua': ['#10b981', '#06b6d4', '#facc15'],
+  'mango-tango': ['#f59e0b', '#ef4444', '#16a34a'],
+  'night-fizz': ['#ff8a3d', '#22d3ee', '#f472b6'],
+  'fresh-cream': ['#6bbf59', '#f2c14e', '#5bb6d6'],
+  'royal-gold': ['#7c3aed', '#d4a017', '#0f9d8a'],
+  'ruby-noir': ['#f2b84b', '#e0457b', '#2fb9a5'],
+  'safety-orange': ['#f97316', '#64748b', '#facc15'],
+  crayon: ['#3b82f6', '#f59e0b', '#ef4444'],
+  'marigold-fest': ['#f59e0b', '#db2777', '#f97316'],
+  'teal-clinic': ['#14b8a6', '#38bdf8', '#86efac'],
+  'steel-amber': ['#f59e0b', '#38bdf8', '#94a3b8'],
+  meadow: ['#65a30d', '#facc15', '#38bdf8'],
+};
+
+function hsl(hex: string): [number, number, number] {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+function hex(h: number, s: number, l: number): string {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return `#${[0, 8, 4]
+    .map((n) =>
+      Math.round(f(n) * 255)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+}
+
+/** A palette's three decoration colours: its own set, or its accent and two lively neighbours. */
+export function popsOf(name: PaletteName): Pops {
+  const own = POPS[name];
+  if (own) return own;
+  const [h, s] = hsl(PALETTE_COLORS[name].accent);
+  const sat = Math.max(s, 0.55);
+  // A grey accent (oxblood's neighbours, paper) still gets colourful neighbours
+  return [hex(h, sat, 0.5), hex((h + 38) % 360, sat, 0.55), hex((h + 200) % 360, sat * 0.85, 0.55)];
+}
 
 interface Template {
   font: 'anek' | 'fraunces' | 'bricolage';
@@ -454,7 +635,15 @@ export const TEMPLATES: Record<TemplateKey, Template> = {
     icon: 'factory',
     motif: 'machine',
     palettes: { primary: 'steel-amber', alternate: 'blueprint' },
-    designPalettes: ['steel-amber', 'blueprint', 'navy-cyan', 'white-red', 'graphite-lime', 'sand-teal'],
+    designPalettes: [
+      'steel-amber',
+      'blueprint',
+      'navy-cyan',
+      'white-red',
+      'graphite-lime',
+      'sand-teal',
+      'safety-orange',
+    ],
     motifs: ['machine', 'lathe', 'blueprint', 'gears', null],
   },
   jewelry: {
@@ -466,7 +655,15 @@ export const TEMPLATES: Record<TemplateKey, Template> = {
     icon: 'gem',
     motif: null,
     palettes: { primary: 'rose-velvet', alternate: 'emerald' },
-    designPalettes: ['rose-velvet', 'emerald', 'midnight-violet', 'paper-ink', 'blush'],
+    designPalettes: [
+      'rose-velvet',
+      'emerald',
+      'midnight-violet',
+      'paper-ink',
+      'blush',
+      'royal-gold',
+      'ruby-noir',
+    ],
     motifs: [null, 'petals'],
   },
   healthcare: {
@@ -490,7 +687,7 @@ export const TEMPLATES: Record<TemplateKey, Template> = {
     icon: 'utensils',
     motif: null,
     palettes: { primary: 'terracotta', alternate: 'olive' },
-    designPalettes: ['terracotta', 'olive', 'sand-teal', 'charcoal-coral', 'blush'],
+    designPalettes: ['terracotta', 'olive', 'sand-teal', 'charcoal-coral', 'blush', 'mango-tango'],
     motifs: [null, 'petals'],
   },
   professional: {
@@ -538,7 +735,7 @@ export const TEMPLATES: Record<TemplateKey, Template> = {
     icon: 'graduation',
     motif: null,
     palettes: { primary: 'sky', alternate: 'forest' },
-    designPalettes: ['sky', 'forest', 'violet', 'sand-teal', 'indigo-care', 'deep-indigo'],
+    designPalettes: ['sky', 'forest', 'violet', 'sand-teal', 'indigo-care', 'deep-indigo', 'crayon'],
     motifs: [null, 'network'],
   },
   agriculture: {
@@ -667,7 +864,11 @@ export function themeCss(): string {
       legacy.set(name, [...(legacy.get(name) ?? []), `.t-${key}.p-${palette}`]);
   const palettes = Object.entries(PALETTE_COLORS).map(([name, p]) => {
     const selectors = [...(legacy.get(name) ?? []), `.pal-${name}`].join(',');
-    return `${selectors}{${isDark(p.bg) ? DARK : ''}--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${p.muted};--line:${p.line};--accent:${p.accent};--on-accent:${p.onAccent};--deep:${p.deep};--on-deep:${p.onDeep}}`;
+    return `${selectors}{${isDark(p.bg) ? DARK : ''}--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${p.muted};--line:${p.line};--accent:${p.accent};--on-accent:${p.onAccent};--deep:${p.deep};--on-deep:${p.onDeep};${popsOf(
+      name as PaletteName,
+    )
+      .map((c, i) => `--pop${i + 1}:${c}`)
+      .join(';')}}`;
   });
   const templates = Object.entries(TEMPLATES).flatMap(([key, tpl]) => {
     const { pattern, caps, pill } = tpl.look;

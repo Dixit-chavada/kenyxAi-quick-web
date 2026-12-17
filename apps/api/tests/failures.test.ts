@@ -1,7 +1,7 @@
 import { businessDataOf, isDateTitle, placeOf, softwareInfoOf } from '@kenyx/shared';
 import { describe, expect, it } from 'vitest';
 import { describeError, providerHttpError } from '../src/errors.ts';
-import { explainFailure } from '../src/failures.ts';
+import { explainFailure, photosFailure } from '../src/failures.ts';
 
 describe('explainFailure', () => {
   const cases: [string, Parameters<typeof explainFailure>[0], string, string | null][] = [
@@ -205,6 +205,29 @@ describe('stored documents from earlier versions', () => {
       industry: null,
       locations: ['Lunawada'],
       social_links: [],
+    });
+  });
+});
+
+describe('photos that could not be made', () => {
+  it('says plainly when the image service has no credit, whatever the provider called it', () => {
+    const plain = {
+      reason: 'Photos could not be made: the image service has no credit.',
+      action: 'Add credit, then make the photos again.',
+    };
+    for (const body of [
+      '{"error":{"code":"insufficient_quota"}}',
+      '{"error":{"type":"credit_balance_exhausted"}}',
+      '{"error":{"code":"billing_not_active"}}',
+    ]) {
+      const safe = providerHttpError('OpenAI Images', 429, body).safeMessage;
+      expect(safe).toContain('Add credit to the OpenAI account');
+      expect(photosFailure([safe, safe])).toEqual(plain);
+    }
+    expect(photosFailure([])).toBeNull();
+    expect(photosFailure(['OpenAI Images is temporarily unavailable or busy.'])).toEqual({
+      reason: 'Photos could not be made: the image service was busy or unavailable.',
+      action: 'Wait a few minutes, then make the photos again.',
     });
   });
 });

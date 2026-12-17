@@ -4,6 +4,7 @@ import type { AppContext } from '../context.ts';
 import * as t from '../db/schema.ts';
 import { describeError } from '../errors.ts';
 import { backoffMs } from '../retry.ts';
+import { sweepVoiceNotes } from '../services/leads.ts';
 import { getSession, purgeRecordings, purgeTranscripts, setStatus } from '../services/sessions.ts';
 import type { Job, JobRun, Outcome } from './job.ts';
 import { runMeeting } from './meeting.ts';
@@ -303,7 +304,9 @@ export class Worker {
     for (const tr of transcripts) {
       await this.ctx.db.tenant(tr.tenantId, (tx) => purgeTranscripts(tx, [tr.id]));
     }
-    const purged = expired.length + unfinished.length + transcripts.length;
+    // Voice notes of quick leads, like recordings
+    const notes = await sweepVoiceNotes(this.ctx, now);
+    const purged = expired.length + unfinished.length + transcripts.length + notes;
     if (purged) this.ctx.log.info({ purged }, 'retention sweep finished');
   }
 }

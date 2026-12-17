@@ -16,7 +16,10 @@ import { MOCKUP_CSS } from '../src/mockups.tsx';
 import { OPS_CSS } from '../src/ops.tsx';
 import {
   chooseDesign,
+  industryOf,
+  INDUSTRY_PALETTES,
   PALETTE_COLORS,
+  popsOf,
   renderSitePage,
   SITE_CSS_VERSION,
   siteCss,
@@ -250,7 +253,7 @@ describe('design and motion', () => {
     });
     const html = render(s2);
     expect(html).toContain('class="catalog fit cols-2"');
-    expect(html).toMatch(/<span class="cat-ico"><svg[^>]*aria-hidden="true"/);
+    expect(html).toMatch(/<div class="art art-v1 art-s1 cat-ico" aria-hidden="true"><svg/);
     expect(html).toContain('alt="Parts"');
     expect(html).toMatch(/<li class="has-ico"><span class="ico"><svg/);
     expect(html).not.toContain('suggested');
@@ -816,7 +819,9 @@ describe('sites made for their business', () => {
       '<div class="story-quote"><h2>A family dairy in Mahisagar</h2><p class="pull">Every product is made at home.</p>',
     );
     expect(quote).toContain('class="points-grid fit cols-3"');
-    expect(quote).toMatch(/<ul class="showcase fit cols-4"><li><span class="sc-art" aria-hidden="true"><svg/);
+    expect(quote).toMatch(
+      /<ul class="showcase fit cols-4"><li><div class="art art-v1 art-s1 sc-art" aria-hidden="true"><svg/,
+    );
     const panel = render(page(sections, { design: design({ story: 'panel' }) }));
     expect(panel).toContain(
       '<div class="story-panel"><h2>A family dairy in Mahisagar</h2><div class="prose">',
@@ -1054,13 +1059,13 @@ describe('products added as typical of the trade', () => {
   it('shows pictures on most cards and the icon on a card whose picture is missing', () => {
     const html = render(dairy(items), { assetUrl });
     expect(html.match(/class="pic cat-pic"/g)).toHaveLength(3);
-    expect(html).toMatch(/<span class="cat-ico cat-pic"><svg/);
+    expect(html).toMatch(/<div class="art art-v\d art-s\d cat-ico cat-pic" aria-hidden="true"><svg/);
     expect(html.match(/<li class="has-pic/g)).toHaveLength(4);
     // Without images the cards are the icon cards they always were
     const off = render(dairy(items), { assetUrl: () => null });
     expect(off).not.toContain('<img');
     expect(off).not.toContain('has-pic');
-    expect(off.match(/<span class="cat-ico">/g)).toHaveLength(4);
+    expect(off.match(/ cat-ico" aria-hidden="true">/g)).toHaveLength(4);
   });
 
   it('asks about availability for added products only, and never marks them', () => {
@@ -1149,7 +1154,7 @@ describe('layouts that stay readable (the browser checks are in qa/layout.spec.t
     expect(html).toContain('class="media-top"');
     expect(html).not.toContain('class="media"');
     expect(html).toMatch(
-      /<ul class="bento fit cols-3"><li class="has-ico b-big"><span class="b-art" aria-hidden="true">/,
+      /<ul class="bento fit cols-3"><li class="has-ico b-big"><div class="art art-v1 art-s1 b-art" aria-hidden="true">/,
     );
   });
 
@@ -1216,5 +1221,155 @@ describe('layouts that stay readable (the browser checks are in qa/layout.spec.t
       }),
     );
     expect(html).toContain('<ol class="steps cols-4">');
+  });
+});
+
+describe('colours that suit the trade, and art where a photo is missing', () => {
+  it('reads the trade from what the business does', () => {
+    expect(industryOf('New cold drinks startup: soft drinks, juices, iced tea and energy drinks')).toBe(
+      'drinks',
+    );
+    expect(industryOf('Dairy selling milk, curd, ghee, paneer and buttermilk')).toBe('dairy');
+    expect(industryOf('Steel fabrication and CNC machining works')).toBe('industrial');
+    expect(industryOf('Jewellery shop selling gold and diamond necklaces')).toBe('jewellery');
+    expect(industryOf('Dental clinic with two doctors')).toBe('clinic');
+    expect(industryOf('Tuition classes for school students')).toBe('school');
+    expect(industryOf('Wedding decoration and events')).toBe('events');
+    expect(industryOf('Farsan and sweets shop')).toBe('food');
+    expect(industryOf('Chartered accountant office')).toBeNull();
+  });
+
+  it('gives a trade its own colours, best first, whatever palettes the plan asked for', () => {
+    const drinks = 'Cold drinks shop: sodas, juices and iced tea';
+    // The plan asked for a dark navy look: a drinks shop still gets fresh, bright colours
+    const d = chooseDesign('retail', 'b1', [], {
+      prefer: { look: 'dark', palettes: ['navy-cyan', 'ocean'] },
+      industry: drinks,
+    });
+    expect(d.palette).toBe('citrus-fizz');
+    // Stable for the same business, and a second drinks site of the meeting takes another drinks palette
+    expect(chooseDesign('retail', 'b1', [], { prefer: { look: 'dark' }, industry: drinks })).toEqual(
+      chooseDesign('retail', 'b1', [], { prefer: { look: 'dark' }, industry: drinks }),
+    );
+    const second = chooseDesign(
+      'retail',
+      'b2',
+      [{ design: d, template: 'retail', sameMeeting: true, recency: 0 }],
+      { industry: drinks },
+    );
+    expect(INDUSTRY_PALETTES.drinks).toContain(second.palette);
+    expect(second.palette).not.toBe(d.palette);
+    // A named palette of the trade still wins; an unknown trade keeps the template's palettes
+    expect(
+      chooseDesign('retail', 'b1', [], { prefer: { palettes: ['lime-aqua'] }, industry: drinks }).palette,
+    ).toBe('lime-aqua');
+    expect(TEMPLATES.professional.designPalettes).toContain(
+      chooseDesign('professional', 'b3', [], { industry: 'Chartered accountant office' }).palette as never,
+    );
+    // Steel works may be dark: the look counts there
+    const steel = chooseDesign('manufacturing', 'b4', [], {
+      prefer: { look: 'dark' },
+      industry: 'Steel fabrication works',
+    });
+    expect(steel.palette).toBe('steel-amber');
+    for (const list of Object.values(INDUSTRY_PALETTES))
+      for (const name of list) expect(PALETTE_COLORS).toHaveProperty(name);
+  });
+
+  const mix = (a: string, b: string, share: number) =>
+    `#${[1, 3, 5]
+      .map((i) =>
+        Math.round(parseInt(a.slice(i, i + 2), 16) * share + parseInt(b.slice(i, i + 2), 16) * (1 - share))
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`;
+  it('draws icons on the art and in badges with enough contrast in every palette', () => {
+    const css = siteCss();
+    for (const name of Object.keys(PALETTE_COLORS) as (keyof typeof PALETTE_COLORS)[]) {
+      const p = PALETTE_COLORS[name];
+      const pops = popsOf(name);
+      expect(pops).toHaveLength(3);
+      expect(css).toMatch(
+        new RegExp(`\\.pal-${name}\\{[^}]*--pop1:#[0-9a-f]{6};--pop2:#[0-9a-f]{6};--pop3:#[0-9a-f]{6}`),
+      );
+      for (const pop of pops) {
+        // The art's icon (pop 42% towards near-black) on its white disc; a graphic needs 3:1
+        expect
+          .soft(contrast(mix(pop, '#111111', 0.42), '#ffffff'), `${name} art icon ${pop}`)
+          .toBeGreaterThanOrEqual(3);
+        // Icon badges in lists: pop 52% towards the ink, on the page
+        expect
+          .soft(contrast(mix(pop, p.ink, 0.52), p.bg), `${name} badge icon ${pop}`)
+          .toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it('draws designed art, never an empty box, where photos are missing, and keeps the CSP', () => {
+    const base = spec();
+    for (const hero of ['split', 'full', 'framed', 'stacked', 'collage'] as const) {
+      const html = render(
+        spec({
+          design: {
+            palette: 'citrus-fizz',
+            hero,
+            fonts: 'modern',
+            motif: 'none',
+            services: 'showcase',
+            about: 'left',
+            process: 'timeline',
+            faq: 'boxed',
+            shape: 'round',
+          },
+        }),
+        { assetUrl: () => null },
+      );
+      expect(html, hero).toMatch(
+        /<div class="art art-v1 art-s1 pic pic-none art-hero[^"]*" aria-hidden="true"><svg class="art-shapes"/,
+      );
+      expect(html).toContain('class="art-badge"');
+      expect(html).toMatch(/class="art art-v1 art-s1 sc-art"/);
+      expect(html).not.toMatch(/\sstyle=/);
+      expect(html).not.toContain('<img');
+      expect(html).not.toContain('illustrative');
+      expect(html).toContain('body class="t-manufacturing pal-citrus-fizz');
+    }
+    // Neighbouring cards turn colours and mirror shapes
+    const cards = render(
+      spec({
+        pages: [
+          {
+            ...base.pages[0]!,
+            sections: [
+              base.pages[0]!.sections[0]!,
+              {
+                type: 'catalog',
+                heading: 'Drinks',
+                intro: null,
+                items: ['Cola', 'Juice', 'Iced tea', 'Water'].map((title) => ({
+                  ...item,
+                  title,
+                  icon: 'droplet' as const,
+                })),
+                fact_ids: [],
+              },
+            ],
+          },
+        ],
+      }),
+      { assetUrl: () => null },
+    );
+    expect([...cards.matchAll(/class="art (art-v\d art-s\d) cat-ico"/g)].map((m) => m[1])).toEqual([
+      'art-v1 art-s1',
+      'art-v2 art-s2',
+      'art-v3 art-s3',
+      'art-v1 art-s4',
+    ]);
+    // The art and the turning colours are styled, with gradients rather than one flat colour
+    const css = siteCss();
+    expect(css).toMatch(/\.art\{[^}]*background:radial-gradient\([^}]*linear-gradient/);
+    expect(css).toMatch(/\.art-v2\{--a1:var\(--pop2\)/);
+    expect(css).not.toMatch(/\.pic-none::before/);
   });
 });

@@ -50,10 +50,19 @@ export interface NewAccount {
   password: string;
 }
 
+/** Public sign-up is off unless ALLOW_SIGNUP=true: people are then added by an administrator. */
+export function assertSignupOpen(ctx: AppContext): void {
+  if (!ctx.config.ALLOW_SIGNUP)
+    throw new AppError(
+      403,
+      'SIGNUP_DISABLED',
+      "New organizations can't be created here. Ask your administrator to add you.",
+    );
+}
+
 /** Creates an organization and its first administrator. */
 export async function signUp(ctx: AppContext, input: NewAccount): Promise<string> {
-  if (!ctx.config.ALLOW_SIGNUP)
-    throw new AppError(403, 'SIGNUP_CLOSED', 'New organizations cannot be created.');
+  assertSignupOpen(ctx);
   const passwordHash = await hashPassword(input.password);
   const userId = await ctx.db.system.transaction(async (tx) => {
     const [taken] = await tx.select({ id: t.users.id }).from(t.users).where(eq(t.users.email, input.email));

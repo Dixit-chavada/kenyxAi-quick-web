@@ -36,7 +36,77 @@ type Props<T extends SiteSection['type']> = {
 /** A headline longer than this is set smaller, so that it never fills the whole first screen. */
 export const LONG_HEADLINE = 70;
 
-/** A missing image becomes a quiet pattern in the site's colours, never a broken picture. */
+/** Small round shapes of the art, as [cx, cy, r]: rising bubbles, the same in every variant. */
+const BUBBLES: [number, number, number][] = [
+  [62, 70, 9],
+  [92, 118, 5],
+  [118, 52, 4],
+  [300, 250, 7],
+  [338, 214, 4],
+  [270, 58, 5],
+  [356, 120, 10],
+  [40, 196, 6],
+];
+
+/**
+ * Drawn where a photo is missing (not made, failed, or never planned): the palette's three decoration
+ * colours in a gradient with layered shapes, bubbles and dots, and the item's icon large on a light
+ * disc. `n` turns the colours and mirrors the shapes, so neighbouring cards differ. Decoration only:
+ * it says nothing about photos and is hidden from assistive technology. Inline SVG and classes only,
+ * so the site's Content-Security-Policy (no inline styles, no data: images) holds.
+ */
+export function Art({
+  icon,
+  n = 0,
+  className = '',
+  extra = [],
+}: {
+  icon: IconKey;
+  n?: number;
+  className?: string;
+  /** Further icons of the business, floating as chips (the hero) */
+  extra?: IconKey[];
+}) {
+  return (
+    <div className={`art art-v${(n % 3) + 1} art-s${(n % 4) + 1} ${className}`.trim()} aria-hidden="true">
+      <svg
+        className="art-shapes"
+        viewBox="0 0 400 300"
+        preserveAspectRatio="xMidYMid slice"
+        focusable="false"
+      >
+        <circle className="a-blob" cx="335" cy="30" r="125" />
+        <circle className="a-blob2" cx="30" cy="290" r="105" />
+        <path className="a-wave" d="M0 228C70 190 150 262 232 222S352 172 400 204V300H0Z" />
+        <path className="a-wave2" d="M0 252C90 220 170 282 260 246S360 214 400 236V300H0Z" />
+        <circle className="a-ring" cx="312" cy="226" r="44" />
+        <circle className="a-ring a-ring2" cx="78" cy="64" r="30" />
+        {BUBBLES.map(([cx, cy, r]) => (
+          <circle key={`${cx}-${cy}`} className="a-bubble" cx={cx} cy={cy} r={r} />
+        ))}
+      </svg>
+      <span className="art-badge">
+        <Icon name={icon} />
+      </span>
+      {extra.slice(0, 3).map((k, i) => (
+        <span key={`${k}-${i}`} className={`art-chip art-chip-${i + 1}`}>
+          <Icon name={k} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Every different icon of the business's items, in order, for the hero's art. */
+function siteIcons(site: SiteContext): IconKey[] {
+  const out: IconKey[] = [];
+  for (const page of site.spec.pages)
+    for (const s of page.sections)
+      if ('items' in s) for (const i of s.items) if (i.icon && !out.includes(i.icon)) out.push(i.icon);
+  return out;
+}
+
+/** A missing image becomes art in the site's colours (Art), never a broken picture or an empty box. */
 function Picture({
   site,
   name,
@@ -49,7 +119,11 @@ function Picture({
   eager?: boolean;
 }) {
   const url = site.assetUrl(name);
-  if (!url) return <div className={`pic pic-none ${className}`} aria-hidden="true" />;
+  if (!url) {
+    const icon = signatureIcon(site);
+    const extra = siteIcons(site).filter((k) => k !== icon);
+    return <Art icon={icon} extra={extra} className={`pic pic-none art-hero ${className}`} />;
+  }
   return (
     <div className={`pic ${className}`}>
       <img
@@ -388,11 +462,9 @@ function ItemsSection({
   const items =
     style === 'showcase' ? (
       <ul className={`showcase fit cols-${columnsFor(s.items.length)}${uneven}`}>
-        {s.items.map((i) => (
+        {s.items.map((i, n) => (
           <li key={i.title}>
-            <span className="sc-art" aria-hidden="true">
-              <Icon name={i.icon ?? fallback} />
-            </span>
+            <Art icon={i.icon ?? fallback} n={n} className="sc-art" />
             <div className="sc-body">
               <h3>{i.title}</h3>
               <p>{i.description}</p>
@@ -411,11 +483,7 @@ function ItemsSection({
             }
           >
             {/* The big bento cell leads with a large drawing of its icon, so it is never a tall empty box */}
-            {spans?.[n] === 'big' && (
-              <span className="b-art" aria-hidden="true">
-                <Icon name={i.icon ?? fallback} />
-              </span>
-            )}
+            {spans?.[n] === 'big' && <Art icon={i.icon ?? fallback} n={n} className="b-art" />}
             <ItemBody item={i} />
           </li>
         ))}
@@ -546,7 +614,7 @@ function CatalogSection({ section: s, site, id, ...frame }: Props<'catalog'>) {
     <ul
       className={`catalog fit cols-${columnsFor(s.items.length)}${product ? ' prod' : ''}${s.more ? ' featured' : ''}`}
     >
-      {s.items.map((i) => (
+      {s.items.map((i, n) => (
         <li
           key={i.title}
           className={
@@ -555,14 +623,13 @@ function CatalogSection({ section: s, site, id, ...frame }: Props<'catalog'>) {
         >
           {pictures && available(site, i.image_key ?? null) ? (
             <Picture site={site} name={i.image_key!} className="cat-pic" />
-          ) : pictures ? (
-            <span className="cat-ico cat-pic">
-              <Icon name={i.icon ?? fallback} />
-            </span>
           ) : (
-            <span className="cat-ico">
-              <Icon name={i.icon ?? fallback} />
-            </span>
+            // The colours follow the card's category when there are categories, else its place
+            <Art
+              icon={i.icon ?? fallback}
+              n={kind(i) ? kind(i) - 1 : n}
+              className={pictures ? 'cat-ico cat-pic' : 'cat-ico'}
+            />
           )}
           <div className="cat-body">
             {i.category && <p className="cat-tag">{i.category}</p>}

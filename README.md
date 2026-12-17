@@ -21,7 +21,13 @@ cp .env.example .env     # add the provider keys
 npm run dev              # http://localhost:3000
 ```
 
-Create an organization on the sign-in page; its first user is the administrator.
+Public sign-up is off by default: the sign-in page has no "Create a new organization", `/signup` only
+says "New organizations can't be created here. Ask your administrator to add you." with a link back to
+Sign in, and `POST /api/auth/signup` answers 403 `SIGNUP_DISABLED` and creates nothing. To create the
+first organization, set `ALLOW_SIGNUP=true` in `.env`, restart, create it on the sign-in page (or at
+`/signup`); its first user is the administrator. Then remove the line (or set it to `false`) and restart.
+Everyone else is added by an administrator in Admin > Team. Existing users and organizations are not
+affected by the setting.
 
 Without keys you can record, save audio, type a transcript and mark owners. Transcription and images need `OPENAI_API_KEY`,
 websites need `ANTHROPIC_API_KEY`. The admin panel says what is missing; the
@@ -56,6 +62,14 @@ name and the message. By default it opens WhatsApp with the message written in (
 without sign-in for 7 days, or the public address once published). With the WhatsApp Business API set
 up in `.env`, it is sent from your own WhatsApp Business number instead; see
 [docs/whatsapp.md](docs/whatsapp.md).
+
+**Quick lead** (link under the recorder, or `/leads/new`, signed in only): when every recorder is busy
+at an expo, the owner or a team member says the name and mobile number into the big microphone
+("Maru naam Ramesh Patel chhe, number…", in Gujarati, Hindi or English). The page shows the name and
+number it heard, large; one tap saves them and it is ready for the next person. Typing is the fallback.
+The voice note is kept privately with the lead, like meeting recordings. All leads are on **Leads** in
+the admin panel, with play, Call, WhatsApp, Start interview and CSV export; see
+[docs/leads.md](docs/leads.md).
 
 Business owners see these screens only. Meetings with their exact steps and errors, renaming and deleting
 meetings, retrying a failed transcription, publishing, the team and the system are in the admin panel at

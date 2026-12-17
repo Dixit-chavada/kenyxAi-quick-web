@@ -14,7 +14,10 @@ class ScriptedStt extends FakeStt {
     this.text =
       input.mimeType === 'audio/wav'
         ? 'provisional words'
-        : `${GUJARATI_OWNER}\nNext Business Owner.\n${OWNER_2}`;
+        : input.filename.startsWith('lead.')
+          ? // A quick lead said at the stall
+            'Maru naam Ramesh Patel chhe, mobile number nav aath saat chha paanch chaar tran be ek shunya'
+          : `${GUJARATI_OWNER}\nNext Business Owner.\n${OWNER_2}`;
     return super.transcribe(input);
   }
 }
@@ -31,7 +34,8 @@ if (LIVE) {
   live = new OpenAiLive('sk-e2e-not-a-key', undefined, undefined, undefined, fake.url);
 }
 const h = await harness(
-  { APP_BASE_URL: `http://127.0.0.1:${PORT}`, PORT: String(PORT) },
+  // Each test signs up its own organization: sign-up is on here, explicitly (it is off by default).
+  { APP_BASE_URL: `http://127.0.0.1:${PORT}`, PORT: String(PORT), ALLOW_SIGNUP: 'true' },
   { stt: bare ? null : new ScriptedStt(), ...(live && { live }) },
 );
 // The AI answers take a moment, as real ones do, so the steps of a run can be seen on screen;

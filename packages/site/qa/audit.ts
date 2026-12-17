@@ -12,7 +12,12 @@
  * - overlap: a heading drawn over other text;
  * - hyphens: a heading, eyebrow, button or label broken by automatic hyphenation;
  * - marquee: a still marquee that is masked or shows its second copy, or a moving one short enough to
- *   show the same label twice in one frame.
+ *   show the same label twice in one frame;
+ * - flat-fallback: art drawn where a photo is missing that is a plain box: no gradient of at least two
+ *   colours, or no shapes and icon;
+ * - contrast: text in a section with such art below 4.5:1 against the colour behind it (3:1 for large
+ *   text). The colour behind is the nearest opaque background colour of the text or its ancestors;
+ *   gradient layers and overlays above it are not counted.
  */
 export interface Issue {
   check: string;
@@ -205,6 +210,71 @@ export function audit(opts: { only?: 'marquee' } = {}): Issue[] {
         break;
       }
     }
+  }
+
+  // Art where a photo is missing: a designed composition, never a plain single-colour box
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  /** Any CSS colour as [r, g, b, a], drawn by the browser itself */
+  const rgba = (colour: string): [number, number, number, number] => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = '#000';
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return [r!, g!, b!, a! / 255];
+  };
+  const arts = [...document.querySelectorAll('.art')].filter(shown);
+  for (const art of arts) {
+    const image = css(art).backgroundImage;
+    const colours = new Set(
+      (
+        image.match(
+          /(?:rgba?|color|oklab|oklch|lab|lch)\([^()]*(?:\([^()]*\)[^()]*)*\)|#[0-9a-f]{3,8}\b/gi,
+        ) ?? []
+      ).map((c) => rgba(c).slice(0, 3).join(',')),
+    );
+    if (!/gradient/.test(image) || colours.size < 2)
+      add(
+        'flat-fallback',
+        art,
+        `background "${image.slice(0, 60)}" is not a gradient of two colours or more`,
+      );
+    if (!art.querySelector('svg.art-shapes') || !art.querySelector('.art-badge'))
+      add('flat-fallback', art, 'no shapes or icon');
+  }
+  const luminance = ([r, g, b]: number[]) => {
+    const ch = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * ch(r!) + 0.7152 * ch(g!) + 0.0722 * ch(b!);
+  };
+  const COLOUR = /(?:rgba?|color|oklab|oklch|lab|lch)\([^()]*(?:\([^()]*\)[^()]*)*\)|#[0-9a-f]{3,8}\b/gi;
+  const behind = (el: Element): number[] => {
+    for (let e: Element | null = el; e; e = e.parentElement) {
+      const s = css(e);
+      const c = rgba(s.backgroundColor);
+      if (c[3] >= 0.5) return c;
+      // A button or card painted by a linear gradient: the average of its first layer's colours
+      const first = /^linear-gradient\((?:[^()]*|\((?:[^()]*|\([^()]*\))*\))*\)/.exec(s.backgroundImage)?.[0];
+      const stops = (first?.match(COLOUR) ?? []).map(rgba).filter((x) => x[3] >= 0.5);
+      if (stops.length) return [0, 1, 2].map((i) => stops.reduce((sum, x) => sum + x[i]!, 0) / stops.length);
+    }
+    return [255, 255, 255, 1];
+  };
+  const withArt = new Set(arts.map((a) => a.closest('section,.page-head')).filter(Boolean));
+  for (const el of leaves) {
+    const sec = el.closest('section,.page-head');
+    if (!sec || !withArt.has(sec)) continue;
+    const s = css(el);
+    const fg = rgba(s.color);
+    // Text set in a gradient (the accent word of a heading) is drawn by its background
+    if (fg[3] < 0.5) continue;
+    const [a, b] = [luminance(fg), luminance(behind(el))].sort((x, y) => y - x) as [number, number];
+    const ratio = (a + 0.05) / (b + 0.05);
+    const size = parseFloat(s.fontSize);
+    const large = size >= 24 || (size >= 18.66 && parseInt(s.fontWeight) >= 700);
+    if (ratio < (large ? 3 : 4.5))
+      add('contrast', el, `${ratio.toFixed(2)}:1 for ${Math.round(size)}px text`);
   }
 
   // Headings broken by automatic hyphenation ("buf-/falo")

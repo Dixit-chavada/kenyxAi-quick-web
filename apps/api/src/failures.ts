@@ -26,6 +26,11 @@ function serviceOf(text: string, kind?: string | null): Service {
   // Claude writes text, also during a transcription (English letters); OpenAI there means speech-to-text.
   if (/\b(?:claude|anthropic)\b/i.test(text))
     return { name: 'The AI service (Claude)', account: 'Anthropic' };
+  if (kind === 'IMAGE')
+    return {
+      name: 'The image service',
+      account: /\bgemini\b/i.test(text) ? 'Google AI' : /\bopenai\b/i.test(text) ? 'OpenAI' : null,
+    };
   const what = kind === 'TRANSCRIPTION' ? 'The transcription service' : 'The AI service';
   if (/\bopenai\b/i.test(text)) return { name: `${what} (OpenAI)`, account: 'OpenAI' };
   if (/\bimage provider\b/i.test(text)) return { name: 'The image service', account: null };
@@ -47,7 +52,7 @@ const RULES: {
     explain: () => ({ reason: 'The recording was cancelled.', action: null }),
   },
   {
-    test: /credit balance is too low|insufficient_quota|exceeded your current quota|billing_hard_limit|no credit left|\bHTTP 402\b|payment required/i,
+    test: /credit balance is too low|insufficient_quota|credit_balance_exhausted|billing_not_active|exceeded your current quota|billing_hard_limit|no credit left|\bHTTP 402\b|payment required/i,
     explain: (s) => ({
       reason: `${s.name} has no credit left.`,
       action: `Add credit to ${account(s)}, then try again.`,
@@ -179,6 +184,29 @@ export function explainFailure(cause: Cause): MeetingFailure {
     if (rule.test.test(rule.technicalOnly ? inner : all)) return rule.explain(service, safe);
   }
   return { reason: safe ?? 'The reason was not recorded.', action: null };
+}
+
+/** Said when photos failed because the image service has no credit. */
+export const PHOTOS_NO_CREDIT: MeetingFailure = {
+  reason: 'Photos could not be made: the image service has no credit.',
+  action: 'Add credit, then make the photos again.',
+};
+
+/**
+ * Why a website's photos could not be made, from the safe messages its failed images stored, or null
+ * when none failed. No credit is said plainly; any other cause is the first one found.
+ */
+export function photosFailure(errors: (string | null)[]): MeetingFailure | null {
+  if (!errors.length) return null;
+  const causes = errors.map((e) => explainFailure({ safe: e, kind: 'IMAGE' }));
+  if (causes.some((c) => /no credit/i.test(c.reason))) return PHOTOS_NO_CREDIT;
+  const first = causes[0]!;
+  return {
+    reason: `Photos could not be made: ${lower(first.reason).replace(/\.$/, '')}.`,
+    action: first.action
+      ? first.action.replace(/try again\.?$/i, 'make the photos again.')
+      : 'Make the photos again.',
+  };
 }
 
 /** One line: the reason and what to do. */

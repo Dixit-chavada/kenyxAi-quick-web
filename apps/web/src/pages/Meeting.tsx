@@ -1,8 +1,8 @@
 import type { SessionDto, SessionStatus } from '@kenyx/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp } from 'lucide-react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowUp, Zap } from 'lucide-react';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { furthestStage, Orb, progressOf } from '../components/Orb.tsx';
 import { Lost, StateBox } from '../components/Headline.tsx';
 import { RecorderPanel, useRecorder } from '../components/RecorderPanel.tsx';
@@ -112,6 +112,10 @@ export function NewMeeting() {
         {failed && <p className="lost">We could not start. Please try again.</p>}
         {stopped && <p className="lost">The recording was stopped.</p>}
       </RecorderPanel>
+      {/* Every recorder busy: the owner's name and number in seconds, to call back */}
+      <Link className="quick-lead-link" to="/leads/new">
+        <Zap size={16} aria-hidden /> Quick lead
+      </Link>
     </div>
   );
 }

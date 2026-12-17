@@ -340,6 +340,11 @@ export interface WebsiteDto extends WebsiteSummary {
   publishedAt: string | null;
   publicUrl: string | null;
   activeJobId: string | null;
+  /**
+   * Photos of the version shown that could not be made (the website draws art in their place), why,
+   * and what to do; null when every photo was made. Optional: older clients ignore it.
+   */
+  photos?: { failed: number; reason: string; action: string | null } | null;
   /** The owner's contact number in E.164, for sending them the website; null when unknown or not yet confirmed */
   ownerPhone?: string | null;
 }

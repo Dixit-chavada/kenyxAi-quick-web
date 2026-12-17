@@ -1,0 +1,117 @@
+// Quick lead capture: only a business owner's name and mobile number, saved in seconds when every
+// recorder is busy, so nobody who came to talk is lost. The number is read by recognizeMobile.
+
+export const LEAD_STATUSES = ['new', 'contacted', 'interviewed'] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+/** Said into the microphone and confirmed, or typed */
+export const LEAD_SOURCES = ['voice', 'typed'] as const;
+export type LeadSource = (typeof LEAD_SOURCES)[number];
+
+export const LEAD_LIMITS = { name: 80, phone: 40, event: 80 } as const;
+
+/** Gujarati or Devanagari letters */
+export const hasIndianScript = (s: string) => /[\u0900-\u097F\u0A80-\u0AFF]/u.test(s);
+
+/** "ramesh PATEL" → "Ramesh Patel"; initials and mixed case ("R.K.", "McLeod", "RK") stay. */
+function titleWord(word: string): string {
+  return word
+    .split(/([-'.])/)
+    .map((part) => {
+      if (!/^[A-Za-z]+$/.test(part)) return part;
+      const lower = part === part.toLowerCase();
+      const shouting = part === part.toUpperCase() && part.length > 3;
+      return lower || shouting ? part[0]!.toUpperCase() + part.slice(1).toLowerCase() : part;
+    })
+    .join('');
+}
+
+/**
+ * A person's name as it should be stored: letters, spaces, dots, hyphens and apostrophes only,
+ * spaces collapsed, Latin words in Title Case. Names in Indian script are kept as written here; the
+ * server writes them in English letters when it can.
+ */
+export function cleanName(input: string): string {
+  const kept = input
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\s.'-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[\s.'-]+|[\s'-]+$/g, '');
+  return kept.split(' ').map(titleWord).join(' ').slice(0, LEAD_LIMITS.name).trim();
+}
+
+export interface LeadDto {
+  id: string;
+  name: string;
+  /** E.164, null when the number could not be recognised */
+  phone: string | null;
+  phoneAsHeard: string;
+  /** Someone should check the number: incomplete, not a mobile number, or more than one */
+  phoneCheck: boolean;
+  event: string | null;
+  source: LeadSource;
+  status: LeadStatus;
+  /** Who saved it; null when that account was removed */
+  createdBy: string | null;
+  /** The interview started from this lead, while it exists */
+  meetingId: string | null;
+  /** The voice note it was said in, while its audio is kept (GET /api/leads/:id/audio) */
+  audio: { durationSeconds: number | null } | null;
+  /** What speech-to-text heard in the voice note, in English letters */
+  heard: string | null;
+  /** Saved through the Quick lead link, without signing in (createdBy is then null) */
+  viaLink: boolean;
+  createdAt: string;
+}
+
+export interface LeadSaveResult {
+  lead: LeadDto;
+  /** The number was saved before: nothing new was added */
+  duplicate: boolean;
+}
+
+export interface LeadsSummaryDto {
+  counts: Record<LeadStatus | 'all', number>;
+  /** Saved since midnight (server time) */
+  today: number;
+  /** Event names used so far, newest first */
+  events: string[];
+}
+
+/** What a voice note was heard as: shown for a person to confirm, never saved by itself */
+export interface LeadVoiceResult {
+  /** The saved voice note: send it with the lead so the audio stays with it */
+  noteId: string;
+  /** In English letters, Title Case; null when no name was heard */
+  name: string | null;
+  /** E.164, null when no complete mobile number was heard */
+  phone: string | null;
+  /** The digits heard when they are not a complete mobile number ("98765 4321"), else "" */
+  number: string;
+  /** Someone should look at the number: incomplete, not a mobile number, or more than one */
+  check: boolean;
+  /** What was heard, in English letters */
+  heard: string;
+}
+
+/** The organization's Quick lead link, for administrators: the quick page without signing in */
+export interface QuickLeadLinkDto {
+  /** `<APP_BASE_URL>/q/<token>` */
+  url: string;
+  createdAt: string;
+}
+
+/** What the page opened by the link may know: the organization's name, and whether voice works */
+export interface QuickLinkInfoDto {
+  organization: string;
+  voice: boolean;
+}
+
+/** What the link page shows after saving: only what was sent, tidied; nothing of the leads saved */
+export interface QuickLinkSaveResult {
+  name: string;
+  /** E.164, null when the number could not be recognised */
+  phone: string | null;
+  phoneAsHeard: string;
+  phoneCheck: boolean;
+}

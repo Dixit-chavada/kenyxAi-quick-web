@@ -418,12 +418,13 @@ test('tells an operator that the team section is for administrators', async ({ p
   await expect(page.getByLabel('Password')).toHaveCount(0);
   const refused: string[] = [];
   page.on('response', (r) => r.status() >= 400 && refused.push(r.url()));
-  for (const path of ['/admin/team', '/admin/system']) {
+  for (const path of ['/admin/team', '/admin/system', '/admin/settings']) {
     await page.goto(path);
     await expect(page.getByRole('heading', { name: 'You have no access to this section' })).toBeVisible();
   }
   const sections = page.getByRole('navigation', { name: 'Admin' }).getByRole('link');
-  await expect(sections).toHaveText(['Overview', 'Meetings', 'Publishing']);
+  // Leads is for every role (operators see the leads they saved); Team, System and Settings are not.
+  await expect(sections).toHaveText(['Overview', 'Meetings', 'Publishing', 'Leads']);
   await sections.first().click();
   await expect(page.getByRole('tab', { name: /Recent meetings/ })).toBeVisible();
   expect(refused).toEqual([]);

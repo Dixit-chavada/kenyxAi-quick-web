@@ -537,7 +537,8 @@ export async function harness(
   const stt = new FakeStt();
   const image = new FakeImage();
   const ctx: AppContext = {
-    config: loadConfig({ APP_ENV: 'test', ...env }),
+    // Tests create their organizations by signing up, so sign-up is on here (it is off by default).
+    config: loadConfig({ APP_ENV: 'test', ALLOW_SIGNUP: 'true', ...env }),
     db,
     storage: new LocalStorage(dir),
     providers: { text, stt, live: null, latin: null, image, research: null, ...overrides },

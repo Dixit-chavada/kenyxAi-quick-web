@@ -17,8 +17,15 @@ import { isDark, PALETTE_COLORS, TEMPLATES } from './templates.ts';
 
 export { siteCss } from './styles.ts';
 export { REGISTRY } from './sections.tsx';
-export { TEMPLATES, PALETTE_COLORS } from './templates.ts';
-export { chooseDesign, type Preferences, type UsedDesign } from './designs.ts';
+export { TEMPLATES, PALETTE_COLORS, popsOf } from './templates.ts';
+export {
+  chooseDesign,
+  industryOf,
+  INDUSTRY_PALETTES,
+  type Industry,
+  type Preferences,
+  type UsedDesign,
+} from './designs.ts';
 export { MOTIF_KEYS as MOTIF_NAMES } from './motifs.tsx';
 export { renderAppPage, APP_CSS, APP_CSS_VERSION, type AppRenderInput } from './app.tsx';
 

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as t from '../src/db/schema.ts';
+import { providerHttpError } from '../src/errors.ts';
 import { writeNumbers } from '../src/providers/numbers.ts';
 import {
   Client,
@@ -458,6 +459,43 @@ describe('failures, retries and restarts', () => {
     const hero = detail.assets.find((a: { key: string }) => a.key === 'hero_main');
     expect(hero.status).toBe('READY');
     expect((await admin.raw('GET', hero.url)).headers['content-type']).toBe('image/webp');
+  }, 30_000);
+
+  it('says plainly when photos failed for lack of credit, and makes only those photos again', async () => {
+    h.image.fail = () =>
+      providerHttpError('OpenAI Images', 429, '{"error":{"code":"insufficient_quota","message":"quota"}}');
+    const { results } = await admin.meeting(OWNER_1);
+    const site = results.cards[0].website;
+    const business = results.cards[0].businessId;
+    let detail = await admin.ok('GET', `/api/websites/${site.id}`);
+    const failed = detail.assets.length;
+    expect(failed).toBeGreaterThan(0);
+    expect(detail.photos).toEqual({
+      failed,
+      reason: 'Photos could not be made: the image service has no credit.',
+      action: 'Add credit, then make the photos again.',
+    });
+    // The page draws art where the photos are missing, never an empty box
+    const html = (await admin.raw('GET', `/api/websites/${site.id}/preview`)).body;
+    expect(html).toContain('class="art-badge"');
+    expect(html).not.toContain('<img');
+    const textCalls = h.text.requests.length;
+
+    h.image.fail = () => null;
+    await admin.ok('POST', `/api/businesses/${business}/website/photos`);
+    await h.worker().drain();
+    detail = await admin.ok('GET', `/api/websites/${site.id}`);
+    expect(detail.version).toBe(2);
+    expect(detail.photos).toBeNull();
+    expect(detail.assets.every((a: { status: string }) => a.status === 'READY')).toBe(true);
+    expect(detail.warnings.join()).not.toMatch(/placeholder/);
+    // Only the image step ran again: no new writing
+    expect(h.text.requests.length).toBe(textCalls);
+    // Nothing left to make
+    expect(await admin.fails('POST', `/api/businesses/${business}/website/photos`)).toEqual({
+      status: 409,
+      code: 'NO_FAILED_PHOTOS',
+    });
   }, 30_000);
 
   it('revising the transcript replaces businesses instead of duplicating them', async () => {

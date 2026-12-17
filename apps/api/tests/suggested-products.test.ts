@@ -325,7 +325,7 @@ describe('product pictures in a generated website', () => {
     );
     const html = (await admin.raw('GET', `/api/websites/${id}/preview`)).body;
     expect(html.match(/class="pic cat-pic"/g)).toHaveLength(5);
-    expect(html).toContain('<span class="cat-ico cat-pic">');
+    expect(html).toMatch(/ cat-ico cat-pic" aria-hidden="true">/);
     expect(html).toContain('Ask us which of these are available.');
   }, 60_000);
 

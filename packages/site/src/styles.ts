@@ -25,6 +25,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:400 1.0625rem/1.65 var(
   --accent-2:color-mix(in oklab,var(--accent) 70%,var(--deep));
   --accent-ink:color-mix(in oklab,var(--accent) 82%,var(--ink));
   --sec-bg:var(--bg);
+  --pop1:var(--accent);--pop2:var(--accent-2);--pop3:var(--accent);
   --depth-a:8%;--depth-b:5%;--card-edge:34%;
   --card-1:color-mix(in srgb,var(--bg) 60%,#fff);--card-2:color-mix(in srgb,var(--surface) 45%,var(--bg));
   --card-shadow:0 18px 40px -26px color-mix(in srgb,var(--deep) 40%,transparent);
@@ -158,18 +159,13 @@ a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius
 /* Pictures */
 .pic{position:relative;overflow:hidden;border-radius:var(--radius);background:var(--surface)}
 .pic img{width:100%;height:100%;object-fit:cover}
-/* Hero without an image: an abstract signal in the palette (rings, a core and a slow sweep) */
-.pic-none{isolation:isolate;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 16%,transparent),transparent),repeating-radial-gradient(circle at 50% 50%,transparent 0 30px,color-mix(in srgb,var(--accent) 13%,transparent) 30px 31px),linear-gradient(140deg,var(--surface),color-mix(in srgb,var(--accent) 9%,var(--bg)))}
-.pic-none::before{content:'';position:absolute;left:50%;top:50%;width:18%;aspect-ratio:1;translate:-50% -50%;border-radius:var(--badge-radius);background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 0 0 12px color-mix(in srgb,var(--accent) 12%,transparent),0 0 70px 10px var(--glow)}
-.pic-none::after{content:'';position:absolute;left:50%;top:50%;width:78%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 72%,color-mix(in srgb,var(--accent) 26%,transparent) 100%);z-index:-1}
-.hero-full .pic-none{background:repeating-linear-gradient(115deg,transparent 0 46px,rgb(255 255 255/.06) 46px 47px),radial-gradient(90% 80% at 85% 15%,color-mix(in srgb,var(--accent) 55%,transparent),transparent 60%),var(--deep)}
-.hero-full .pic-none::before,.hero-full .pic-none::after{display:none}
+/* A picture that is missing is drawn as art in the palette's colours (ART below) */
 
 /* Sections */
 .sec{position:relative;padding-block:clamp(4rem,9vw,7.5rem);background:var(--sec-bg)}
 .sec+.sec:where(:not(.alt):not(.contact):not(.cta-band)){padding-top:0}
 .cta-band+.sec{padding-top:clamp(4rem,9vw,7.5rem)}
-.alt{--sec-bg:var(--surface);background:radial-gradient(70% 60% at 100% 0%,color-mix(in srgb,var(--accent) 6%,transparent),transparent 70%),var(--surface)}
+.alt{--sec-bg:var(--surface);background:radial-gradient(70% 60% at 100% 0%,color-mix(in srgb,var(--pop1) 10%,transparent),transparent 70%),radial-gradient(50% 60% at 0% 100%,color-mix(in srgb,var(--pop2) 9%,transparent),transparent 70%),var(--surface)}
 .alt+.sec:not(.alt):not(.contact){padding-top:clamp(4rem,9vw,7.5rem)}
 .sec h2{max-width:20em}
 main{counter-reset:sec}
@@ -360,9 +356,7 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .bento p{color:var(--muted);font-size:.98rem}
 .tiles.fit>li,.bento.fit>li{border:1px solid var(--line);border-radius:calc(var(--radius) + 4px)}
 .b-big h3{font-size:clamp(1.35rem,1.1rem + 1vw,1.9rem)}
-.bento .b-art{position:relative;place-items:center;flex:1 1 auto;min-height:8rem;margin-bottom:.6rem;border-radius:calc(var(--radius) + 2px);color:var(--accent-ink);background:radial-gradient(70% 90% at 25% 15%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),linear-gradient(135deg,color-mix(in srgb,var(--accent) 9%,var(--surface)),color-mix(in srgb,var(--surface) 60%,transparent));border:1px solid color-mix(in srgb,var(--accent) 18%,var(--line));overflow:hidden}
-.bento .b-art::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,var(--pd) 1px,transparent 1.5px) 0 0/16px 16px;-webkit-mask-image:radial-gradient(closest-side,#000,transparent);mask-image:radial-gradient(closest-side,#000,transparent)}
-.bento .b-art svg{position:relative;box-sizing:content-box;width:3rem;height:3rem;padding:1.1rem;border-radius:var(--badge-radius);background:var(--bg);box-shadow:0 12px 30px -12px color-mix(in srgb,var(--accent) 60%,transparent)}
+.bento .b-art{flex:1 1 auto;min-height:8rem;margin-bottom:.6rem;border-radius:calc(var(--radius) + 2px)}
 .b-big,.b-wide{background:radial-gradient(90% 120% at 0% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 60%),var(--sec-bg)}
 
 /* Tools and technologies: a plain wrapped row of chips; it glides as a marquee only where motion is
@@ -374,7 +368,7 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .labels.tech li{font-family:var(--display);font-weight:var(--weight);font-size:1.1rem;padding:.75rem 1.3rem;background:color-mix(in srgb,var(--surface) 70%,transparent)}
 
 /* Call-to-action band */
-.cta-band{isolation:isolate;overflow:hidden;background:radial-gradient(60% 140% at 100% 50%,color-mix(in srgb,var(--accent) 34%,transparent),transparent 70%),linear-gradient(120deg,var(--deep),color-mix(in oklab,var(--deep) 62%,var(--accent)));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--accent) 45%,transparent),inset 0 -1px 0 color-mix(in srgb,var(--accent) 30%,transparent);color:var(--on-deep);--pc:color-mix(in srgb,var(--on-deep) 8%,transparent);--pd:color-mix(in srgb,var(--on-deep) 16%,transparent);--line:color-mix(in srgb,var(--on-deep) 20%,transparent);--gl:color-mix(in srgb,var(--on-deep) 7%,transparent);padding-block:clamp(3rem,6vw,4.5rem)}
+.cta-band{isolation:isolate;overflow:hidden;background:radial-gradient(60% 140% at 100% 50%,color-mix(in srgb,var(--pop1) 30%,transparent),transparent 70%),radial-gradient(40% 120% at 0% 100%,color-mix(in srgb,var(--pop2) 22%,transparent),transparent 70%),linear-gradient(120deg,var(--deep),color-mix(in oklab,var(--deep) 62%,var(--accent)));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--accent) 45%,transparent),inset 0 -1px 0 color-mix(in srgb,var(--accent) 30%,transparent);color:var(--on-deep);--pc:color-mix(in srgb,var(--on-deep) 8%,transparent);--pd:color-mix(in srgb,var(--on-deep) 16%,transparent);--line:color-mix(in srgb,var(--on-deep) 20%,transparent);--gl:color-mix(in srgb,var(--on-deep) 7%,transparent);padding-block:clamp(3rem,6vw,4.5rem)}
 .cta-band::before{content:none}
 .cta-band .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1.5rem 3rem}
 .cta-band .cta-copy{display:grid;gap:.6rem;max-width:44rem}
@@ -387,7 +381,8 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 /* Depth on every page, light or dark: layered glows in the sections, lit cards with a gradient
    border, a soft light beam in the hero. The strengths come from custom properties; dark palettes set
    their own in the theme CSS. A dark page is never a flat black field. */
-.sec:not(.contact):not(.cta-band){background:radial-gradient(55% 45% at 0% 0%,color-mix(in srgb,var(--accent) var(--depth-a),transparent),transparent 70%),radial-gradient(45% 40% at 100% 100%,color-mix(in srgb,var(--accent) var(--depth-b),transparent),transparent 70%),var(--sec-bg)}
+.sec:not(.contact):not(.cta-band){background:radial-gradient(55% 45% at 0% 0%,color-mix(in srgb,var(--accent) var(--depth-a),transparent),transparent 70%),radial-gradient(45% 40% at 100% 100%,color-mix(in srgb,var(--pop2) var(--depth-b),transparent),transparent 70%),var(--sec-bg)}
+.sec.alt:not(.contact):not(.cta-band){background:radial-gradient(55% 50% at 100% 0%,color-mix(in srgb,var(--pop1) calc(var(--depth-a) + 4%),transparent),transparent 70%),radial-gradient(45% 50% at 0% 100%,color-mix(in srgb,var(--pop3) calc(var(--depth-b) + 4%),transparent),transparent 70%),var(--sec-bg)}
 .sec :is(.cards,.tiles,.bento,.numbered,.rows) li,.sec .catalog>li:not(.has-pic),.sec .points li,.sec .faq details,.pr-cards .steps li{background:linear-gradient(160deg,var(--card-1),var(--card-2)) padding-box,linear-gradient(140deg,color-mix(in srgb,var(--accent) var(--card-edge),transparent),color-mix(in srgb,var(--line) 80%,transparent) 40%,color-mix(in srgb,var(--accent) calc(var(--card-edge) / 2),transparent)) border-box;border:1px solid transparent;box-shadow:var(--card-shadow),inset 0 1px 0 color-mix(in srgb,#fff 7%,transparent)}
 .fx::before{content:'';position:absolute;inset:-20% -40%;background:linear-gradient(105deg,transparent 40%,color-mix(in srgb,var(--accent) 10%,transparent) 50%,transparent 60%);pointer-events:none}
 .sec .labels li{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 10%,var(--sec-bg)),color-mix(in srgb,var(--sec-bg) 80%,transparent));border-color:color-mix(in srgb,var(--accent) 22%,var(--line))}
@@ -433,14 +428,12 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .catalog>li.has-pic .cat-body p{color:rgb(255 255 255/.88)}
 .cat-body{display:grid;gap:.5rem;padding:1.35rem 1.5rem 1.6rem}
 .cat-body p{color:var(--muted)}
-.cat-ico{position:relative;display:grid;place-items:center;height:8.5rem;overflow:hidden;color:var(--accent-ink);background:radial-gradient(80% 90% at 25% 15%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 70%),linear-gradient(135deg,var(--surface),color-mix(in srgb,var(--accent) 7%,var(--bg)))}
-.cat-ico::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,var(--pd) 1px,transparent 1.5px) 0 0/16px 16px;-webkit-mask-image:radial-gradient(closest-side,#000,transparent);mask-image:radial-gradient(closest-side,#000,transparent)}
-.cat-ico svg{position:relative;box-sizing:content-box;width:2.6rem;height:2.6rem;padding:.95rem;border-radius:var(--badge-radius);background:var(--bg);box-shadow:0 12px 30px -12px color-mix(in srgb,var(--accent) 60%,transparent),0 0 0 1px color-mix(in srgb,var(--accent) 22%,transparent)}
+.cat-ico{flex:none;height:9rem}
 
 /* Hero picture in layers: offset plate, dot field, orbit ring and two floating glass chips */
 .stage{position:relative;isolation:isolate}
 .deco{position:absolute;pointer-events:none}
-.deco-plate{inset:clamp(12px,1.6vw,22px) calc(clamp(12px,1.6vw,22px) * -1) calc(clamp(12px,1.6vw,22px) * -1) clamp(12px,1.6vw,22px);z-index:-1;border-radius:calc(var(--radius) + 10px);background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 24%,transparent),color-mix(in srgb,var(--accent) 6%,transparent))}
+.deco-plate{inset:clamp(12px,1.6vw,22px) calc(clamp(12px,1.6vw,22px) * -1) calc(clamp(12px,1.6vw,22px) * -1) clamp(12px,1.6vw,22px);z-index:-1;border-radius:calc(var(--radius) + 10px);background:linear-gradient(135deg,color-mix(in srgb,var(--pop2) 30%,transparent),color-mix(in srgb,var(--pop3) 12%,transparent))}
 .deco-dots{left:-2rem;bottom:-2rem;z-index:-1;width:8rem;height:8rem;background:radial-gradient(circle,var(--accent) 1.4px,transparent 1.9px) 0 0/14px 14px;opacity:.4}
 .deco-ring{right:-2.25rem;top:-2.25rem;z-index:-1;width:7.5rem;aspect-ratio:1;border-radius:50%;border:1.5px dashed color-mix(in srgb,var(--accent) 55%,transparent)}
 .chip{z-index:2;display:flex;align-items:center;padding:.7rem;border-radius:calc(var(--radius) + 8px);background:color-mix(in srgb,var(--bg) 80%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);border:1px solid color-mix(in srgb,var(--line) 75%,transparent);box-shadow:var(--shadow)}
@@ -454,10 +447,8 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .chip-lines i:nth-of-type(3){width:2.3rem}
 
 @media (max-width:639px){
-  .catalog>li:not(.has-pic){flex-direction:row;align-items:stretch}
-  .catalog>li:not(.has-pic) .cat-ico{flex:none;width:5.5rem;height:auto;min-height:100%}
-  .catalog>li:not(.has-pic) .cat-ico svg{width:1.6rem;height:1.6rem;padding:.7rem}
-  .catalog>li:not(.has-pic) .cat-body{padding:1.1rem 1.2rem}
+  .catalog>li:not(.has-pic) .cat-ico{height:7rem}
+  .catalog>li:not(.has-pic) .cat-body{padding:1.1rem 1.2rem 1.3rem}
   .cards li.has-ico{grid-template-columns:auto minmax(0,1fr);column-gap:1rem;padding:1.25rem}
   .cards li.has-ico .ico{grid-row:span 2;margin:0}
 }
@@ -575,9 +566,7 @@ const VARIANTS = `
 /* Services: large cards, each with an illustrated header */
 .showcase{list-style:none;padding:0;margin-top:2.75rem}
 .showcase li{display:flex;flex-direction:column;overflow:hidden;border-radius:calc(var(--radius) + 8px);border:1px solid color-mix(in srgb,var(--line) 85%,transparent);background:linear-gradient(160deg,var(--card-1),var(--card-2));box-shadow:var(--card-shadow)}
-.sc-art{position:relative;display:grid;place-items:center;height:7.5rem;color:var(--accent-ink);background:radial-gradient(70% 90% at 20% 10%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 70%),linear-gradient(135deg,color-mix(in srgb,var(--accent) 10%,var(--surface)),var(--surface));border-bottom:1px solid color-mix(in srgb,var(--accent) 18%,var(--line))}
-.sc-art::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,var(--pd) 1px,transparent 1.5px) 0 0/16px 16px;-webkit-mask-image:radial-gradient(closest-side,#000,transparent);mask-image:radial-gradient(closest-side,#000,transparent)}
-.sc-art svg{position:relative;box-sizing:content-box;width:2.2rem;height:2.2rem;padding:.85rem;border-radius:var(--badge-radius);background:var(--bg);box-shadow:0 12px 30px -12px color-mix(in srgb,var(--accent) 60%,transparent)}
+.sc-art{flex:none;height:8.5rem}
 .sc-body{display:grid;gap:.5rem;padding:1.4rem 1.5rem 1.6rem}
 .sc-body p{color:var(--muted)}
 .media .showcase{margin-top:0}
@@ -651,8 +640,6 @@ const VARIANTS = `
 @media (prefers-reduced-motion:no-preference){
   .showcase li{transition:transform .35s var(--ease),box-shadow .35s var(--ease)}
   .showcase li:hover{transform:translateY(-5px);box-shadow:var(--shadow-lg)}
-  .sc-art svg{transition:transform .5s var(--ease)}
-  .showcase li:hover .sc-art svg{transform:rotate(-6deg) scale(1.08)}
   .points-grid li{transition:border-color .3s,transform .35s var(--ease)}
   .points-grid li:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
 }
@@ -690,7 +677,7 @@ ${FILTERS.map((n) => `.f${n}:checked~.catalog>li:not(.k${n})`).join(',')}{displa
 .act:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .act:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .catalog.prod>li{min-height:0}
-.catalog.prod>li:not(.has-pic) .cat-ico{height:6rem}
+.catalog.prod>li:not(.has-pic) .cat-ico{height:7.5rem}
 .catalog.prod>li .cat-body{flex:1;align-content:start}
 .catalog.prod>li.has-pic{justify-content:flex-start;background:var(--bg);color:var(--ink);border-color:color-mix(in srgb,var(--line) 85%,transparent)}
 .catalog.prod>li.has-pic::before{display:none}
@@ -698,23 +685,21 @@ ${FILTERS.map((n) => `.f${n}:checked~.catalog>li:not(.k${n})`).join(',')}{displa
 .catalog.prod>li.has-pic .cat-body p{color:var(--muted)}
 .catalog.prod>li.has-pic .cat-body .cat-tag{color:var(--accent-ink)}
 .more{margin-top:2.25rem;text-align:center}
-/* A card whose picture is missing among picture cards keeps the picture's place, with its icon */
-.catalog>li.has-pic .cat-ico.cat-pic{place-items:start center;padding-top:18%}
+/* A card whose picture is missing among picture cards keeps the picture's place, drawn as art */
+.catalog>li.has-pic .cat-ico.cat-pic{place-items:start center;padding-top:16%}
 .catalog.prod>li.has-pic .cat-ico.cat-pic{place-items:center;padding-top:0}
 .cat-note{margin-top:1.5rem;text-align:center;color:var(--muted);font-size:.95rem}
 .featured .cat-body>p:not(.cat-tag){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 @media (max-width:859px){
   .catalog.prod>li:not(.has-pic){flex-direction:column}
-  .catalog.prod>li:not(.has-pic) .cat-ico{width:auto;height:6rem;min-height:0}
+  .catalog.prod>li:not(.has-pic) .cat-ico{width:auto;height:7rem;min-height:0}
   .chips{gap:.4rem}
   .chips label{padding:.45rem .85rem;font-size:.9rem}
 }
-/* On a phone a product card leads with its name: the icon becomes a small badge above the category */
+/* On a phone a product card leads with its name: a low band of art above it */
 @media (max-width:639px){
-  .catalog.prod>li:not(.has-pic) .cat-ico{height:auto;place-items:center start;padding:1.1rem 1.2rem 0;background:none}
-  .catalog.prod>li:not(.has-pic) .cat-ico::before{display:none}
-  .catalog.prod>li:not(.has-pic) .cat-ico svg{width:1.35rem;height:1.35rem;padding:.6rem}
-  .catalog.prod>li:not(.has-pic) .cat-body{padding:.85rem 1.2rem 1.2rem}
+  .catalog.prod>li:not(.has-pic) .cat-ico{height:5.25rem}
+  .catalog.prod>li:not(.has-pic) .cat-body{padding:.95rem 1.2rem 1.2rem}
   .catalog.prod{gap:.9rem}
 }
 @media (prefers-reduced-motion:no-preference){
@@ -792,8 +777,16 @@ const MOTION = `
   .catalog>li:hover::after{transform:scaleX(1)}
   .cat-pic img,.media-pic img{transition:transform 1.2s var(--ease)}
   .catalog>li:hover .cat-pic img,.media-pic:hover img{transform:scale(1.06)}
-  .cat-ico svg{transition:transform .5s var(--ease)}
-  .catalog>li:hover .cat-ico svg{transform:rotate(-6deg) scale(1.08)}
+  .art-badge{transition:transform .5s var(--ease)}
+  .catalog>li:hover .art-badge,.showcase li:hover .art-badge,.bento li:hover .art-badge{transform:rotate(-6deg) scale(1.06)}
+  .art-shapes{transition:transform 1.2s var(--ease)}
+  .catalog>li:hover .a-blob,.showcase li:hover .a-blob{translate:-14px 10px}
+  .a-blob{transition:translate 1.2s var(--ease)}
+  .art-hero .a-bubble{animation:kx-rise-b 9s ease-in-out infinite alternate}
+  .art-hero .a-bubble:nth-of-type(odd){animation-duration:12s;animation-delay:-4s}
+  @keyframes kx-rise-b{to{translate:0 -14px}}
+  .art-chip{animation:kx-bob 5.5s ease-in-out 1.2s infinite alternate}
+  .art-chip-2{animation-delay:-2s}
   .ico{transition:transform .4s var(--ease)}
   .cards li:hover .ico,.rows li:hover .ico{transform:rotate(-6deg) scale(1.06)}
   .foot-nav a{transition:transform .25s var(--ease),color .25s}
@@ -816,10 +809,6 @@ ${MARQUEE_STEPS.map(
   .page-head h1{animation:kx-up .9s var(--ease) both}
 
   .fx-grid{animation:kx-drift 28s linear infinite alternate}
-  @keyframes kx-sweep{to{transform:rotate(1turn)}}
-  .pic-none::after{animation:kx-sweep 8s linear infinite}
-  .pic-none::before{animation:kx-breathe 4s ease-in-out infinite alternate}
-  @keyframes kx-breathe{to{box-shadow:0 0 0 22px color-mix(in srgb,var(--accent) 6%,transparent),0 0 90px 18px var(--glow)}}
   .fx-glow{animation:kx-float 16s ease-in-out infinite alternate}
   .fx-glow-2{animation-duration:21s;animation-direction:alternate-reverse}
   .fx-scan::after{animation:kx-scan 7s cubic-bezier(.6,0,.4,1) 1.5s infinite}
@@ -876,5 +865,57 @@ const SCROLL = `
 }
 `;
 
+/*
+ * Art drawn where a photo is missing (sections.tsx, Art): the palette's three decoration colours
+ * (--pop1..3, templates.ts) in a gradient with soft shapes, bubbles and a wave, the item's icon large on
+ * a light disc. .art-v1..3 turn the colours and .art-s1..4 mirror the shapes, so cards side by side
+ * differ. Icon badges and label tiles take the same turning colours. After the base rules, so these win.
+ */
+const ART = `
+.art{--a1:var(--pop1);--a2:var(--pop2);--a3:var(--pop3);position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;color:color-mix(in srgb,var(--a1) 42%,#111);background:radial-gradient(55% 70% at 92% 4%,color-mix(in srgb,var(--a3) 45%,transparent),transparent 70%),linear-gradient(140deg,color-mix(in srgb,var(--a1) 62%,#fff),color-mix(in srgb,var(--a1) 94%,#000))}
+.art-v2{--a1:var(--pop2);--a2:var(--pop3);--a3:var(--pop1)}
+.art-v3{--a1:var(--pop3);--a2:var(--pop1);--a3:var(--pop2)}
+.dk .art{background:radial-gradient(55% 70% at 92% 4%,color-mix(in srgb,var(--a3) 45%,transparent),transparent 70%),linear-gradient(140deg,color-mix(in srgb,var(--a1) 85%,var(--deep)),color-mix(in srgb,var(--a1) 55%,var(--deep)))}
+.art .art-shapes{position:absolute;inset:0;z-index:-1;width:100%;height:100%;max-width:none;padding:0;margin:0;background:none;border-radius:0;box-shadow:none}
+.art-s2 .art-shapes{transform:scaleX(-1)}
+.art-s3 .art-shapes{transform:scaleY(-1)}
+.art-s4 .art-shapes{transform:scale(-1,-1)}
+.a-blob{fill:color-mix(in srgb,var(--a3) 70%,#fff);opacity:.5}
+.a-blob2{fill:var(--a2);opacity:.55}
+.a-wave{fill:rgb(255 255 255/.2)}
+.a-wave2{fill:var(--a2);opacity:.28}
+.a-ring{fill:none;stroke:rgb(255 255 255/.6);stroke-width:2;stroke-dasharray:3 7}
+.a-ring2{stroke:rgb(255 255 255/.4)}
+.a-bubble{fill:rgb(255 255 255/.55)}
+.art-badge{display:grid;place-items:center;height:clamp(3rem,56%,7.5rem);aspect-ratio:1;border-radius:50%;background:rgb(255 255 255/.94);box-shadow:0 0 0 clamp(5px,.7vw,10px) rgb(255 255 255/.25),0 18px 40px -16px color-mix(in srgb,var(--a1) 55%,#000)}
+.art .art-badge svg{width:46%;height:46%;padding:0;background:none;box-shadow:none;border-radius:0}
+.art-chip{position:absolute;display:grid;place-items:center;width:clamp(2.5rem,12%,3.6rem);aspect-ratio:1;border-radius:calc(var(--radius) + 8px);background:rgb(255 255 255/.9);box-shadow:0 14px 30px -14px rgb(0 0 0/.45);color:color-mix(in srgb,var(--a2) 45%,#111)}
+.art .art-chip svg{width:50%;height:50%}
+.art-chip-1{left:11%;top:13%;rotate:-8deg}
+.art-chip-2{right:10%;bottom:14%;rotate:7deg;color:color-mix(in srgb,var(--a3) 45%,#111)}
+.art-chip-3{right:12%;top:12%;rotate:5deg}
+.art-hero .art-badge{height:clamp(5rem,34%,10rem)}
+.hero-full .art-badge,.hero-full .art-chip-1{display:none}
+/* Over art, the full hero darkens only behind its copy (left and foot), in the palette's deep colour */
+.hero-full:has(.art-hero)::after{background:linear-gradient(90deg,color-mix(in srgb,var(--deep) 94%,transparent) 0%,color-mix(in srgb,var(--deep) 82%,transparent) 38%,color-mix(in srgb,var(--deep) 10%,transparent) 72%,transparent),linear-gradient(to top,color-mix(in srgb,var(--deep) 60%,transparent),transparent 40%)}
+@media (max-width:859px){.hero-full:has(.art-hero)::after{background:linear-gradient(to top,color-mix(in srgb,var(--deep) 95%,transparent) 0%,color-mix(in srgb,var(--deep) 80%,transparent) 60%,color-mix(in srgb,var(--deep) 35%,transparent))}}
+.hero-full .art-chip-2{bottom:auto;top:46%}
+.hero-stacked .art-hero .art-badge{height:clamp(5rem,30%,9rem)}
+.b-art.art{display:none}
+.bento .b-big .b-art.art{display:grid}
+.sc-art.art{border-bottom:1px solid color-mix(in srgb,var(--a1) 30%,var(--line))}
+.sc-art .art-badge,.cat-ico .art-badge{height:clamp(3rem,60%,5.25rem)}
+.b-art .art-badge{height:clamp(4rem,46%,7rem)}
+@media (max-width:639px){.art-chip-3{display:none}}
+
+/* Icon badges and label tiles turn through the palette's three colours */
+:is(.cards,.tiles,.bento,.rows,.numbered,.lbl-tiles)>li:nth-child(3n+1){--tint:var(--pop1)}
+:is(.cards,.tiles,.bento,.rows,.numbered,.lbl-tiles)>li:nth-child(3n+2){--tint:var(--pop2)}
+:is(.cards,.tiles,.bento,.rows,.numbered,.lbl-tiles)>li:nth-child(3n){--tint:var(--pop3)}
+:is(.cards,.tiles,.bento,.rows,.numbered,.lbl-tiles)>li .ico{background:linear-gradient(135deg,color-mix(in srgb,var(--tint) 26%,transparent),color-mix(in srgb,var(--tint) 9%,transparent));border-color:color-mix(in srgb,var(--tint) 34%,transparent);color:color-mix(in srgb,var(--tint) 52%,var(--ink))}
+.lbl-tiles li::after{width:7rem;height:7rem;background:radial-gradient(circle,color-mix(in srgb,var(--tint) 30%,transparent),transparent 70%)}
+.lbl-tiles li{border-color:color-mix(in srgb,var(--tint) 26%,var(--line));background:linear-gradient(160deg,color-mix(in srgb,var(--surface,var(--bg)) 92%,transparent),color-mix(in srgb,var(--tint) 10%,var(--sec-bg,var(--bg))))}
+`;
+
 export const siteCss = (): string =>
-  `${BASE}\n${VARIANTS}\n${PRODUCTS}\n${LIVE_CSS}\n${MOCKUP_CSS}\n${OPS_CSS}\n${MOTION}\n${SCROLL}\n${themeCss()}`;
+  `${BASE}\n${VARIANTS}\n${PRODUCTS}\n${ART}\n${LIVE_CSS}\n${MOCKUP_CSS}\n${OPS_CSS}\n${MOTION}\n${SCROLL}\n${themeCss()}`;
