@@ -17,6 +17,8 @@ export function useVoiceNote(done: (audio: Blob, mimeType: string) => Promise<vo
   const media = useRef<MediaRecorder | null>(null);
   const timers = useRef<number[]>([]);
   const stream = useRef<MediaStream | null>(null);
+  /** The microphone while it records, for a level meter to follow; null otherwise */
+  const [live, setLive] = useState<MediaStream | null>(null);
   /** Counts cancels, so a microphone granted after one is let go at once */
   const round = useRef(0);
 
@@ -25,6 +27,7 @@ export function useVoiceNote(done: (audio: Blob, mimeType: string) => Promise<vo
     timers.current = [];
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
+    setLive(null);
   };
   useEffect(
     () => () => {
@@ -54,6 +57,7 @@ export function useVoiceNote(done: (audio: Blob, mimeType: string) => Promise<vo
         return;
       }
       stream.current = s;
+      setLive(s);
       const mimeType = TYPES.find((t) => MediaRecorder.isTypeSupported?.(t)) ?? '';
       const rec = new MediaRecorder(s, mimeType ? { mimeType } : undefined);
       const parts: Blob[] = [];
@@ -97,5 +101,5 @@ export function useVoiceNote(done: (audio: Blob, mimeType: string) => Promise<vo
     setState('idle');
     setSeconds(0);
   };
-  return { state, seconds, start, stop, cancel };
+  return { state, seconds, stream: live, start, stop, cancel };
 }

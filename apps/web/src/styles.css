@@ -5474,7 +5474,7 @@ dialog.team-dialog {
 .ql-big-mic.on:not(:disabled),
 .ql-big-mic.on:hover:not(:disabled) {
   background: linear-gradient(145deg, #ff5a6a 0%, #e5293c 100%);
-  animation: ql-pulse 1.4s ease-in-out infinite;
+  box-shadow: 0 22px 40px -14px rgb(229 41 60 / 0.7);
 }
 .ql-big-mic.on svg {
   width: 40px;
@@ -5485,23 +5485,201 @@ dialog.team-dialog {
   color: var(--muted);
   box-shadow: none;
 }
-@keyframes ql-pulse {
+/* The microphone, its rings and the waveform: the same size in every state, so nothing moves.
+   --level (0–1) is the loudness, written by useMicLevel in VoiceViz.tsx while listening. */
+.ql-stage {
+  --mic: 132px;
+  display: grid;
+  justify-items: center;
+  gap: var(--s4);
+}
+.ql-mic-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--mic) + 40px);
+  height: calc(var(--mic) + 40px);
+}
+.ql-mic-wrap > .ql-big-mic {
+  z-index: 1;
+}
+.ql-ripple {
+  position: absolute;
+  inset: 20px;
+  border-radius: 50%;
+  border: 2px solid rgb(47 75 255 / 0.35);
+  background: rgb(47 75 255 / 0.06);
+  opacity: 0;
+  pointer-events: none;
+}
+/* At rest: the button breathes and rings spread slowly from it, asking for a tap */
+.ql-stage[data-state='idle'] .ql-big-mic:not(:disabled) {
+  animation: ql-breathe 3.2s ease-in-out infinite;
+}
+.ql-stage[data-state='idle'] .ql-ripple {
+  animation: ql-ripple 3.6s cubic-bezier(0.2, 0.6, 0.35, 1) infinite;
+}
+.ql-stage[data-state='idle'] .ql-ripple:nth-child(2) {
+  animation-delay: 1.2s;
+}
+.ql-stage[data-state='idle'] .ql-ripple:nth-child(3) {
+  animation-delay: 2.4s;
+}
+@keyframes ql-breathe {
   0%,
   100% {
     box-shadow:
-      0 0 0 10px rgb(229 41 60 / 0.16),
-      0 0 0 24px rgb(229 41 60 / 0.07);
+      0 0 0 8px rgb(47 75 255 / 0.1),
+      0 0 24px 0 rgb(47 75 255 / 0.18),
+      0 22px 40px -14px rgb(30 53 208 / 0.75);
   }
   50% {
     box-shadow:
-      0 0 0 16px rgb(229 41 60 / 0.2),
-      0 0 0 34px rgb(229 41 60 / 0.05);
+      0 0 0 14px rgb(47 75 255 / 0.12),
+      0 0 44px 8px rgb(47 75 255 / 0.26),
+      0 22px 40px -14px rgb(30 53 208 / 0.75);
   }
+}
+@keyframes ql-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+/* Listening: red rings that grow with the voice */
+.ql-stage[data-state='listening'] .ql-ripple {
+  border-color: rgb(229 41 60 / 0.4);
+  background: rgb(229 41 60 / 0.07);
+  opacity: calc(0.25 + var(--level, 0) * 0.75);
+  transform: scale(calc(1.04 + var(--level, 0) * 0.3));
+  transition:
+    transform 90ms linear,
+    opacity 90ms linear;
+}
+.ql-stage[data-state='listening'] .ql-ripple:nth-child(2) {
+  transform: scale(calc(1.1 + var(--level, 0) * 0.55));
+  opacity: calc(0.15 + var(--level, 0) * 0.5);
+}
+.ql-stage[data-state='listening'] .ql-ripple:nth-child(3) {
+  transform: scale(calc(1.16 + var(--level, 0) * 0.8));
+  opacity: calc(0.08 + var(--level, 0) * 0.35);
+}
+/* The seconds left, as a ring around the microphone */
+.ql-countdown {
+  position: absolute;
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+  z-index: 2;
+}
+.ql-countdown circle {
+  fill: none;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.ql-countdown .track {
+  stroke: rgb(229 41 60 / 0.14);
+}
+.ql-countdown .left {
+  stroke: #e5293c;
+  transition: stroke-dashoffset 0.3s linear;
+}
+/* The waveform: rounded bars, low and calm at rest, the voice while listening */
+.ql-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 44px;
+  width: min(100%, 300px);
+}
+.ql-bars > span {
+  flex: 1 1 0;
+  max-width: 6px;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: linear-gradient(180deg, #6b82ff, var(--blue));
+  opacity: 0.28;
+  transform: scaleY(0.1);
+  transform-origin: center;
+  transition: transform 80ms linear;
+}
+.ql-stage[data-state='listening'] .ql-bars > span {
+  background: linear-gradient(180deg, #ff6b7a, #e5293c);
+  opacity: 0.9;
+}
+.ql-stage[data-quiet] .ql-bars > span {
+  opacity: 0.45;
+}
+/* Recognising: a wave runs across the bars */
+.ql-stage[data-state='reading'] .ql-bars > span {
+  opacity: 0.85;
+  animation: ql-scan 1.3s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+@keyframes ql-scan {
+  0%,
+  100% {
+    transform: scaleY(0.12);
+  }
+  30% {
+    transform: scaleY(0.75);
+  }
+  55% {
+    transform: scaleY(0.2);
+  }
+}
+.ql-stage[data-state='busy'] .ql-bars {
+  visibility: hidden;
+}
+.ql-recognising {
+  color: var(--blue-deep);
+}
+.ql-dots i {
+  font-style: normal;
+  animation: ql-dot 1.2s ease-in-out infinite;
+}
+.ql-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.ql-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes ql-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.2;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+.ql-quiet {
+  color: var(--wait);
+  font-weight: 600;
 }
 .ql-voice-text {
   display: grid;
+  align-content: start;
   gap: var(--s1);
   max-width: 40ch;
+  /* Room for the most it says (at rest), so the page does not move between states */
+  min-height: 7.5rem;
+}
+.ql-voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2) var(--s4);
+  min-height: 40px;
 }
 .ql-voice-text strong {
   display: inline-flex;
@@ -5511,7 +5689,14 @@ dialog.team-dialog {
   font-size: var(--t-lg);
 }
 .ql-example {
+  justify-self: center;
+  margin-block: var(--s1);
+  padding: 6px 14px;
+  border: 1px solid rgb(47 75 255 / 0.16);
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
   color: var(--blue-deep);
+  font-size: var(--t-sm);
   font-style: italic;
 }
 .ql-type {
@@ -5534,6 +5719,71 @@ dialog.team-dialog {
   color: var(--blue-deep);
   font-size: var(--t-sm);
   font-weight: 700;
+}
+/* Heard: a check pops in, and the name and number type in */
+.ql-confirm {
+  animation: ql-card-in 0.28s ease-out both;
+}
+.ql-heard-check {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ok);
+  color: #fff;
+  animation: ql-check-pop 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
+}
+.ql-confirm .ql-big {
+  animation: ql-type-in 0.55s steps(16, end) 0.12s both;
+}
+@keyframes ql-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+@keyframes ql-check-pop {
+  0% {
+    transform: scale(0);
+    box-shadow: 0 0 0 0 rgb(11 107 65 / 0.5);
+  }
+  60% {
+    transform: scale(1.25);
+    box-shadow: 0 0 0 6px rgb(11 107 65 / 0.2);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 10px rgb(11 107 65 / 0);
+  }
+}
+@keyframes ql-type-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ql-ripple {
+    display: none;
+  }
+  .ql-countdown .left {
+    transition: none;
+  }
+  .ql-stage .ql-big-mic:not(:disabled),
+  .ql-stage .ql-bars > span,
+  .ql-dots i,
+  .ql-confirm,
+  .ql-confirm .ql-big,
+  .ql-heard-check {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ql-stage .ql-bars > span {
+    transform: scaleY(0.3) !important;
+  }
 }
 .ql-heard-field {
   display: grid;
@@ -5648,6 +5898,9 @@ dialog.team-dialog {
   .ql-big-mic {
     width: 116px;
     height: 116px;
+  }
+  .ql-stage {
+    --mic: 116px;
   }
 }
 /* The voice note of a lead: ▶ as in the Meetings list, and what was heard on demand */

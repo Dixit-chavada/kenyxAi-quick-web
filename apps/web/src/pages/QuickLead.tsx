@@ -26,6 +26,7 @@ import {
   type Ref,
 } from 'react';
 import { Dialog } from '../components/ui.tsx';
+import { CountdownRing, useMicLevel, VoiceBars } from '../components/VoiceViz.tsx';
 import { api, ApiError, errorText } from '../lib/api.ts';
 import { caretAfter, formatMobile, isMobile, MOBILE_INVALID, mobileDigits } from '../lib/mobileMask.ts';
 import { useVoiceNote, VOICE_MAX_SECONDS } from '../lib/voiceNote.ts';
@@ -197,6 +198,9 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   }, [typed, result, voice.state, toast]);
 
   const listening = voice.state === 'listening';
+  /** The microphone and its waveform: the level meter writes the loudness into it */
+  const stage = useRef<HTMLDivElement>(null);
+  const quiet = useMicLevel(voice.stream, stage);
 
   /** Removes the voice notes not saved with a lead at once; one that fails goes with the daily sweep. */
   const discardNotes = (notes: (string | null | undefined)[]) =>
@@ -332,16 +336,32 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
           />
         ) : (
           <section className="ql-card ql-voice" aria-label="Say the name and number">
-            <button
-              ref={mic}
-              type="button"
-              className={`ql-big-mic${listening ? ' on' : ''}`}
-              onClick={() => (voiceOff ? setAtMic(false) : listening ? voice.stop() : void voice.start())}
-              disabled={voice.state === 'reading' || micTaken}
-              aria-label={listening ? 'Stop' : 'Say the name and number'}
+            <div
+              ref={stage}
+              className="ql-stage"
+              data-state={micTaken ? 'busy' : voice.state}
+              data-quiet={(listening && quiet) || undefined}
             >
-              {listening ? <Square aria-hidden /> : <Mic aria-hidden />}
-            </button>
+              <div className="ql-mic-wrap">
+                <span className="ql-ripple" aria-hidden />
+                <span className="ql-ripple" aria-hidden />
+                <span className="ql-ripple" aria-hidden />
+                {listening && (
+                  <CountdownRing left={VOICE_MAX_SECONDS - voice.seconds} total={VOICE_MAX_SECONDS} />
+                )}
+                <button
+                  ref={mic}
+                  type="button"
+                  className={`ql-big-mic${listening ? ' on' : ''}`}
+                  onClick={() => (voiceOff ? setAtMic(false) : listening ? voice.stop() : void voice.start())}
+                  disabled={voice.state === 'reading' || micTaken}
+                  aria-label={listening ? 'Stop' : 'Say the name and number'}
+                >
+                  {listening ? <Square aria-hidden /> : <Mic aria-hidden />}
+                </button>
+              </div>
+              <VoiceBars state={micTaken ? 'idle' : voice.state} />
+            </div>
             <div className="ql-voice-text" role="status">
               {micTaken ? (
                 <strong>The microphone is recording a meeting.</strong>
@@ -350,10 +370,21 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
                   <strong>
                     <span className="live-dot" aria-hidden /> Listening… tap to stop
                   </strong>
-                  <span className="muted">{VOICE_MAX_SECONDS - voice.seconds} seconds left</span>
+                  {quiet ? (
+                    <span className="ql-quiet">Can’t hear you, speak closer</span>
+                  ) : (
+                    <span className="muted">{VOICE_MAX_SECONDS - voice.seconds} seconds left</span>
+                  )}
                 </>
               ) : voice.state === 'reading' ? (
-                <strong>Reading what was said…</strong>
+                <strong className="ql-recognising">
+                  Recognising
+                  <span className="ql-dots" aria-hidden>
+                    <i>.</i>
+                    <i>.</i>
+                    <i>.</i>
+                  </span>
+                </strong>
               ) : savedNote ? (
                 <>
                   {savedNote}
@@ -367,26 +398,29 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
                 </>
               )}
             </div>
-            {listening && (
-              <button
-                type="button"
-                className="ql-cancel-rec"
-                onClick={voice.cancel}
-                aria-label="Cancel recording"
-                title="Cancel recording: nothing is kept"
-              >
-                <X size={16} aria-hidden /> Cancel
-              </button>
-            )}
             {nothing !== null && (
               <p className="ql-voice-error" role="alert">
                 Nothing clear was heard. Please try again, a little closer to the phone.
                 {nothing && <span className="ql-heard">Heard: “{nothing}”</span>}
               </p>
             )}
-            <button type="button" className="link ql-type" onClick={() => setTyping(true)}>
-              <Keyboard size={16} aria-hidden /> Type instead
-            </button>
+            {/* One row in every state, so nothing moves when Cancel comes and goes */}
+            <div className="ql-voice-actions">
+              {listening && (
+                <button
+                  type="button"
+                  className="ql-cancel-rec"
+                  onClick={voice.cancel}
+                  aria-label="Cancel recording"
+                  title="Cancel recording: nothing is kept"
+                >
+                  <X size={16} aria-hidden /> Cancel
+                </button>
+              )}
+              <button type="button" className="link ql-type" onClick={() => setTyping(true)}>
+                <Keyboard size={16} aria-hidden /> Type instead
+              </button>
+            </div>
           </section>
         )}
         {/* The typed form: at the top of the card, between its corners (the microphone has it above) */}
@@ -572,7 +606,10 @@ function Confirm({
   return (
     <form className="ql-card ql-confirm" onSubmit={submit} aria-label="Check and save" noValidate>
       <p className="ql-eyebrow">
-        <Mic size={16} aria-hidden /> Heard — check and save
+        <span className="ql-heard-check" aria-hidden>
+          <Check size={14} />
+        </span>{' '}
+        Heard — check and save
       </p>
       <div className="ql-heard-field">
         <span className="ql-label">Name</span>

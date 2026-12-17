@@ -574,6 +574,128 @@ describe('closing the quick page', () => {
   });
 });
 
+describe('the voice visualiser', () => {
+  /** A fake Web Audio: every context made, and how loud the microphone is (0–255) */
+  let loud = 0;
+  let now = 0;
+  const made: { close: ReturnType<typeof vi.fn>; source: { disconnect: ReturnType<typeof vi.fn> } }[] = [];
+  class FakeAudioContext {
+    close = vi.fn(() => Promise.resolve());
+    source = { connect: vi.fn(), disconnect: vi.fn() };
+    constructor() {
+      made.push(this);
+    }
+    createMediaStreamSource() {
+      return this.source;
+    }
+    createAnalyser() {
+      return {
+        fftSize: 0,
+        smoothingTimeConstant: 0,
+        frequencyBinCount: 128,
+        disconnect: vi.fn(),
+        getByteFrequencyData: (a: Uint8Array) => a.fill(loud),
+      };
+    }
+  }
+  const setGlobal = (name: string, value: unknown) => vi.stubGlobal(name, value);
+  const frames = () => new Promise((r) => setTimeout(r, 60));
+  const bars = () => Array.from(screen.getByTestId('voice-bars').children) as HTMLElement[];
+  const stage = () => screen.getByTestId('voice-bars').parentElement!;
+  let reduced = false;
+
+  beforeEach(() => {
+    loud = 0;
+    now = 1000;
+    reduced = false;
+    made.length = 0;
+    microphone();
+    setGlobal('AudioContext', FakeAudioContext);
+    setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => window.setTimeout(() => cb(now), 16));
+    setGlobal('cancelAnimationFrame', (id: number) => window.clearTimeout(id));
+    setGlobal('matchMedia', (q: string) => ({ matches: reduced && q.includes('reduce') }));
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+  });
+
+  it('at rest: the bars are calm, no ring, no level meter', async () => {
+    show(<QuickLead />);
+    await screen.findByRole('button', { name: 'Say the name and number' });
+    expect(stage().dataset.state).toBe('idle');
+    expect(bars()).toHaveLength(28);
+    expect(screen.queryByTestId('countdown')).toBeNull();
+    expect(made).toHaveLength(0);
+  });
+
+  it('follows the voice while listening, recognises after stop, and lets the audio go', async () => {
+    loud = 200;
+    vi.spyOn(api, 'leadVoice').mockReturnValue(new Promise(() => {}));
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
+    await screen.findByText('Listening… tap to stop');
+    expect(screen.getByTestId('countdown')).toBeTruthy();
+    await waitFor(() => expect(bars()[14]!.style.transform).toMatch(/^scaleY\(0\.[2-9]|^scaleY\(1/));
+    expect(made).toHaveLength(1);
+    expect(made[0]!.source.connect).toHaveBeenCalled();
+    expect(Number(stage().style.getPropertyValue('--level'))).toBeGreaterThan(0.5);
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    // Recognising: a wave across the bars and animated dots, no level meter
+    expect(await screen.findByText('Recognising')).toBeTruthy();
+    expect(stage().dataset.state).toBe('reading');
+    expect(made[0]!.close).toHaveBeenCalledTimes(1);
+    expect(made[0]!.source.disconnect).toHaveBeenCalled();
+    expect(bars()[14]!.style.transform).toBe('');
+    expect(stage().style.getPropertyValue('--level')).toBe('');
+    expect(screen.queryByTestId('countdown')).toBeNull();
+  });
+
+  it('lets the audio go on Cancel and when the page closes', async () => {
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
+    await screen.findByText('Listening… tap to stop');
+    await waitFor(() => expect(made).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel recording' }));
+    expect(made[0]!.close).toHaveBeenCalledTimes(1);
+    expect(stage().dataset.state).toBe('idle');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
+    await waitFor(() => expect(made).toHaveLength(2));
+    cleanup();
+    expect(made[1]!.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks to speak closer after about three seconds of silence, and stops asking when heard', async () => {
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
+    await screen.findByText('Listening… tap to stop');
+    await waitFor(() => expect(made).toHaveLength(1));
+    now += 2000;
+    await frames();
+    expect(screen.queryByText('Can’t hear you, speak closer')).toBeNull();
+    now += 1500;
+    expect(await screen.findByText('Can’t hear you, speak closer')).toBeTruthy();
+    expect(screen.queryByText(/seconds left/)).toBeNull();
+    loud = 200;
+    await waitFor(() => expect(screen.queryByText('Can’t hear you, speak closer')).toBeNull());
+    expect(screen.getByText(/seconds left/)).toBeTruthy();
+  });
+
+  it('with reduced motion the bars stay still, and silence is still noticed', async () => {
+    reduced = true;
+    loud = 200;
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
+    await screen.findByText('Listening… tap to stop');
+    await waitFor(() => expect(made).toHaveLength(1));
+    await frames();
+    expect(bars().every((b) => b.style.transform === '')).toBe(true);
+    expect(stage().style.getPropertyValue('--level')).toBe('');
+    loud = 0;
+    await frames();
+    now += 3500;
+    expect(await screen.findByText('Can’t hear you, speak closer')).toBeTruthy();
+  });
+});
+
 describe('cancelling a recording', () => {
   it('× Cancel stops the microphone and keeps nothing', async () => {
     microphone();
