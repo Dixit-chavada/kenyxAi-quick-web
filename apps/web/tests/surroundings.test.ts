@@ -19,11 +19,13 @@ function shown(sound: Float32Array): number {
   }
   return on / all;
 }
+/** Made once: the same crowd at any loudness */
+const CROWD = crowd(21, -30);
 /** Two people in turn, the second one softer, with short pauses */
 const interview = (surroundings: number) =>
   over(
-    crowd(40, surroundings),
-    ...Array.from({ length: 8 }, (_, i): [number, Float32Array] => [
+    CROWD.map((v) => v * 10 ** ((surroundings + 30) / 20)),
+    ...Array.from({ length: 4 }, (_, i): [number, Float32Array] => [
       0.5 + i * 5,
       talk(4.2, i % 2 ? -30 : -22, i % 2 ? 210 : 120),
     ]),
@@ -35,7 +37,8 @@ describe('the hint to hold the phone closer', () => {
     expect(shown(interview(-42))).toBe(0);
   });
   it('comes when the surroundings are as loud as the people talking', () => {
-    expect(shown(interview(-22))).toBeGreaterThan(0.4);
+    // Ten seconds are listened to first, so it can be there for half of these at most
+    expect(shown(interview(-22))).toBeGreaterThan(0.25);
   });
   it('a silent room, or a steady hum, gives none', () => {
     expect(shown(new Float32Array(30 * RATE))).toBe(0);

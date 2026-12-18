@@ -34,7 +34,7 @@ export class Surroundings {
     // Looked at once a second
     if (this.bins.length < WINDOW || ++this.since < 1000 / BIN_MS) return this.noisy;
     this.since = 0;
-    const sorted = this.bins.toSorted((a, b) => a - b);
+    const sorted = this.bins.slice().sort((a, b) => a - b);
     const around = sorted[Math.floor(WINDOW * 0.15)]!;
     const voices = sorted[Math.floor(WINDOW * 0.85)]!;
     const above = voices - around;
