@@ -10,6 +10,7 @@
     "start:worker": "node dist/worker-main.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate-main.ts",
+    "create-org": "tsx src/create-org-main.ts",
     "live:check": "tsx src/live/check-main.ts",
     "typecheck": "tsc -p ."
   },

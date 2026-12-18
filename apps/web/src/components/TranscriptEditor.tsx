@@ -87,6 +87,14 @@ export function useDraft(sessionId: string, server: TranscriptDto, delay = 1200)
   );
 
   useEffect(() => () => void flush(), [flush]);
+  // Saved at once when the tab goes to the background: Chrome may discard it there.
+  useEffect(() => {
+    const hidden = () => {
+      if (document.visibilityState === 'hidden' && dirty.current) void flush();
+    };
+    document.addEventListener('visibilitychange', hidden);
+    return () => document.removeEventListener('visibilitychange', hidden);
+  }, [flush]);
 
   const resolve = async (keep: 'mine' | 'theirs') => {
     try {

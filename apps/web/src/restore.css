@@ -1,0 +1,17 @@
+/*
+ * Back from a discarded tab (src/lib/restore.ts): the page is shown as it was left, without the
+ * entrance animations of a first visit. Animations that show work going on (a recording, a spinner)
+ * are not touched.
+ */
+html.restored
+  :is(
+    .page > :not(.home),
+    .orb-body > *,
+    .orb-now,
+    .box.state:not(.working),
+    dialog[open],
+    .ql-confirm,
+    .ql-confirm .ql-big
+  ) {
+  animation: none !important;
+}

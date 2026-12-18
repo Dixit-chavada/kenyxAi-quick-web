@@ -1,13 +1,22 @@
 import { expect, type Page } from '@playwright/test';
 
+/**
+ * A new organization and its administrator, signed in. The web app has no sign-up form, so this uses
+ * the test server's sign-up API (open there only: ALLOW_SIGNUP=true outside production). The page's
+ * request context shares the browser's cookies, so the page is signed in afterwards.
+ */
 export async function signUp(page: Page, name: string) {
+  const res = await page.request.post('/api/auth/signup', {
+    headers: { 'x-kenyx-request': '1' },
+    data: {
+      organization: `${name} Org`,
+      name,
+      email: `${name.toLowerCase()}@example.com`,
+      password: 'correct horse battery',
+    },
+  });
+  expect(res.status(), await res.text()).toBe(200);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create a new organization' }).click();
-  await page.getByLabel('Organization').fill(`${name} Org`);
-  await page.getByLabel('Your name').fill(name);
-  await page.getByLabel('Email').fill(`${name.toLowerCase()}@example.com`);
-  await page.getByLabel('Password').fill('correct horse battery');
-  await page.getByRole('button', { name: 'Create organization' }).click();
   await expect(page.getByRole('heading', { name: 'Let’s Build Something Bigger Together.' })).toBeVisible();
   await expect(page.getByText('Tell us about your business.', { exact: true })).toBeVisible();
 }

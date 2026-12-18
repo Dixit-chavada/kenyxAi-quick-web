@@ -23,8 +23,10 @@ const envSchema = z.object({
   DATA_DIR: z.preprocess(blank, z.string().default('./data')),
   DATABASE_URL: str,
   AUTH_SECRET: str,
-  // Public sign-up ("Create a new organization"). Off unless set to true: new people are added by an
-  // administrator in Team. Turn it on only to create the first organization.
+  /** Read only to recognise production; APP_ENV is the setting. */
+  NODE_ENV: str,
+  // Public sign-up through the API, for development and tests only. Always off in production, whatever
+  // this says (see signupAllowed). The first organization is made with `npm run create-org`.
   ALLOW_SIGNUP: flag(false),
 
   // OpenAI turns speech into text and makes the images; Claude (Anthropic) writes the websites.
@@ -163,6 +165,26 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     throw new Error('OBJECT_STORAGE_PROVIDER=s3 needs OBJECT_STORAGE_BUCKET, _ACCESS_KEY and _SECRET_KEY');
   }
   return { ...c, AUTH_SECRET: c.AUTH_SECRET ?? 'development-only-secret-not-for-production' };
+}
+
+/** APP_ENV=production, or NODE_ENV=production as a second signal. */
+export function isProduction(c: Pick<Config, 'APP_ENV' | 'NODE_ENV'>): boolean {
+  return c.APP_ENV === 'production' || c.NODE_ENV === 'production';
+}
+
+/**
+ * Public sign-up ("Create a new organization") is never open in production, even with
+ * ALLOW_SIGNUP=true. Elsewhere ALLOW_SIGNUP turns it on (the test harnesses use it).
+ */
+export function signupAllowed(c: Pick<Config, 'APP_ENV' | 'NODE_ENV' | 'ALLOW_SIGNUP'>): boolean {
+  return c.ALLOW_SIGNUP && !isProduction(c);
+}
+
+/** The warning to log once at startup when ALLOW_SIGNUP=true is set in production, where it is ignored. */
+export function signupWarning(c: Pick<Config, 'APP_ENV' | 'NODE_ENV' | 'ALLOW_SIGNUP'>): string | null {
+  return c.ALLOW_SIGNUP && isProduction(c)
+    ? 'ALLOW_SIGNUP=true is ignored in production: public sign-up is always off. Create organizations with `npm run create-org`.'
+    : null;
 }
 
 /** Finds the nearest .env above the working directory, loads it and returns its folder. */

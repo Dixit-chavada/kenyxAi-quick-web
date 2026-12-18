@@ -11,6 +11,7 @@ import { ShareButton } from '../components/ShareButton.tsx';
 import { Dialog, Failure, Field, Notice, Spinner, useAction } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { useBack } from '../lib/back.ts';
+import { useDraft } from '../lib/draft.ts';
 import { dateTime } from '../lib/labels.ts';
 import { askAgain } from '../lib/run.ts';
 import { useCanReview } from '../lib/session.ts';
@@ -434,8 +435,14 @@ function EditDetails({ site, onDone }: { site: WebsiteDto; onDone: () => void })
 }
 
 function ChangeRequest({ site, open, onClose }: { site: WebsiteDto; open: boolean; onClose: () => void }) {
-  const [note, setNote] = useState('');
-  const send = useAction(() => api.requestChanges(site.id, note.trim()), onClose);
+  const [note, setNote, forgetNote] = useDraft(`change-note:${site.id}`, '');
+  const send = useAction(
+    () => api.requestChanges(site.id, note.trim()),
+    () => {
+      forgetNote();
+      onClose();
+    },
+  );
   return (
     <Dialog title="Request changes" open={open} onClose={onClose}>
       <Field
@@ -449,7 +456,14 @@ function ChangeRequest({ site, open, onClose }: { site: WebsiteDto; open: boolea
         <button className="primary" disabled={!note.trim() || send.isPending} onClick={() => send.mutate()}>
           Send back
         </button>
-        <button onClick={onClose}>Cancel</button>
+        <button
+          onClick={() => {
+            forgetNote();
+            onClose();
+          }}
+        >
+          Cancel
+        </button>
       </div>
     </Dialog>
   );

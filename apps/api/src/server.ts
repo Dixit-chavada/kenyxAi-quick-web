@@ -23,6 +23,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Actor, AppContext } from './context.ts';
 import { aiAccountRoutes } from './ai-accounts-routes.ts';
+import { signupAllowed } from './config.ts';
 import { AppError } from './errors.ts';
 import { leadRoutes } from './leads-routes.ts';
 import { LIVE_MAX_MESSAGE, LiveHub, type LiveRequest } from './live/hub.ts';
@@ -42,9 +43,7 @@ const require = createRequire(import.meta.url);
 
 const uuid = z.uuid();
 const idParams = z.object({ id: uuid });
-const name = z.string().trim().min(1).max(160);
-const email = z.string().trim().toLowerCase().pipe(z.email().max(200));
-const password = z.string().min(10, 'Use at least 10 characters').max(200);
+const { name, email, password } = auth.accountFields;
 const index = z.coerce.number().int().min(0).max(100_000);
 const sections = z
   .array(
@@ -191,8 +190,9 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
 
   app.post('/api/auth/signup', limit(10, '1 hour'), async (req, reply) => {
     // Closed sign-up answers the same whatever was sent, before reading the form.
+    // Always closed in production, whatever ALLOW_SIGNUP says.
     auth.assertSignupOpen(ctx);
-    const body = z.object({ organization: name, name, email, password }).parse(req.body);
+    const body = auth.newAccountSchema.parse(req.body);
     signIn(reply, await auth.signUp(ctx, body));
     return { ok: true };
   });
@@ -227,7 +227,7 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
       text: featureStatus(text, 'AI text processing', 'ANTHROPIC_API_KEY'),
       image: featureStatus(image, 'Image generation', 'OPENAI_API_KEY'),
       research: featureStatus(research, 'Public research', 'BUSINESS_RESEARCH=true and ANTHROPIC_API_KEY'),
-      signupOpen: config.ALLOW_SIGNUP,
+      signupOpen: signupAllowed(config),
       limits: {
         maxDurationSeconds: config.RECORDING_MAX_DURATION_SECONDS,
         maxSizeMb: config.RECORDING_MAX_SIZE_MB,

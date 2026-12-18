@@ -1,10 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { Notice, Spinner } from './components/ui.tsx';
 import { AdminLayout, AdministratorsOnly } from './layouts/AdminLayout.tsx';
 import { ClientLayout } from './layouts/ClientLayout.tsx';
 import { api, ApiError, errorText } from './lib/api.ts';
+import { checkOwner, clearPersistedCache, isKept, persistCache } from './lib/persist.ts';
+import { useScrollMemory, wasDiscarded } from './lib/restore.ts';
 import { UserContext } from './lib/session.ts';
 import { Business } from './pages/admin/Business.tsx';
 import { Leads } from './pages/admin/Leads.tsx';
@@ -37,26 +39,45 @@ export function App() {
 }
 
 function SignedInApp() {
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const queries = useQueryClient();
+  const me = useQuery({
+    queryKey: ['me'],
+    queryFn: async () => {
+      const user = await api.me();
+      // What this tab kept for another account is dropped before anything is drawn.
+      checkOwner(queries, user.id);
+      return user;
+    },
+  });
   const { pathname } = useLocation();
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => recorder.busy && e.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
+  // A new page opens at the top; back, forward and a reload return to where the page was scrolled.
+  useScrollMemory();
+  // The account's lists are kept for this tab, so a reload (Chrome discarding the tab) draws at once.
+  const userId = me.data?.id ?? null;
+  const signedOut = me.error instanceof ApiError && me.error.status === 401;
   useEffect(() => {
-    // Newer browsers return a promise here, which must not become the effect's clean-up.
-    void window.scrollTo(0, 0);
-  }, [pathname]);
+    if (userId) return persistCache(queries, userId);
+  }, [queries, userId]);
+  useEffect(() => {
+    if (!signedOut) return;
+    clearPersistedCache();
+    queries.removeQueries({ predicate: (q) => isKept(q.queryKey) });
+  }, [queries, signedOut]);
 
-  if (me.isPending) return <Spinner page />;
+  // Back from a discarded tab: no loading screen for the moment the server takes to answer.
+  if (me.isPending) return wasDiscarded() ? null : <Spinner page />;
   if (me.error) {
     // The address stays, so the requested page opens after signing in.
     if (me.error instanceof ApiError && me.error.status === 401) {
       // Quick lead on a device that opened the Quick lead link: the link's page, no sign-in. A
       // session always comes first (this is reached only without one).
       if (pathname === '/leads/new') return <QuickLeadDevice otherwise={<SignIn />} />;
-      // Create a new organization, when public sign-up is on (ALLOW_SIGNUP); otherwise a short note.
+      // The old sign-up address: only a short note that organizations are not created here.
       if (pathname === '/signup') return <SignIn signup />;
       return <SignIn />;
     }

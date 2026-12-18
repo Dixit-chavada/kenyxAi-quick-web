@@ -4996,7 +4996,11 @@ dialog.team-dialog {
   background: var(--paper);
 }
 
-/* The team's quick form: one column, large fields for a thumb */
+/* The team's quick form: one column, large fields for a thumb. Its card changes height between states
+   (microphone, listening, heard, typed): held at the top, so the microphone and title never move */
+.page:not(.work):has(.quick-lead) {
+  align-content: start;
+}
 .quick-lead {
   display: grid;
   gap: var(--s5);
@@ -5638,7 +5642,8 @@ dialog.team-dialog {
 .ql-stage[data-state='busy'] .ql-bars {
   visibility: hidden;
 }
-.ql-recognising {
+.ql-voice-text .ql-recognising {
+  gap: 1px;
   color: var(--blue-deep);
 }
 .ql-dots i {

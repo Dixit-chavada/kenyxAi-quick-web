@@ -1,12 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/lib/api.ts';
 import { SignIn } from '../src/pages/SignIn.tsx';
 
 beforeEach(() => {
-  vi.spyOn(api, 'features').mockReturnValue(new Promise(() => {}));
+  // Even a server that still says sign-up is open changes nothing on these pages.
+  vi.spyOn(api, 'features').mockResolvedValue({ signupOpen: true } as Awaited<
+    ReturnType<typeof api.features>
+  >);
 });
 afterEach(() => {
   cleanup();
@@ -25,9 +28,6 @@ it('signs in on a plain page, with no drawing or coloured light behind the form'
   expect(container.querySelector('.backdrop, .aurora')).toBeNull();
 });
 
-const features = (signupOpen: boolean) =>
-  vi.spyOn(api, 'features').mockResolvedValue({ signupOpen } as Awaited<ReturnType<typeof api.features>>);
-
 function show(path: string) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -41,43 +41,40 @@ function show(path: string) {
   );
 }
 
-describe('public sign-up', () => {
-  it('hides "Create a new organization" when sign-up is off', async () => {
-    features(false);
+const noSignupForm = () => {
+  expect(screen.queryByRole('button', { name: 'Create a new organization' })).toBeNull();
+  expect(screen.queryByText(/Create a new organization/)).toBeNull();
+  expect(screen.queryByText(/Create your organization/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Create organization' })).toBeNull();
+  expect(screen.queryByLabelText('Organization')).toBeNull();
+  expect(screen.queryByLabelText('Your name')).toBeNull();
+};
+
+describe('no public sign-up in the browser', () => {
+  it('the sign-in page never offers "Create a new organization", whatever the server says', async () => {
     show('/');
-    await waitFor(() => expect(api.features).toHaveBeenCalled());
-    // The answer has arrived
     await act(() => new Promise((done) => setTimeout(done, 20)));
     expect(screen.getByRole('heading', { name: /Sign in/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Create a new organization' })).toBeNull();
+    expect(screen.getByLabelText('Email')).toBeTruthy();
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+    noSignupForm();
   });
 
-  it('shows it when sign-up is on, and the form works as before', async () => {
-    features(true);
-    show('/');
-    fireEvent.click(await screen.findByRole('button', { name: 'Create a new organization' }));
-    expect(screen.getByRole('heading', { name: /Create your organization/ })).toBeTruthy();
-    expect(screen.getByLabelText('Organization')).toBeTruthy();
+  it('the app has no way to call the sign-up API', () => {
+    expect('signUp' in api).toBe(false);
   });
 
   it('/signup says new organizations are not created here, with the way back to Sign in', async () => {
-    features(false);
-    const signUp = vi.spyOn(api, 'signUp');
+    const logIn = vi.spyOn(api, 'logIn');
     show('/signup');
     expect(
       await screen.findByText("New organizations can't be created here. Ask your administrator to add you."),
     ).toBeTruthy();
-    expect(screen.queryByLabelText('Organization')).toBeNull();
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+    noSignupForm();
     fireEvent.click(screen.getByRole('link', { name: 'Sign in' }));
     expect(await screen.findByLabelText('Email')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Create a new organization' })).toBeNull();
-    expect(signUp).not.toHaveBeenCalled();
-  });
-
-  it('/signup opens the new-organization form when sign-up is on', async () => {
-    features(true);
-    show('/signup');
-    expect(await screen.findByLabelText('Organization')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'I already have an account' })).toBeTruthy();
+    noSignupForm();
+    expect(logIn).not.toHaveBeenCalled();
   });
 });

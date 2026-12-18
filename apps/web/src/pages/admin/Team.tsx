@@ -4,6 +4,7 @@ import { Eye, EyeOff, UserPlus, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Dialog, Failure, Notice, useAction } from '../../components/ui.tsx';
 import { api, ApiError, errorText, type AdminUser } from '../../lib/api.ts';
+import { clearDraft, useDraft } from '../../lib/draft.ts';
 import { useUser } from '../../lib/session.ts';
 import { PageHeader } from '../../components/PageHeader.tsx';
 
@@ -34,10 +35,12 @@ export function Team() {
   const update = useAction(({ id, ...patch }: { id: string; role?: Role; active?: boolean }) =>
     api.updateUser(id, patch),
   );
-  const [adding, setAdding] = useState(false);
+  // The dialog and what was typed in it (never the password) come back after a reload.
+  const [adding, setAdding] = useDraft('team-adding', false);
   const [added, setAdded] = useState<{ name: string; role: Role } | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const close = () => {
+    clearDraft(ADD_DRAFT);
     setAdding(false);
     addButton.current?.focus();
   };
@@ -267,6 +270,9 @@ function serverField(error: unknown): keyof Errors | null {
   return (m?.[1] as keyof Errors | undefined) ?? null;
 }
 
+/** What is typed in "New team member", kept for this tab without the password */
+const ADD_DRAFT = 'team-add';
+
 function AddPerson({
   onCancel,
   onAdded,
@@ -274,7 +280,11 @@ function AddPerson({
   onCancel: () => void;
   onAdded: (person: { name: string; role: Role }) => void;
 }) {
-  const [fields, setFields] = useState<Fields>({ name: '', email: '', password: '', role: 'OPERATOR' });
+  const [fields, setFields] = useDraft<Fields>(
+    ADD_DRAFT,
+    { name: '', email: '', password: '', role: 'OPERATOR' },
+    (f) => ({ ...f, password: '' }),
+  );
   const [touched, setTouched] = useState<Partial<Record<keyof Errors, boolean>>>({});
   const [tried, setTried] = useState(false);
   const [shown, setShown] = useState(false);

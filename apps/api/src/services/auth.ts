@@ -2,6 +2,8 @@ import { createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import type { Role, UserDto } from '@kenyx/shared';
 import { and, eq, gt, lt } from 'drizzle-orm';
+import { z } from 'zod';
+import { signupAllowed } from '../config.ts';
 import { audit, type Actor, type AppContext } from '../context.ts';
 import * as t from '../db/schema.ts';
 import { AppError, conflict, notFound } from '../errors.ts';
@@ -43,16 +45,28 @@ async function startSession(ctx: AppContext, userId: string): Promise<string> {
   return token;
 }
 
-export interface NewAccount {
-  organization: string;
-  name: string;
-  email: string;
-  password: string;
-}
+/** The rules for a person's name, email and password, everywhere accounts are made. */
+export const accountFields = {
+  name: z.string().trim().min(1).max(160),
+  email: z.string().trim().toLowerCase().pipe(z.email().max(200)),
+  password: z.string().min(10, 'Use at least 10 characters').max(200),
+};
 
-/** Public sign-up is off unless ALLOW_SIGNUP=true: people are then added by an administrator. */
+export const newAccountSchema = z.object({
+  organization: accountFields.name,
+  name: accountFields.name,
+  email: accountFields.email,
+  password: accountFields.password,
+});
+
+export type NewAccount = z.infer<typeof newAccountSchema>;
+
+/**
+ * Public sign-up is off unless ALLOW_SIGNUP=true outside production; in production it is always off.
+ * People are added by an administrator, and organizations with `npm run create-org`.
+ */
 export function assertSignupOpen(ctx: AppContext): void {
-  if (!ctx.config.ALLOW_SIGNUP)
+  if (!signupAllowed(ctx.config))
     throw new AppError(
       403,
       'SIGNUP_DISABLED',
@@ -60,11 +74,17 @@ export function assertSignupOpen(ctx: AppContext): void {
     );
 }
 
-/** Creates an organization and its first administrator. */
-export async function signUp(ctx: AppContext, input: NewAccount): Promise<string> {
-  assertSignupOpen(ctx);
+/**
+ * Creates an organization and its first administrator, with no session. Used by the create-org
+ * command and, outside production, by public sign-up. Returns the new ids.
+ */
+export async function createOrganization(
+  ctx: Pick<AppContext, 'db'>,
+  input: NewAccount,
+  source: 'signup' | 'cli' = 'signup',
+): Promise<{ tenantId: string; userId: string }> {
   const passwordHash = await hashPassword(input.password);
-  const userId = await ctx.db.system.transaction(async (tx) => {
+  return ctx.db.system.transaction(async (tx) => {
     const [taken] = await tx.select({ id: t.users.id }).from(t.users).where(eq(t.users.email, input.email));
     if (taken) throw conflict('EMAIL_TAKEN', 'An account with this email already exists.');
     const [tenant] = await tx.insert(t.tenants).values({ name: input.organization }).returning();
@@ -72,9 +92,17 @@ export async function signUp(ctx: AppContext, input: NewAccount): Promise<string
       .insert(t.users)
       .values({ tenantId: tenant!.id, name: input.name, email: input.email, role: 'ADMIN', passwordHash })
       .returning();
-    await audit(tx, tenant!.id, user!.id, 'organization.created', 'tenant', tenant!.id);
-    return user!.id;
+    // Sign-up keeps its metadata as before (none); the command says where it came from.
+    const metadata: Record<string, string> = source === 'cli' ? { source } : {};
+    await audit(tx, tenant!.id, user!.id, 'organization.created', 'tenant', tenant!.id, metadata);
+    return { tenantId: tenant!.id, userId: user!.id };
   });
+}
+
+/** Public sign-up: creates an organization and its first administrator, and signs them in. */
+export async function signUp(ctx: AppContext, input: NewAccount): Promise<string> {
+  assertSignupOpen(ctx);
+  const { userId } = await createOrganization(ctx, input);
   return startSession(ctx, userId);
 }
 

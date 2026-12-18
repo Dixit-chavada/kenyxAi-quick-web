@@ -10,6 +10,7 @@ import { Track } from '../../components/Pipeline.tsx';
 import { Player } from '../../components/Player.tsx';
 import { Confirm, Failure, Field, Notice, Part, Spinner, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
+import { useDraft } from '../../lib/draft.ts';
 import { dateTime, sessionLabel, STAGES, type Tone } from '../../lib/labels.ts';
 import { askAgain, runOf, stepOf, WORKING } from '../../lib/run.ts';
 import { ownerName, tasksOf, useOutcome, type Task } from '../../lib/run.ts';
@@ -30,6 +31,8 @@ export function MeetingEntry() {
   const meeting = useQuery({
     queryKey: ['meeting', id],
     queryFn: () => api.meeting(id),
+    // Work in progress: checked again on coming back after 5 seconds, as before (quietly).
+    staleTime: 5000,
     refetchInterval: (q) => askAgain(q, !!q.state.data && WORKING.includes(q.state.data.status)),
   });
   if (meeting.isPending) return <Spinner />;
@@ -155,9 +158,12 @@ function RetryJob({ id }: { id: string }) {
 function Manage({ session: s }: { session: SessionDto }) {
   const admin = useUser().role === 'ADMIN';
   const navigate = useNavigate();
-  const [title, setTitle] = useState(s.title);
+  const [title, setTitle, forgetTitle] = useDraft(`meeting-title:${s.id}`, s.title);
   const [asking, setAsking] = useState<'meeting' | 'audio' | null>(null);
-  const rename = useAction(() => api.updateMeeting(s.id, { title: title.trim() }));
+  const rename = useAction(
+    () => api.updateMeeting(s.id, { title: title.trim() }),
+    () => forgetTitle(),
+  );
   const remove = useAction(
     () => api.deleteMeeting(s.id),
     () => void navigate('/admin/meetings'),

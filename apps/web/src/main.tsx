@@ -1,20 +1,23 @@
 import '@fontsource-variable/anek-latin/standard.css';
 import '@fontsource-variable/anek-gujarati';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App.tsx';
-import { ApiError } from './lib/api.ts';
 import { GLOW } from './lib/glow.ts';
+import { restoreCache } from './lib/persist.ts';
+import { createQueryClient } from './lib/queryClient.ts';
+import { markRestored } from './lib/restore.ts';
 import './styles.css';
 import './settings.css';
+import './restore.css';
 
-const client = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: 5000, retry: (n, err) => n < 2 && err instanceof ApiError && err.temporary },
-  },
-});
+const client = createQueryClient();
+// What this tab had fetched before Chrome discarded it (or before a reload): drawn at once, refreshed
+// quietly. Shown only once the server says the same account is signed in (App.tsx).
+restoreCache(client);
+markRestored();
 
 document.documentElement.classList.toggle('glow', GLOW);
 

@@ -578,7 +578,7 @@ describe('the voice visualiser', () => {
   /** A fake Web Audio: every context made, and how loud the microphone is (0–255) */
   let loud = 0;
   let now = 0;
-  const made: { close: ReturnType<typeof vi.fn>; source: { disconnect: ReturnType<typeof vi.fn> } }[] = [];
+  const made: FakeAudioContext[] = [];
   class FakeAudioContext {
     close = vi.fn(() => Promise.resolve());
     source = { connect: vi.fn(), disconnect: vi.fn() };

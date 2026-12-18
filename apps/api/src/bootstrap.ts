@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import pino from 'pino';
 import { AudioTools } from './audio.ts';
-import { loadConfig, loadEnvFile } from './config.ts';
+import { loadConfig, loadEnvFile, signupWarning } from './config.ts';
 import type { AppContext } from './context.ts';
 import { Database } from './db/index.ts';
 import { createProviders } from './providers/index.ts';
@@ -12,6 +12,8 @@ export async function bootstrap(): Promise<{ ctx: AppContext; root: string }> {
   const root = loadEnvFile();
   const config = loadConfig(process.env);
   const log = pino({ level: 'info' });
+  const ignored = signupWarning(config);
+  if (ignored) log.warn(ignored);
   const dataDir = resolve(root, config.DATA_DIR);
   const db = await Database.open(config.DATABASE_URL, resolve(dataDir, 'db'));
   await db.migrate();

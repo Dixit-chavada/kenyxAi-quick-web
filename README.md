@@ -21,13 +21,25 @@ cp .env.example .env     # add the provider keys
 npm run dev              # http://localhost:3000
 ```
 
-Public sign-up is off by default: the sign-in page has no "Create a new organization", `/signup` only
-says "New organizations can't be created here. Ask your administrator to add you." with a link back to
-Sign in, and `POST /api/auth/signup` answers 403 `SIGNUP_DISABLED` and creates nothing. To create the
-first organization, set `ALLOW_SIGNUP=true` in `.env`, restart, create it on the sign-in page (or at
-`/signup`); its first user is the administrator. Then remove the line (or set it to `false`) and restart.
-Everyone else is added by an administrator in Admin > Team. Existing users and organizations are not
-affected by the setting.
+There is no public sign-up. The sign-in page has no "Create a new organization" and the web app has no
+sign-up form; `/signup` only says "New organizations can't be created here. Ask your administrator to add
+you." with a link back to Sign in. In production (`APP_ENV=production` or `NODE_ENV=production`)
+`POST /api/auth/signup` always answers 403 `SIGNUP_DISABLED` and creates nothing, even with
+`ALLOW_SIGNUP=true` (the server logs a warning at startup that the setting is ignored). Outside
+production `ALLOW_SIGNUP=true` opens only that API, which the automated tests use.
+
+Create the first organization and its administrator from the command line:
+
+```sh
+npm run create-org -w @kenyx/api -- --org "Prime Engineering" --email owner@example.com --name "Ramesh Patel"
+```
+
+It asks for the password twice without showing it (at least 10 characters). Without a terminal it reads
+the first line of piped input, or set `CREATE_ORG_PASSWORD` for that one command. Never put the password
+on the command line; the command refuses `--password`. It uses the database in `.env`, refuses an email
+or an organization name that already exists, and records `organization.created` in the audit log. With
+the embedded development database, stop `npm run dev` first. Everyone else is added by an administrator
+in Admin > Team.
 
 Without keys you can record, save audio, type a transcript and mark owners. Transcription and images need `OPENAI_API_KEY`,
 websites need `ANTHROPIC_API_KEY`. The admin panel says what is missing; the
@@ -77,14 +89,15 @@ meetings, retrying a failed transcription, publishing, the team and the system a
 
 ## Commands
 
-| Command                          | What it does                                                                                        |
-| -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `npm run check`                  | Format, lint, types, tests and build                                                                |
-| `npm run test:e2e`               | Browser tests with a fake microphone (first: `npx playwright install chromium`), then `test:layout` |
-| `npm run test:layout`            | Layout QA of generated websites: every design variant at four widths, about 3 minutes               |
-| `npm run build` then `npm start` | Built app on `PORT`, web interface included                                                         |
-| `npm run start:worker`           | Separate background worker (needs `DATABASE_URL`)                                                   |
-| `npm run db:generate`            | New migration after editing `apps/api/src/db/schema.ts`                                             |
+| Command                                                          | What it does                                                                                        |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `npm run check`                                                  | Format, lint, types, tests and build                                                                |
+| `npm run test:e2e`                                               | Browser tests with a fake microphone (first: `npx playwright install chromium`), then `test:layout` |
+| `npm run test:layout`                                            | Layout QA of generated websites: every design variant at four widths, about 3 minutes               |
+| `npm run build` then `npm start`                                 | Built app on `PORT`, web interface included                                                         |
+| `npm run start:worker`                                           | Separate background worker (needs `DATABASE_URL`)                                                   |
+| `npm run db:generate`                                            | New migration after editing `apps/api/src/db/schema.ts`                                             |
+| `npm run create-org -w @kenyx/api -- --org … --email … --name …` | New organization and its administrator (asks for the password)                                      |
 
 The layout QA (`packages/site/qa`) renders a matrix of websites (each services style with the
 other design choices rotating, short and long text, few and many items, with and without pictures,

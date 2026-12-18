@@ -7,6 +7,7 @@ import { ShareButton } from '../components/ShareButton.tsx';
 import { SitePreview } from '../components/SitePreview.tsx';
 import { Failure } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
+import { useDraft } from '../lib/draft.ts';
 import { hasSite, ownerName, tasksOf, useOutcome, type Task } from '../lib/run.ts';
 
 export function Results({ session: s }: { session: SessionDto }) {
@@ -155,7 +156,11 @@ function DetailsQuestion({
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
   const missing = card.missing ?? [];
-  const [values, setValues] = useState<Record<string, string>>({});
+  // Kept until sent: "Not now" and a reload keep what was typed.
+  const [values, setValues, forgetValues] = useDraft<Record<string, string>>(
+    `details:${card.businessId}`,
+    {},
+  );
   const complete = missing.every((m) => (values[m.field] ?? '').trim().length >= 2);
   const answer = useMutation({
     mutationFn: () =>
@@ -163,7 +168,10 @@ function DetailsQuestion({
         card.businessId,
         Object.fromEntries(missing.map((m) => [m.field, values[m.field]!.trim()])),
       ),
-    onSuccess: onDone,
+    onSuccess: () => {
+      forgetValues();
+      onDone();
+    },
     onSettled: () => {
       void queries.invalidateQueries({ queryKey: ['results'] });
       void queries.invalidateQueries({ queryKey: ['business', card.businessId] });

@@ -23,6 +23,7 @@ import { useBackState } from '../../lib/back.ts';
 import { dateTime, duration } from '../../lib/labels.ts';
 import { useMeetings } from '../../lib/run.ts';
 import { useUser } from '../../lib/session.ts';
+import { useQueryText } from '../../lib/urlState.ts';
 
 /** The states behind each tab of the Meetings page. */
 export const MEETING_TABS: { key: string; label: string; states: SessionStatus[] | null; bad?: boolean }[] = [
@@ -68,7 +69,8 @@ export function countsOf(list: SessionSummary[]) {
 
 export function Meetings() {
   const { role } = useUser();
-  const [search, setSearch] = useState('');
+  // In the address, so a reload keeps it (with the tab): ?tab=all&q=patel
+  const [search, setSearch] = useQueryText('q');
   const term = useDeferredValue(search.trim());
   const list = useMeetings(term);
   // Counted again whenever the list is fetched again, so the two never disagree for long.

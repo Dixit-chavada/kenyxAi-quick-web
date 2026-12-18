@@ -15,10 +15,23 @@
    Browsers allow the microphone only over HTTPS (or localhost). The proxy must pass WebSocket upgrades
    on `/api/` (for nginx: `proxy_http_version 1.1`, `Upgrade` and `Connection` headers, and a read
    timeout above 60 s) and keep the `Origin` header, which must equal `APP_BASE_URL`.
-6. **First user.** Public sign-up is off by default (`ALLOW_SIGNUP` empty or `false`: no "Create a new
-   organization" link, `/signup` shows a short note, the sign-up API answers 403 `SIGNUP_DISABLED`).
-   Set `ALLOW_SIGNUP=true`, restart, create the organization, then set it back to `false` and restart.
-   Add everyone else in Admin > Team.
+6. **First user.** Public sign-up is permanently off in production: the web app has no "Create a new
+   organization" link or form, `/signup` shows a short note, and with `APP_ENV=production` the sign-up
+   API always answers 403 `SIGNUP_DISABLED`, even if `.env` still has `ALLOW_SIGNUP=true` (the server
+   logs a warning that it is ignored; remove the line). Create the organization and its administrator
+   on the server, with the production `.env` in place:
+
+   ```sh
+   npm run create-org -w @kenyx/api -- --org "Organization" --email admin@example.com --name "Admin name"
+   # or, after npm run build, without tsx:
+   node apps/api/dist/create-org-main.js --org "Organization" --email admin@example.com --name "Admin name"
+   ```
+
+   It asks for the password twice without showing it. In a script, pipe it in on standard input or set
+   `CREATE_ORG_PASSWORD` for that one command; never pass it as an argument (`--password` is refused)
+   and keep it out of shell history. It refuses an email or an organization name that already exists.
+   Sign in, then add everyone else in Admin > Team.
+
 7. **Check.** Open Admin: connected services must show all providers. Run one real meeting end to end.
 
 ## Before real clients

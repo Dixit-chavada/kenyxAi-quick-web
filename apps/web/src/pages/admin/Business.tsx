@@ -22,6 +22,7 @@ import { PageHeader } from '../../components/PageHeader.tsx';
 import { PhotosNotice } from '../../components/PhotosNotice.tsx';
 import { api } from '../../lib/api.ts';
 import { useBackState } from '../../lib/back.ts';
+import { useDraft, useFormDraft } from '../../lib/draft.ts';
 
 import { dateTime, fieldLabel } from '../../lib/labels.ts';
 import { useCanReview, useUser } from '../../lib/session.ts';
@@ -80,8 +81,11 @@ export function readable(b: BusinessDto): BusinessDto {
 function BusinessName({ b }: { b: BusinessDto }) {
   const { startup, suggestions } = stageOf(b);
   const unconfirmed = nameUnconfirmed(b.flags);
-  const [typed, setTyped] = useState('');
-  const use = useAction((name: string) => api.updateBusiness(b.id, { dataVersion: b.dataVersion, name }));
+  const [typed, setTyped, forgetTyped] = useDraft(`business-name:${b.id}`, '');
+  const use = useAction(
+    (name: string) => api.updateBusiness(b.id, { dataVersion: b.dataVersion, name }),
+    () => forgetTyped(),
+  );
   // Opened from "Confirm name": straight to the name
   const { hash } = useLocation();
   const field = useRef<HTMLInputElement>(null);
@@ -451,16 +455,21 @@ function Checks({ site }: { site: WebsiteDto }) {
 function OwnerForm({ b }: { b: BusinessDto }) {
   const none = 'Not provided';
   const known = b.contactNormalized ?? b.contactOriginal ?? '';
-  const [name, setName] = useState(b.ownerName ?? '');
-  const [number, setNumber] = useState(known);
+  const [name, setName, forgetName] = useDraft(`owner-name:${b.ownerId}`, b.ownerName ?? '');
+  const [number, setNumber, forgetNumber] = useDraft(`owner-number:${b.ownerId}`, known);
   const [shown, setShown] = useState(b.contactPublic);
   const typed = number.trim();
-  const save = useAction(() =>
-    api.updateOwner(b.ownerId, {
-      fullName: name.trim() || null,
-      ...(typed !== known && { contactNumber: typed || null }),
-      contactPublic: shown && !!typed,
-    }),
+  const save = useAction(
+    () =>
+      api.updateOwner(b.ownerId, {
+        fullName: name.trim() || null,
+        ...(typed !== known && { contactNumber: typed || null }),
+        contactPublic: shown && !!typed,
+      }),
+    () => {
+      forgetName();
+      forgetNumber();
+    },
   );
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -508,25 +517,30 @@ function OwnerForm({ b }: { b: BusinessDto }) {
 
 export function DataForm({ b }: { b: BusinessDto }) {
   const none = 'Not provided';
-  const save = useAction((form: FormData) => {
-    const text = (k: string) => String(form.get(k) ?? '').trim();
-    const lines = (k: string) =>
-      text(k)
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-    const data = {
-      ...Object.fromEntries(SINGLE_FIELDS.map((f) => [f, text(f) || null])),
-      ...Object.fromEntries(LIST_FIELDS.map((f) => [f, lines(f)])),
-    } as BusinessData;
-    return api.updateBusiness(b.id, { dataVersion: b.dataVersion, name: text('name') || null, data });
-  });
+  // Corrections not saved yet come back after a reload (Chrome discarding the tab).
+  const draft = useFormDraft(`business-data:${b.id}`);
+  const save = useAction(
+    (form: FormData) => {
+      const text = (k: string) => String(form.get(k) ?? '').trim();
+      const lines = (k: string) =>
+        text(k)
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
+      const data = {
+        ...Object.fromEntries(SINGLE_FIELDS.map((f) => [f, text(f) || null])),
+        ...Object.fromEntries(LIST_FIELDS.map((f) => [f, lines(f)])),
+      } as BusinessData;
+      return api.updateBusiness(b.id, { dataVersion: b.dataVersion, name: text('name') || null, data });
+    },
+    () => draft.forget(),
+  );
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     save.mutate(new FormData(e.currentTarget));
   };
   return (
-    <form className="card" onSubmit={submit}>
+    <form className="card" onSubmit={submit} ref={draft.ref} onInput={draft.onInput}>
       <h2>Business</h2>
       <p className="muted">Empty fields are left out of the website.</p>
       <Field label={fieldLabel('business_name')}>

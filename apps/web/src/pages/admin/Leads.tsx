@@ -29,6 +29,7 @@ import { Confirm, Failure, Spinner, useAction } from '../../components/ui.tsx';
 import { api } from '../../lib/api.ts';
 import { dateTime, duration } from '../../lib/labels.ts';
 import { useUser } from '../../lib/session.ts';
+import { useQueryText } from '../../lib/urlState.ts';
 
 const TABS: { key: string; label: string; status: LeadStatus | null }[] = [
   { key: 'new', label: 'New', status: 'new' },
@@ -52,8 +53,9 @@ const hello = (l: LeadDto) =>
 
 export function Leads() {
   const { role } = useUser();
-  const [search, setSearch] = useState('');
-  const [event, setEvent] = useState('');
+  // In the address, so a reload keeps them (with the tab): ?tab=all&q=patel&event=…
+  const [search, setSearch] = useQueryText('q');
+  const [event, setEvent] = useQueryText('event');
   const term = useDeferredValue(search.trim());
   const list = useQuery({
     queryKey: ['leads', term, event],

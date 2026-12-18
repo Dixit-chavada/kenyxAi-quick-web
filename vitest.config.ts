@@ -15,7 +15,12 @@ export default defineConfig({
       },
       {
         plugins: [react()],
-        test: { name: 'web', environment: 'jsdom', include: ['apps/web/tests/**/*.test.{ts,tsx}'] },
+        test: {
+          name: 'web',
+          environment: 'jsdom',
+          include: ['apps/web/tests/**/*.test.{ts,tsx}'],
+          setupFiles: ['apps/web/tests/setup.ts'],
+        },
       },
     ],
   },

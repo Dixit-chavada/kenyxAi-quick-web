@@ -28,6 +28,7 @@ import {
 import { Dialog } from '../components/ui.tsx';
 import { CountdownRing, useMicLevel, VoiceBars } from '../components/VoiceViz.tsx';
 import { api, ApiError, errorText } from '../lib/api.ts';
+import { clearDraft, useDraft } from '../lib/draft.ts';
 import { caretAfter, formatMobile, isMobile, MOBILE_INVALID, mobileDigits } from '../lib/mobileMask.ts';
 import { useVoiceNote, VOICE_MAX_SECONDS } from '../lib/voiceNote.ts';
 import { recorder } from '../recorder/recorder.ts';
@@ -116,11 +117,14 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
         : SIGNED_IN,
     [link],
   );
-  const [typing, setTyping] = useState(false);
+  // Kept for this tab (src/lib/draft.ts): a reload (Chrome discarding the tab) shows the same form with
+  // what was typed or heard. Text only: never the audio.
+  const drafts = link ? 'ql-link' : 'ql';
+  const [typing, setTyping] = useDraft(`${drafts}:typing`, false);
   const [voiceDown, setVoiceDown] = useState(false);
   /** The voice note kept when voice could not be read: it goes with the lead typed next */
   const [keptNote, setKeptNote] = useState<string | null>(null);
-  const [result, setResult] = useState<Heard | null>(null);
+  const [result, setResult] = useDraft<Heard | null>(`${drafts}:heard`, null);
   const [nothing, setNothing] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; again: boolean; key: number } | null>(null);
   /** A voice note in which nothing clear was heard: no use to anyone, removed when leaving */
@@ -185,6 +189,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
    */
   const saved = (r: Saved) => {
     setToast({ text: r.duplicate ? 'Already saved' : 'Lead saved', again: r.duplicate, key: Date.now() });
+    clearDraft(`${drafts}:confirm`);
     setResult(null);
     setNothing(null);
     setKeptNote(null);
@@ -208,6 +213,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   /** The page stays: everything on it is cleared, and the microphone is ready for the next person. */
   const clear = () => {
     voice.cancel();
+    forgetForms();
     setResult(null);
     setKeptNote(null);
     setStray(null);
@@ -216,6 +222,10 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
     setTyping(false);
     setAtMic(true);
     setRound((n) => n + 1);
+  };
+  /** The typed and heard forms start empty when drawn again */
+  const forgetForms = () => {
+    for (const k of ['typed', 'confirm']) clearDraft(`${drafts}:${k}`);
   };
   /** Something would be lost: a name or number typed, a recording heard or kept, or one in progress. */
   const unsaved = typedSome || !!result || !!keptNote || voice.state !== 'idle';
@@ -305,6 +315,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
         {typed ? (
           <TypedForm
             key={round}
+            draft={`${drafts}:typed`}
             noteId={keptNote}
             notice={voiceDown || noSpeech ? VOICE_DOWN : null}
             save={backend.save}
@@ -314,6 +325,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
               voiceDown || noSpeech
                 ? undefined
                 : () => {
+                    forgetForms();
                     setTypedSome(false);
                     setTyping(false);
                   }
@@ -322,15 +334,18 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
         ) : result ? (
           <Confirm
             key={round}
+            draft={`${drafts}:confirm`}
             heard={result}
             save={backend.save}
             onSaved={saved}
             onAgain={() => {
+              forgetForms();
               setResult(null);
               void voice.start();
             }}
             onDiscard={() => {
               void discardNotes([result.noteId]);
+              forgetForms();
               setResult(null);
             }}
           />
@@ -574,7 +589,10 @@ function Confirm({
   onSaved,
   onAgain,
   onDiscard,
+  draft,
 }: {
+  /** Where the corrections are kept for this tab */
+  draft: string;
   heard: Heard;
   save: Backend['save'];
   onSaved: (r: Saved) => void;
@@ -582,9 +600,11 @@ function Confirm({
   /** Throws away what was heard and its recording, back to the microphone */
   onDiscard: () => void;
 }) {
-  const [name, setName] = useState(heard.name);
   // What was heard, in the mask: whatever does not fit is left out and the number marked to check
-  const [phone, setPhone] = useState(() => mobileDigits(heard.phone));
+  const [fixed, setFixed] = useDraft(draft, () => ({ name: heard.name, phone: mobileDigits(heard.phone) }));
+  const { name, phone } = fixed;
+  const setName = (v: string) => setFixed((f) => ({ ...f, name: v }));
+  const setPhone = (v: string) => setFixed((f) => ({ ...f, phone: v }));
   const [editName, setEditName] = useState(false);
   // A number not heard completely opens for typing at once.
   const [editPhone, setEditPhone] = useState(() => !isMobile(mobileDigits(heard.phone)));
@@ -692,6 +712,7 @@ function Confirm({
 
 /** The quiet fallback: Name and Mobile typed. After saving, the cursor is back in Name. */
 function TypedForm({
+  draft,
   noteId,
   notice,
   save: send,
@@ -699,6 +720,8 @@ function TypedForm({
   onTyped,
   onVoice,
 }: {
+  /** Where what is typed is kept for this tab until it is saved */
+  draft: string;
   /** A voice note that could not be read: saved with the first lead typed here */
   noteId: string | null;
   notice: string | null;
@@ -708,8 +731,10 @@ function TypedForm({
   onTyped: (some: boolean) => void;
   onVoice?: () => void;
 }) {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [typedIn, setTypedIn] = useDraft(draft, { name: '', phone: '' });
+  const { name, phone } = typedIn;
+  const setName = (v: string) => setTypedIn((t) => ({ ...t, name: v }));
+  const setPhone = (v: string) => setTypedIn((t) => ({ ...t, phone: v }));
   const some = !!(name.trim() || phone.trim());
   useEffect(() => onTyped(some), [some, onTyped]);
   const nameInput = useRef<HTMLInputElement>(null);

@@ -8,6 +8,7 @@ import { Lost, StateBox } from '../components/Headline.tsx';
 import { RecorderPanel, useRecorder } from '../components/RecorderPanel.tsx';
 import { Failure, Spinner, useAction } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
+import { useDraft } from '../lib/draft.ts';
 
 import { dateTime, duration } from '../lib/labels.ts';
 import { askAgain, nowOf, useOutcome, WORKING } from '../lib/run.ts';
@@ -38,7 +39,8 @@ const TYPED_MIN = 20;
 export function NewMeeting() {
   const navigate = useNavigate();
   const rec = useRecorder();
-  const [text, setText] = useState('');
+  // Kept for this tab until it is sent: a reload (Chrome discarding the tab) brings it back.
+  const [text, setText, forgetText] = useDraft('new-meeting', '');
   const [created, setCreated] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -65,6 +67,7 @@ export function NewMeeting() {
     setFailed(false);
     try {
       const { id } = await api.createTyped({ text: typed }, crypto.randomUUID());
+      forgetText();
       void navigate(`/meetings/${id}`);
     } catch {
       setFailed(true);
@@ -125,6 +128,8 @@ export function MeetingPage() {
   const meeting = useQuery({
     queryKey: ['meeting', id],
     queryFn: () => api.meeting(id),
+    // A meeting in progress: coming back to the tab checks it again after 5 seconds already (quietly).
+    staleTime: 5000,
     refetchInterval: (q) => askAgain(q, !!q.state.data && WORKING.includes(q.state.data.status)),
   });
   const rec = useRecorder();

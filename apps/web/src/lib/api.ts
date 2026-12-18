@@ -121,8 +121,6 @@ export interface AdminUser {
 export const api = {
   me: () => get<UserDto>('/auth/me'),
   logIn: (b: { email: string; password: string }) => post('/auth/login', b),
-  signUp: (b: { organization: string; name: string; email: string; password: string }) =>
-    post('/auth/signup', b),
   logOut: () => post('/auth/logout'),
   features: () => get<FeaturesDto>('/features'),
   settings: () => get<SettingsDto>('/settings'),

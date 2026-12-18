@@ -158,15 +158,16 @@ test.describe('with speech-to-text', () => {
       await expect(page.getByRole('button', { name: 'Account' })).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'New meeting' })).toHaveCount(0);
       const box = async () => (await mic.boundingBox())!;
-      const rest = await box();
+      // After the page's entrance animations (shot waits for them)
       await shot(page, `idle-${width}`);
+      const rest = await box();
 
       await mic.click();
       await expect(page.getByText('Listening… tap to stop')).toBeVisible();
       await page.waitForTimeout(1200);
+      await shot(page, `listening-${width}`);
       // The microphone does not move between states
       expect(await page.getByRole('button', { name: 'Stop' }).boundingBox()).toEqual(rest);
-      await shot(page, `listening-${width}`);
       hold = true;
       await page.getByRole('button', { name: 'Stop' }).click();
       await expect(page.getByText('Recognising')).toBeVisible();
