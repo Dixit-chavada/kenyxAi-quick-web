@@ -359,7 +359,7 @@ test('the Leads page and the quick page fit every width', async ({ page }) => {
     expect(await misplaced(page, 'main'), `leads at ${width}`).toEqual([]);
 
     await page.goto('/leads/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'Quick lead' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Get a Call Back' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Event' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'New meeting' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Account' })).toHaveCount(0);

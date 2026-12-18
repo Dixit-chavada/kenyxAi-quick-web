@@ -1,9 +1,12 @@
 import { NOT_ENGLISH } from './checks.ts';
+import { saysManagement, squash } from './management-need.ts';
 import {
   asciiDigits,
   digitsFromText,
   LIST_FIELDS,
   missingDetails,
+  mobileNumbers,
+  phoneLabel,
   resolveContact,
   SINGLE_FIELDS,
   type BusinessData,
@@ -60,12 +63,6 @@ const LABELS: Record<string, string> = {
   social_links: 'social links',
 };
 export const fieldLabel = (f: string) => LABELS[f] ?? f.replaceAll('_', ' ');
-
-const squash = (s: string) =>
-  asciiDigits(s.normalize('NFC'))
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
-    .trim();
 
 /**
  * "Balaji Namkeen and Balaji Wafers and Namkeens": two names joined by "and", "or" or "&" whose parts
@@ -239,7 +236,9 @@ const RANK = { high: 3, medium: 2, low: 1 } as const;
  * person can change the need in the admin panel. Nothing here becomes a review flag or a website fact.
  */
 export function readSoftwareNeed(
-  business: Pick<OwnerExtraction['business'], 'software' | 'software_needs'>,
+  business: Pick<OwnerExtraction['business'], 'software' | 'software_needs'> & {
+    startup?: ExtractedValue | null;
+  },
   sectionText: string,
 ): SoftwareInfo {
   const section = ` ${squash(sectionText)} `;
@@ -259,8 +258,19 @@ export function readSoftwareNeed(
       confidence: said.confidence,
     });
   }
-  const unique = [...new Map(evidence.map((e) => [squash(e.quote), e])).values()].slice(0, 12);
   const sure = (c: ExtractedValue['confidence']) => c !== 'low';
+  // A sentence that plainly asks for something to manage the business with counts even when the AI
+  // missed it or was unsure. Not for a product idea: that person wants a product for others.
+  const idea = /\bidea\b/i.test(business.startup?.value ?? '');
+  const managing = idea || evidence.some((e) => sure(e.confidence)) ? null : saysManagement(sectionText);
+  const unique = [...new Map(evidence.map((e) => [squash(e.quote), e])).values()].slice(0, 12);
+  if (managing) {
+    unique.unshift({
+      value: 'Wants software to manage the business',
+      quote: clip(managing, 500),
+      confidence: 'medium',
+    });
+  }
   let need: SoftwareNeed = 'website';
   if (said && sure(said.confidence)) {
     need = /^\s*software\b/i.test(said.value) && !/\bboth\b/i.test(said.value) ? 'software' : 'both';
@@ -381,6 +391,16 @@ export function validateExtraction(
       code: 'CHECK_CONTACT',
       field: 'contact_number',
       message: 'Please confirm the contact number.',
+    });
+  }
+  // Another mobile number in the same part: the owner's second one, a corrected one, or that of somebody
+  // talking nearby. Which one is the owner's is for a person to say.
+  const others = contact.normalized ? mobileNumbers(sectionText).filter((n) => n !== contact.normalized) : [];
+  if (others.length) {
+    flags.push({
+      code: 'CHECK_CONTACT',
+      field: 'contact_number',
+      message: `Another mobile number was also heard (${others.map(phoneLabel).join(', ')}). Please check which one is the owner’s.`,
     });
   }
 

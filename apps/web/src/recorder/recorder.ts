@@ -3,6 +3,7 @@ import { api as realApi, ApiError, type Api } from '../lib/api.ts';
 import { ClipCutter, type Clip } from './clips.ts';
 import { LiveText, type Splice } from './live-text.ts';
 import { LiveStream, PcmFramer, type LiveStatus } from './stream.ts';
+import { Surroundings } from './surroundings.ts';
 
 const PART_MS = 5000;
 /** A little longer than the server waits for the last texts */
@@ -40,6 +41,8 @@ export interface RecorderState {
   /** The connection for text while people speak. Always "off" when short clips are used instead. */
   liveStatus: LiveStatus;
   microphoneLost: boolean;
+  /** The voices are hardly louder than what is around them */
+  noisy: boolean;
   /** Parts the server never received, after retrying */
   missingParts: number;
   error: unknown;
@@ -58,6 +61,7 @@ const INITIAL: RecorderState = {
   liveAvailable: true,
   liveStatus: 'off',
   microphoneLost: false,
+  noisy: false,
   missingParts: 0,
   error: null,
 };
@@ -102,6 +106,7 @@ export class MeetingRecorder {
   private doc: LiveText | null = null;
   private liveSession = '';
   private spliceListeners = new Set<(s: Splice) => void>();
+  private surroundings = new Surroundings();
   private recordedSince = 0;
   private limit: ReturnType<typeof setTimeout> | undefined;
   private wakeLock: { release(): Promise<void> } | null = null;
@@ -162,6 +167,7 @@ export class MeetingRecorder {
     this.nextClip = 0;
     this.revision = revision;
     this.unsaved = false;
+    this.surroundings = new Surroundings();
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       return this.set({ status: 'MICROPHONE_UNAVAILABLE' });
@@ -225,7 +231,7 @@ export class MeetingRecorder {
       this.cutter = cutter;
       tap.port.onmessage = (e: MessageEvent<Float32Array>) => {
         if (this.state.status !== 'RECORDING') return;
-        this.level = Math.min(1, cutter.push(e.data) * 6);
+        this.hear(cutter.push(e.data), e.data.length / tap.context.sampleRate);
       };
       source.connect(tap);
     } catch {
@@ -284,13 +290,20 @@ export class MeetingRecorder {
           framer.moveTo(performance.now() - this.recordedSince - block);
           anchored = true;
         }
-        this.level = Math.min(1, framer.push(e.data) * 6);
+        this.hear(framer.push(e.data), e.data.length / audio.sampleRate);
       };
       source.connect(tap);
     } catch {
       this.live?.end();
       this.set({ liveAvailable: false });
     }
+  }
+
+  /** Loudness for the display, and whether to ask for the phone to be held closer. The sound is not touched. */
+  private hear(loudness: number, seconds: number): void {
+    this.level = Math.min(1, loudness * 6);
+    const noisy = this.surroundings.push(loudness, seconds * 1000);
+    if (noisy !== this.state.noisy && this.state.status === 'RECORDING') this.set({ noisy });
   }
 
   private receive(m: LiveMessage): void {

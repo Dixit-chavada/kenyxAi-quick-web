@@ -1,5 +1,6 @@
 /** @jsxRuntime automatic */
 import type { OpsKind } from '@kenyx/shared';
+import type { ReactNode } from 'react';
 import { Count, Seq, Stages } from './live.tsx';
 
 /*
@@ -31,7 +32,10 @@ const TOASTS: Record<OpsKind, string> = {
 
 const MACHINE_STATES = ['Setup', 'Running', 'Inspection', 'Completed'];
 
-function Machining({ steps }: { steps: string[] }) {
+/** Beside the trade's scene (`drawn`) a panel leaves out its own small drawing. */
+type PanelProps = { steps: string[]; drawn: boolean };
+
+function Machining({ steps, drawn }: PanelProps) {
   return (
     <div className="ops-split">
       <ul className="ops-machines">
@@ -51,14 +55,16 @@ function Machining({ steps }: { steps: string[] }) {
         ))}
       </ul>
       <div className="ops-part">
-        <svg viewBox="0 0 240 150" aria-hidden="true" focusable="false">
-          <path className="part" d="M20 120V40h60l20-20h70l20 20h30v80z" />
-          <circle className="part" cx="120" cy="80" r="22" />
-          <path
-            className="tool"
-            d="M30 110V50h55l20-20h60l20 20h25v60H30M120 64a16 16 0 1 1 0 32a16 16 0 1 1 0-32"
-          />
-        </svg>
+        {!drawn && (
+          <svg viewBox="0 0 240 150" aria-hidden="true" focusable="false">
+            <path className="part" d="M20 120V40h60l20-20h70l20 20h30v80z" />
+            <circle className="part" cx="120" cy="80" r="22" />
+            <path
+              className="tool"
+              d="M30 110V50h55l20-20h60l20 20h25v60H30M120 64a16 16 0 1 1 0 32a16 16 0 1 1 0-32"
+            />
+          </svg>
+        )}
         <p className="ops-count">
           <span className="ops-sample">Sample job</span>
           <span>
@@ -122,15 +128,17 @@ function Appointments({ steps }: { steps: string[] }) {
   );
 }
 
-function Route({ steps }: { steps: string[] }) {
+function Route({ steps, drawn }: PanelProps) {
   return (
     <div className="ops-split">
-      <svg className="ops-route" viewBox="0 0 320 160" aria-hidden="true" focusable="false">
-        <path className="road" d="M20 130C90 20 170 160 300 30" />
-        <circle className="stop" cx="20" cy="130" r="6" />
-        <circle className="stop" cx="300" cy="30" r="6" />
-        <circle className="marker" r="9" />
-      </svg>
+      {!drawn && (
+        <svg className="ops-route" viewBox="0 0 320 160" aria-hidden="true" focusable="false">
+          <path className="road" d="M20 130C90 20 170 160 300 30" />
+          <circle className="stop" cx="20" cy="130" r="6" />
+          <circle className="stop" cx="300" cy="30" r="6" />
+          <circle className="marker" r="9" />
+        </svg>
+      )}
       <div>
         <p className="ops-state big">
           <Seq states={steps.slice(0, 4)} />
@@ -141,13 +149,15 @@ function Route({ steps }: { steps: string[] }) {
   );
 }
 
-function Production({ steps }: { steps: string[] }) {
+function Production({ steps, drawn }: PanelProps) {
   return (
     <>
       <Stages steps={steps} />
-      <div className="ops-belt" aria-hidden="true">
-        <span className="ops-items" />
-      </div>
+      {!drawn && (
+        <div className="ops-belt" aria-hidden="true">
+          <span className="ops-items" />
+        </div>
+      )}
     </>
   );
 }
@@ -161,17 +171,20 @@ export function OpsPanel({
   steps,
   title,
   trade = false,
+  scene = null,
 }: {
   kind: OpsKind;
   steps: string[];
   title: string;
   /** The steps are the trade's usual stages, not this business's own */
   trade?: boolean;
+  /** The drawn scene of the trade (scenes.tsx), shown beside the steps */
+  scene?: ReactNode;
 }) {
   const body = (() => {
     switch (kind) {
       case 'machining':
-        return <Machining steps={steps} />;
+        return <Machining steps={steps} drawn={!!scene} />;
       case 'orders':
         return <Orders steps={steps} />;
       case 'pipeline':
@@ -179,9 +192,9 @@ export function OpsPanel({
       case 'appointments':
         return <Appointments steps={steps} />;
       case 'route':
-        return <Route steps={steps} />;
+        return <Route steps={steps} drawn={!!scene} />;
       case 'production':
-        return <Production steps={steps} />;
+        return <Production steps={steps} drawn={!!scene} />;
       case 'workflow':
         return <Stages steps={steps} />;
     }
@@ -196,7 +209,16 @@ export function OpsPanel({
         </span>
         <span className="ops-tag">{trade ? 'Illustration of the trade' : 'Illustration'}</span>
       </div>
-      <div className="ops-body">{body}</div>
+      <div className="ops-body">
+        {scene ? (
+          <div className="ops-with">
+            {scene}
+            <div>{body}</div>
+          </div>
+        ) : (
+          body
+        )}
+      </div>
       <figcaption className="note">{trade ? TRADE_NOTE : NOTES[kind]}</figcaption>
     </figure>
   );

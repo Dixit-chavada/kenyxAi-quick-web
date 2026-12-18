@@ -1,6 +1,6 @@
 import type { FeaturesDto, LeadDto, LeadsSummaryDto, UserDto } from '@kenyx/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -10,6 +10,7 @@ import { UserContext } from '../src/lib/session.ts';
 import { App } from '../src/App.tsx';
 import { Leads } from '../src/pages/admin/Leads.tsx';
 import { EVENT_KEY, QuickLead } from '../src/pages/QuickLead.tsx';
+import { crowd, over, talk } from './voice.ts';
 
 // Quick lead capture: the voice-first quick page (with typing as the fallback) and the Leads page.
 
@@ -59,36 +60,57 @@ const SUMMARY: LeadsSummaryDto = {
 const features = (stt: boolean) =>
   ({ stt: { configured: stt, provider: stt ? 'openai' : null, message: null } }) as unknown as FeaturesDto;
 
-class FakeRecorder {
-  static isTypeSupported = () => true;
-  state = 'inactive';
-  mimeType = 'audio/webm;codecs=opus';
-  ondataavailable: ((e: { data: Blob }) => void) | null = null;
-  onstop: (() => void) | null = null;
-  start() {
-    this.state = 'recording';
+/** The microphone's track: stopped when the page lets the microphone go */
+const track = { stop: vi.fn(), enabled: true, onended: null as (() => void) | null };
+/** Where the samples of the microphone come in (public/clip-worklet.js) */
+let port: { onmessage: ((e: { data: Float32Array }) => void) | null } = { onmessage: null };
+/** How loud the level meter reads the microphone, 0–255; and every audio context made */
+let loud = 0;
+const made: FakeAudioContext[] = [];
+class FakeAudioContext {
+  state = 'running';
+  sampleRate = 16_000;
+  destination = {};
+  audioWorklet = { addModule: async () => undefined };
+  resume = async () => undefined;
+  close = vi.fn(() => Promise.resolve());
+  source = { connect: vi.fn(), disconnect: vi.fn() };
+  constructor() {
+    made.push(this);
   }
-  stop() {
-    this.state = 'inactive';
-    this.ondataavailable?.({ data: new Blob(['sound']) });
-    this.onstop?.();
+  createMediaStreamSource() {
+    return this.source;
+  }
+  createAnalyser() {
+    return {
+      fftSize: 0,
+      smoothingTimeConstant: 0,
+      frequencyBinCount: 128,
+      disconnect: vi.fn(),
+      getByteFrequencyData: (a: Uint8Array) => a.fill(loud),
+    };
   }
 }
-/** The microphone's track: stopped when the page lets the microphone go */
-const track = { stop: vi.fn() };
+class FakeWorkletNode {
+  port: typeof port = { onmessage: null };
+  constructor() {
+    port = this.port;
+  }
+  connect() {}
+}
+const getUserMedia = vi.fn();
 const microphone = (works = true) => {
-  vi.stubGlobal('MediaRecorder', FakeRecorder);
+  vi.stubGlobal('AudioContext', FakeAudioContext);
+  vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
+  made.length = 0;
+  loud = 0;
   track.stop.mockClear();
-  Object.defineProperty(navigator, 'mediaDevices', {
-    configurable: true,
-    value: {
-      getUserMedia: works
-        ? async () => ({ getTracks: () => [track] })
-        : async () => {
-            throw new Error('denied');
-          },
-    },
+  track.enabled = true;
+  getUserMedia.mockReset().mockImplementation(async () => {
+    if (!works) throw new Error('denied');
+    return { getTracks: () => [track], getAudioTracks: () => [track] };
   });
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
 };
 
 beforeEach(() => {
@@ -109,9 +131,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Presses the microphone, then stop: the voice note is sent. */
+/** Sound into the open microphone, all at once */
+const hear = (sound: Float32Array) =>
+  act(() => {
+    for (let i = 0; i < sound.length; i += 2048) port.onmessage?.({ data: sound.slice(i, i + 2048) });
+  });
+const ROOM = -60;
+/** Someone close says something for a moment, not finished yet */
+const words = () => over(crowd(2.2, ROOM, 3), [1, talk(1.2, -26)]);
+/** … and is silent long enough after it for the page to notice by itself */
+const said = () => over(crowd(4.6, ROOM, 3), [1, talk(1.4, -26)]);
+const listening = () => screen.findByText('Listening… tap to stop');
+/** Presses the microphone, speaks, then stop: the voice note is sent. */
 const speak = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
+  await listening();
+  hear(words());
   await userEvent.click(await screen.findByRole('button', { name: 'Stop' }));
 };
 
@@ -132,7 +167,7 @@ describe('the quick page, voice first', () => {
     await waitFor(() => expect(document.activeElement).toBe(mic));
     await speak();
     const card = await screen.findByRole('form', { name: 'Check and save' });
-    expect(heard).toHaveBeenCalledWith(expect.any(Blob), 'audio/webm;codecs=opus');
+    expect(heard).toHaveBeenCalledWith(expect.any(Blob), 'audio/wav');
     expect(within(card).getByText('Ramesh Patel')).toBeTruthy();
     expect(within(card).getByText('+91 98765 43210')).toBeTruthy();
     // Nothing is saved before the person says so.
@@ -144,18 +179,52 @@ describe('the quick page, voice first', () => {
       source: 'voice',
       noteId: 'n1',
     });
-    expect(await screen.findByText('Lead saved')).toBeTruthy();
+    expect(await screen.findByText('Saved successfully')).toBeTruthy();
     expect(screen.queryByRole('form', { name: 'Check and save' })).toBeNull();
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Say the name and number' })),
     );
     // Only that it worked: no list of saved leads, never the name or number, gone after a while
-    const note = screen.getByText('Lead saved');
+    const note = screen.getByText('Saved successfully').closest('.ql-saved')!;
+    // Read out once: the card itself is for the eyes, the words are in one live region
+    expect(note.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
+    expect(document.querySelector('.ql-said')?.textContent).toBe(
+      'Saved successfully. Name and number saved.',
+    );
     expect(note.closest('.ql-main')).toBeTruthy();
-    expect(note.textContent?.trim()).toBe('Lead saved');
+    expect(note.textContent).toBe('Saved successfullyName and number saved.');
     expect(screen.queryByRole('region', { name: 'Saved just now' })).toBeNull();
     expect(screen.queryByText('Ramesh Patel', { exact: true })).toBeNull();
-    await waitFor(() => expect(screen.queryByText('Lead saved')).toBeNull(), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByText('Saved successfully')).toBeNull(), { timeout: 6000 });
+    expect(document.querySelector('.ql-said')?.textContent).toBe('');
+    expect(screen.getByText('Tap and say the name and mobile number')).toBeTruthy();
+  }, 15_000);
+
+  it('a recording started right after a save clears the confirmation; a failed save shows none', async () => {
+    microphone();
+    vi.spyOn(api, 'leadVoice').mockResolvedValue({
+      noteId: 'n9',
+      name: 'Ramesh Patel',
+      phone: '+919876543210',
+      number: '',
+      check: false,
+      heard: 'Ramesh Patel 9876543210',
+    });
+    const save = vi.spyOn(api, 'saveLead').mockRejectedValueOnce(new Error('offline'));
+    show(<QuickLead />);
+    await speak();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await screen.findByRole('alert');
+    expect(document.querySelector('.ql-saved')).toBeNull();
+    expect(document.querySelector('.ql-said')?.textContent).toBe('');
+    save.mockResolvedValue({ lead: lead(), duplicate: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved successfully');
+    await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
+    await screen.findByText('Listening… tap to stop');
+    expect(document.querySelector('.ql-saved')).toBeNull();
+    expect(document.querySelector('.ql-said')?.textContent).toBe('');
   });
 
   it('marks an incomplete number, lets the person fix it by typing, and records again', async () => {
@@ -187,6 +256,8 @@ describe('the quick page, voice first', () => {
     expect(within(card).getByText('+91 98765 43210')).toBeTruthy();
     await userEvent.click(within(card).getByRole('button', { name: 'Record again' }));
     expect(heard).toHaveBeenCalledTimes(1);
+    await listening();
+    hear(words());
     await userEvent.click(await screen.findByRole('button', { name: 'Stop' }));
     const again = await screen.findByRole('form', { name: 'Check and save' });
     expect(heard).toHaveBeenCalledTimes(2);
@@ -196,21 +267,37 @@ describe('the quick page, voice first', () => {
     await userEvent.click(within(again).getByRole('button', { name: 'Save' }));
     expect(save).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Already saved')).toBeTruthy();
+    expect(screen.getByText('This number is already in your leads.')).toBeTruthy();
   });
 
-  it('says when nothing clear was heard', async () => {
+  it('says what was wrong: no words, words without a number, nobody close, no sound', async () => {
     microphone();
-    vi.spyOn(api, 'leadVoice').mockResolvedValue({
-      noteId: 'n3',
-      name: null,
-      phone: null,
-      number: '',
-      check: true,
-      heard: 'hmm',
-    });
+    const nothing = { noteId: 'n3', name: null, phone: null, number: '', check: true, heard: '' };
+    const voice = vi.spyOn(api, 'leadVoice').mockResolvedValue(nothing);
+    const discard = vi.spyOn(api, 'discardLeadVoice').mockResolvedValue({ ok: true });
     show(<QuickLead />);
     await speak();
     expect((await screen.findByRole('alert')).textContent).toMatch(/Nothing clear was heard/);
+    // Of no use to anyone: its note is removed at once
+    expect(discard).toHaveBeenCalledWith('n3');
+    voice.mockResolvedValue({ ...nothing, heard: 'Come this way' });
+    await speak();
+    await screen.findByText(/No name or number was heard/);
+    expect(screen.getByText('Heard: “Come this way”')).toBeTruthy();
+    voice.mockClear();
+    const tap = async (sound: Float32Array) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
+      await listening();
+      hear(sound);
+      await new Promise((r) => setTimeout(r, 200));
+      await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    };
+    await tap(crowd(4, -40));
+    expect(await screen.findByText(/Nobody was heard close to the phone/)).toBeTruthy();
+    await tap(new Float32Array(16_000 * 4));
+    expect(await screen.findByText(/No sound came from the microphone/)).toBeTruthy();
+    // Neither was sent anywhere
+    expect(voice).not.toHaveBeenCalled();
   });
 
   it('says voice is not available when it fails; the typed lead keeps the audio', async () => {
@@ -266,7 +353,7 @@ describe('typing instead', () => {
       source: 'typed',
       noteId: null,
     });
-    expect(await screen.findByText('Lead saved')).toBeTruthy();
+    expect(await screen.findByText('Saved successfully')).toBeTruthy();
     expect(name.value).toBe('');
     expect(phone.value).toBe('');
     expect(document.activeElement).toBe(name);
@@ -472,11 +559,12 @@ describe('closing the quick page', () => {
     await screen.findByText('Listening… tap to stop');
     expect(close()).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel recording' })).toBeTruthy();
+    hear(words());
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
     const card = await screen.findByRole('form', { name: 'Check and save' });
     expect(close()).toBeTruthy();
     await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
-    await screen.findByText('Lead saved');
+    await screen.findByText('Saved successfully');
     // Saved, nothing left: the microphone at rest again, without ×
     await screen.findByRole('button', { name: 'Say the name and number' });
     noClose();
@@ -575,54 +663,21 @@ describe('closing the quick page', () => {
 });
 
 describe('the voice visualiser', () => {
-  /** A fake Web Audio: every context made, and how loud the microphone is (0–255) */
-  let loud = 0;
-  let now = 0;
-  const made: FakeAudioContext[] = [];
-  class FakeAudioContext {
-    close = vi.fn(() => Promise.resolve());
-    source = { connect: vi.fn(), disconnect: vi.fn() };
-    constructor() {
-      made.push(this);
-    }
-    createMediaStreamSource() {
-      return this.source;
-    }
-    createAnalyser() {
-      return {
-        fftSize: 0,
-        smoothingTimeConstant: 0,
-        frequencyBinCount: 128,
-        disconnect: vi.fn(),
-        getByteFrequencyData: (a: Uint8Array) => a.fill(loud),
-      };
-    }
-  }
-  const setGlobal = (name: string, value: unknown) => vi.stubGlobal(name, value);
-  const frames = () => new Promise((r) => setTimeout(r, 60));
   const bars = () => Array.from(screen.getByTestId('voice-bars').children) as HTMLElement[];
   const stage = () => screen.getByTestId('voice-bars').parentElement!;
   let reduced = false;
 
   beforeEach(() => {
-    loud = 0;
-    now = 1000;
     reduced = false;
-    made.length = 0;
     microphone();
-    setGlobal('AudioContext', FakeAudioContext);
-    setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => window.setTimeout(() => cb(now), 16));
-    setGlobal('cancelAnimationFrame', (id: number) => window.clearTimeout(id));
-    setGlobal('matchMedia', (q: string) => ({ matches: reduced && q.includes('reduce') }));
-    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: reduced && q.includes('reduce') }));
   });
 
-  it('at rest: the bars are calm, no ring, no level meter', async () => {
+  it('at rest: the bars are calm, no level meter', async () => {
     show(<QuickLead />);
     await screen.findByRole('button', { name: 'Say the name and number' });
     expect(stage().dataset.state).toBe('idle');
     expect(bars()).toHaveLength(28);
-    expect(screen.queryByTestId('countdown')).toBeNull();
     expect(made).toHaveLength(0);
   });
 
@@ -631,68 +686,236 @@ describe('the voice visualiser', () => {
     vi.spyOn(api, 'leadVoice').mockReturnValue(new Promise(() => {}));
     show(<QuickLead />);
     await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
-    await screen.findByText('Listening… tap to stop');
-    expect(screen.getByTestId('countdown')).toBeTruthy();
+    await listening();
     await waitFor(() => expect(bars()[14]!.style.transform).toMatch(/^scaleY\(0\.[2-9]|^scaleY\(1/));
-    expect(made).toHaveLength(1);
-    expect(made[0]!.source.connect).toHaveBeenCalled();
+    // One that listens, one for the bars
+    expect(made).toHaveLength(2);
     expect(Number(stage().style.getPropertyValue('--level'))).toBeGreaterThan(0.5);
+    hear(words());
+    expect(await screen.findByText('Hearing you…')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
     // Recognising: a wave across the bars and animated dots, no level meter
     expect(await screen.findByText('Recognising')).toBeTruthy();
     expect(stage().dataset.state).toBe('reading');
-    expect(made[0]!.close).toHaveBeenCalledTimes(1);
-    expect(made[0]!.source.disconnect).toHaveBeenCalled();
+    for (const ctx of made) expect(ctx.close).toHaveBeenCalledTimes(1);
+    expect(track.stop).toHaveBeenCalled();
     expect(bars()[14]!.style.transform).toBe('');
     expect(stage().style.getPropertyValue('--level')).toBe('');
-    expect(screen.queryByTestId('countdown')).toBeNull();
   });
 
   it('lets the audio go on Cancel and when the page closes', async () => {
     show(<QuickLead />);
     await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
-    await screen.findByText('Listening… tap to stop');
-    await waitFor(() => expect(made).toHaveLength(1));
+    await listening();
+    await waitFor(() => expect(made).toHaveLength(2));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel recording' }));
-    expect(made[0]!.close).toHaveBeenCalledTimes(1);
+    for (const ctx of made) expect(ctx.close).toHaveBeenCalledTimes(1);
     expect(stage().dataset.state).toBe('idle');
 
     await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
-    await waitFor(() => expect(made).toHaveLength(2));
+    await waitFor(() => expect(made).toHaveLength(4));
     cleanup();
-    expect(made[1]!.close).toHaveBeenCalledTimes(1);
+    for (const ctx of made) expect(ctx.close).toHaveBeenCalledTimes(1);
   });
 
-  it('asks to speak closer after about three seconds of silence, and stops asking when heard', async () => {
+  it('asks to hold the phone closer for a faint voice, and says when there is no sound at all', async () => {
     show(<QuickLead />);
     await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
-    await screen.findByText('Listening… tap to stop');
-    await waitFor(() => expect(made).toHaveLength(1));
-    now += 2000;
-    await frames();
-    expect(screen.queryByText('Can’t hear you, speak closer')).toBeNull();
-    now += 1500;
-    expect(await screen.findByText('Can’t hear you, speak closer')).toBeTruthy();
-    expect(screen.queryByText(/seconds left/)).toBeNull();
-    loud = 200;
-    await waitFor(() => expect(screen.queryByText('Can’t hear you, speak closer')).toBeNull());
-    expect(screen.getByText(/seconds left/)).toBeTruthy();
+    await listening();
+    expect(screen.getByText('Say the name and mobile number, close to the phone')).toBeTruthy();
+    hear(over(crowd(5, -64, 3), [1.5, talk(3.4, -46)]));
+    expect(await screen.findByText('Hold the phone closer and speak into it')).toBeTruthy();
+    hear(new Float32Array(16_000 * 3));
+    expect(await screen.findByText('No sound from the microphone. Is it muted?')).toBeTruthy();
+    hear(words());
+    expect(await screen.findByText('Hearing you…')).toBeTruthy();
   });
 
-  it('with reduced motion the bars stay still, and silence is still noticed', async () => {
+  it('with reduced motion the bars stay still', async () => {
     reduced = true;
     loud = 200;
     show(<QuickLead />);
     await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
-    await screen.findByText('Listening… tap to stop');
-    await waitFor(() => expect(made).toHaveLength(1));
-    await frames();
+    await listening();
+    await new Promise((r) => setTimeout(r, 60));
     expect(bars().every((b) => b.style.transform === '')).toBe(true);
     expect(stage().style.getPropertyValue('--level')).toBe('');
-    loud = 0;
-    await frames();
-    now += 3500;
-    expect(await screen.findByText('Can’t hear you, speak closer')).toBeTruthy();
+  });
+});
+
+describe('hands-free: people one after another', () => {
+  const answer = (over: object) => ({
+    noteId: 'h1',
+    name: 'Ramesh Patel',
+    phone: '+919876543210',
+    number: '',
+    check: false,
+    heard: 'Maru naam Ramesh Patel chhe',
+    ...over,
+  });
+  const start = async () => {
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
+    await listening();
+  };
+  const card = () => screen.findByRole('form', { name: 'Check and save' });
+
+  beforeEach(() => microphone());
+
+  it('one tap: each person is shown for saving, and after Save the next one is heard', async () => {
+    const voice = vi
+      .spyOn(api, 'leadVoice')
+      .mockResolvedValueOnce(answer({}))
+      .mockResolvedValueOnce(answer({ noteId: 'h2', name: 'Kiran Shah', phone: '+919825012345' }));
+    const save = vi.spyOn(api, 'saveLead').mockResolvedValue({ lead: lead(), duplicate: false });
+    await start();
+    // Gain is off: it would lift distant voices. Every wish can be ignored by a browser.
+    expect(getUserMedia.mock.calls[0]![0].audio).toMatchObject({
+      autoGainControl: { ideal: false },
+      noiseSuppression: { ideal: true },
+      echoCancellation: { ideal: true },
+    });
+    hear(said());
+    await card();
+    // While it is checked nothing is listened to, and the microphone is not asked for again
+    expect(track.enabled).toBe(false);
+    hear(said());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(voice).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved successfully');
+    await listening();
+    expect(track.enabled).toBe(true);
+    expect(track.stop).not.toHaveBeenCalled();
+    hear(said());
+    expect(within(await card()).getByText('Kiran Shah')).toBeTruthy();
+    expect(screen.queryByText('Saved successfully')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Record again' }));
+    await listening();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('a number heard with eleven digits is not cut to ten: it is asked for again', async () => {
+    vi.spyOn(api, 'leadVoice').mockResolvedValue(
+      answer({ phone: null, number: '98765 432101', check: true }),
+    );
+    await start();
+    hear(said());
+    await card();
+    expect(screen.getByText(/“98765 432101” was heard, which is not a ten-digit mobile number/)).toBeTruthy();
+    expect(screen.queryByDisplayValue('98765 43210')).toBeNull();
+  });
+
+  it('a crowd is never sent', async () => {
+    const voice = vi.spyOn(api, 'leadVoice');
+    await start();
+    hear(crowd(20, -38));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(voice).not.toHaveBeenCalled();
+    expect(screen.getByText('Listening… tap to stop')).toBeTruthy();
+  });
+
+  it('a name, then the number: kept, put together and marked to check', async () => {
+    vi.spyOn(api, 'leadVoice')
+      .mockResolvedValueOnce(answer({ phone: null, check: true, heard: 'Ramesh Patel' }))
+      .mockResolvedValueOnce(answer({ noteId: 'h2', name: null, heard: '9876543210' }));
+    const discard = vi.spyOn(api, 'discardLeadVoice').mockResolvedValue({ ok: true });
+    await start();
+    hear(said());
+    expect(await screen.findByText('Now say the mobile number')).toBeTruthy();
+    expect(screen.getByText('Ramesh Patel')).toBeTruthy();
+    expect(screen.queryByRole('form')).toBeNull();
+    hear(said());
+    const c = await card();
+    expect(within(c).getByText('Ramesh Patel')).toBeTruthy();
+    expect(within(c).getByText('+91 98765 43210')).toBeTruthy();
+    expect(within(c).getByText('Heard: “Ramesh Patel … 9876543210”')).toBeTruthy();
+    expect(within(c).getByText(/were said separately/)).toBeTruthy();
+    expect(discard).toHaveBeenCalledWith('h1');
+  });
+
+  it('two different numbers are shown with a warning', async () => {
+    vi.spyOn(api, 'leadVoice').mockResolvedValue(answer({ check: true, several: ['number'] }));
+    await start();
+    hear(said());
+    expect(within(await card()).getByText(/Two different numbers were heard/)).toBeTruthy();
+  });
+
+  it('too many voice notes: waits and goes on, without losing what was said', async () => {
+    const voice = vi
+      .spyOn(api, 'leadVoice')
+      .mockRejectedValueOnce(new ApiError(429, 'RATE_LIMITED', 'Too many requests.'))
+      .mockResolvedValueOnce(answer({}));
+    await start();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      hear(said());
+      expect(await screen.findByText('Many voice notes just now. One moment…')).toBeTruthy();
+      expect(track.enabled).toBe(false);
+      await act(() => vi.advanceTimersByTimeAsync(21_000));
+      await card();
+      expect(voice).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('only talk nearby, again and again: stops by itself', async () => {
+    vi.spyOn(api, 'leadVoice').mockResolvedValue(
+      answer({ name: null, phone: null, check: true, heard: 'Come this way' }),
+    );
+    vi.spyOn(api, 'discardLeadVoice').mockResolvedValue({ ok: true });
+    await start();
+    for (let i = 0; i < 5; i++) {
+      hear(said());
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    expect(await screen.findByText(/Listening stopped: no name or number/)).toBeTruthy();
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it('a hidden tab, a microphone taken away and Type instead each let the microphone go', async () => {
+    await start();
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByText(/because the page was not in front/)).toBeTruthy();
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    hidden.mockRestore();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
+    await listening();
+    act(() => track.onended?.());
+    expect(await screen.findByText(/taken by another app or call/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
+    await listening();
+    await userEvent.click(screen.getByRole('button', { name: 'Type instead' }));
+    expect(track.stop).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops after a few minutes in which nobody spoke', async () => {
+    await start();
+    act(() => {
+      const quiet = crowd(10, -62, 3);
+      for (let k = 0; k < 18; k++)
+        for (let i = 0; i < quiet.length; i += 2048) port.onmessage?.({ data: quiet.slice(i, i + 2048) });
+    });
+    expect(await screen.findByText(/after a few quiet minutes/)).toBeTruthy();
+    expect(track.stop).toHaveBeenCalled();
+  }, 20_000);
+
+  it('says why when the microphone is blocked', async () => {
+    getUserMedia.mockRejectedValue(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Say the name and number' }));
+    expect(await screen.findByText(/The microphone is blocked/)).toBeTruthy();
+  });
+
+  it('a browser that refuses the wishes still gets a plain microphone', async () => {
+    getUserMedia.mockRejectedValueOnce(Object.assign(new Error('no'), { name: 'OverconstrainedError' }));
+    await start();
+    expect(getUserMedia).toHaveBeenLastCalledWith({ audio: true });
   });
 });
 
@@ -765,7 +988,7 @@ describe('the page of the Quick lead link', () => {
       website: undefined,
     });
     expect(signedIn).not.toHaveBeenCalled();
-    expect(await screen.findByText('Lead saved')).toBeTruthy();
+    expect(await screen.findByText('Saved successfully')).toBeTruthy();
     // × with something typed asks; Discard clears and stays on the page
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Half typed');
     await userEvent.click(screen.getByRole('button', { name: 'Close quick lead' }));
@@ -801,6 +1024,7 @@ describe('the page of the Quick lead link', () => {
     expect(x()).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel recording' })).toBeTruthy();
     // Voice failed, the note kept: the typed form, with ×
+    hear(words());
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
     await screen.findByText('Voice is not available right now, please type.');
     await userEvent.click(x()!);
@@ -872,7 +1096,7 @@ describe('the page of the Quick lead link', () => {
     const me = vi.spyOn(api, 'me');
     vi.spyOn(api, 'quickLink').mockResolvedValue({ organization: 'Patel Expo Team', voice: true });
     const { container } = app(`/q/${LINK.token}`);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Quick lead' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Get a Call Back' })).toBeTruthy();
     expect(api.quickLink).toHaveBeenCalledWith(LINK.token);
     expect(me).not.toHaveBeenCalled();
     expect(screen.getByText('Patel Expo Team')).toBeTruthy();
@@ -887,7 +1111,7 @@ describe('the page of the Quick lead link', () => {
     );
     app(`/q/${LINK.token}`);
     expect(await screen.findByText('This link is no longer active.')).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Quick lead' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Get a Call Back' })).toBeNull();
   });
 
   it('types only, when the server has no voice', () => {
@@ -920,7 +1144,7 @@ describe('/leads/new on a device that opened the Quick lead link', () => {
       phoneCheck: false,
     });
     const { container } = app();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Quick lead' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Get a Call Back' })).toBeTruthy();
     expect(screen.getByText('Patel Expo Team')).toBeTruthy();
     expect(container.querySelector('header.top, nav, .backdrop')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
@@ -935,7 +1159,7 @@ describe('/leads/new on a device that opened the Quick lead link', () => {
       expect.objectContaining({ name: 'Nilesh', phone: '98240 98240' }),
     );
     expect(signedIn).not.toHaveBeenCalled();
-    expect(await screen.findByText('Lead saved')).toBeTruthy();
+    expect(await screen.findByText('Saved successfully')).toBeTruthy();
   });
 
   it('forgets this device after asking, then asks to sign in', async () => {
@@ -955,7 +1179,7 @@ describe('/leads/new on a device that opened the Quick lead link', () => {
     );
     expect(forget).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('heading', { name: /Sign in/ })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Quick lead' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Get a Call Back' })).toBeNull();
   });
 
   it('asks to sign in, as before, when the device is not remembered or its link stopped', async () => {
@@ -967,7 +1191,7 @@ describe('/leads/new on a device that opened the Quick lead link', () => {
       vi.spyOn(api, 'quickDevice').mockRejectedValue(err);
       app();
       expect(await screen.findByRole('heading', { name: /Sign in/ })).toBeTruthy();
-      expect(screen.queryByRole('heading', { name: 'Quick lead' })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Get a Call Back' })).toBeNull();
       cleanup();
     }
   });
@@ -976,7 +1200,7 @@ describe('/leads/new on a device that opened the Quick lead link', () => {
     vi.spyOn(api, 'me').mockResolvedValue(ADMIN as UserDto);
     const device = vi.spyOn(api, 'quickDevice');
     app();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Quick lead' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Get a Call Back' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Forget this device' })).toBeNull();
     expect(device).not.toHaveBeenCalled();
     cleanup();

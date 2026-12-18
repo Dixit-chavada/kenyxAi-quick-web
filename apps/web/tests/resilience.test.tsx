@@ -326,7 +326,7 @@ describe('Quick lead after a reload', () => {
     expect(screen.getByText('+91 98765 43210')).toBeTruthy();
     vi.spyOn(api, 'saveLead').mockResolvedValue({ lead: { id: 'l1' }, duplicate: false } as never);
     await userEvent.click(screen.getByRole('button', { name: 'Save lead' }));
-    expect(await screen.findByText('Lead saved')).toBeTruthy();
+    expect(await screen.findByText('Saved successfully')).toBeTruthy();
     expect(readDraft('ql:typed')).toBeUndefined();
   });
 });

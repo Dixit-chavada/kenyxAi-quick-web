@@ -23,6 +23,7 @@ import {
   type Design,
   type IconKey,
   type SiteSection,
+  type TemplateKey,
   type WebsiteSpec,
 } from '@kenyx/shared';
 
@@ -405,4 +406,73 @@ export function noPhotoCases(): QaCase[] {
   }).flat();
 }
 
-export const allCases = (): QaCase[] => [...matrixCases(), ...noPhotoCases(), ...fixtureCases()];
+/** What each trade scene's business says about itself (scenes.tsx, sceneOf). */
+const SCENE_WORDS: Record<string, readonly [name: string, summary: string, template: TemplateKey]> = {
+  machining: ['Prime Works', 'CNC turning and VMC milling job work', 'manufacturing'],
+  wholesale: ['Balaji Traders', 'Wholesale grocery for kirana shops', 'retail'],
+  transport: ['Jay Ambe Transport', 'Goods sent by truck', 'automotive'],
+  dairy: ['Gokul Dairy', 'Milk, curd and ghee', 'general'],
+  clinic: ['Sanjivani', 'A dental clinic for families', 'healthcare'],
+  shop: ['Umiya Gifts', 'A gift and toy shop', 'retail'],
+  neutral: ['Mehta and Sons', 'Accounts and tax', 'professional'],
+};
+
+/**
+ * Every trade scene in every place it can stand: behind a full-bleed hero with a long headline, in the
+ * panel of how work moves, and above the steps. A page of its own for each, as a page shows one scene.
+ */
+export function sceneCases(): QaCase[] {
+  return Object.entries(SCENE_WORDS).map(([name, [business_name, summary, template_key]], v) => {
+    const f = { fact_ids: [] };
+    const page = (slug: string, sections: SiteSection[]) => ({
+      slug,
+      nav_label: slug,
+      seo_title: slug,
+      seo_description: 'Layout QA',
+      sections,
+    });
+    const full = (headline: string): SiteSection => ({
+      type: 'hero',
+      eyebrow: 'Serving the families and businesses of Rajkot district',
+      headline,
+      subheadline:
+        'We answer every call ourselves, explain the work before it starts and keep to what we agreed, for new customers and for those who have come to us for years.',
+      image_key: 'hero_main',
+      ...f,
+    });
+    const spec = websiteSpecSchema.parse({
+      schema_version: 1,
+      business_name,
+      theme: { template_key, palette: 'primary', hero_layout: 'full' },
+      contact: { phone: '+919800000001' },
+      images: { hero_main: { alt: 'Hero' } },
+      design: { ...designFor(v % SERVICE_STYLES.length), hero: 'full', fonts: pick(FONT_PAIRS, v) },
+      profile: { summary, area: 'Rajkot' },
+      pages: [
+        page('home', [
+          full(
+            'Dependable craftsmanship, straightforward communication and neighbourhood responsibility for everyone',
+          ),
+        ]),
+        page('work', [
+          {
+            type: 'ops',
+            kind: pick(OPS_KINDS, v),
+            heading: 'How work moves',
+            steps: ['Start', 'Work', 'Check', 'Done'],
+            ...f,
+          },
+        ]),
+        page('steps', [{ type: 'process', heading: 'Step by step', items: items(4, 'short', false), ...f }]),
+      ],
+    });
+    return { name: `scene-${name}`, spec, noImages: true };
+  });
+}
+
+export const allCases = (): QaCase[] => [
+  ...matrixCases(),
+  ...noPhotoCases(),
+  ...sceneCases(),
+  ...fixtureCases(),
+];

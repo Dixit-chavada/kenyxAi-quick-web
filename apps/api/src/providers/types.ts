@@ -5,6 +5,8 @@ export interface AudioInput {
   data: Buffer;
   mimeType: string;
   filename: string;
+  /** What the audio is about, instead of the provider's usual description (a business interview) */
+  about?: string;
 }
 export interface TranscriptPart {
   startMs: number;

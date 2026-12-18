@@ -51,7 +51,7 @@ test('a reload keeps the Leads tab and search, and the name typed in Quick lead'
   await expect(page.getByRole('textbox', { name: 'Mobile number' })).toHaveValue('99887 76655');
   // Saved: the draft is forgotten
   await page.getByRole('button', { name: 'Save lead' }).click();
-  await expect(page.getByText('Lead saved')).toBeVisible();
+  await expect(page.getByText('Saved successfully', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('');
   expect(
     await page.evaluate(() =>
@@ -60,4 +60,34 @@ test('a reload keeps the Leads tab and search, and the name typed in Quick lead'
   ).toEqual([]);
 
   expect(problems).toEqual([]);
+});
+
+test('a page opened by its address starts at the top; a reload and back keep the position', async ({
+  page,
+}) => {
+  await signUp(page, 'Scroll');
+  await page.setViewportSize({ width: 1024, height: 500 });
+  const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+  const open = async (path: string, title: string) => {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  };
+
+  await open('/admin/system', 'System');
+  await page.mouse.move(600, 300);
+  await page.mouse.wheel(0, 90);
+  await expect.poll(scrollY).toBe(90);
+  // The position is written shortly after scrolling stops
+  await page.waitForTimeout(300);
+
+  await page.reload();
+  await expect.poll(scrollY).toBe(90);
+
+  await open('/admin/settings', 'Settings');
+  await page.waitForTimeout(500);
+  expect(await scrollY(), 'another page opens at the top').toBe(0);
+
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'System' })).toBeVisible();
+  await expect.poll(scrollY).toBe(90);
 });

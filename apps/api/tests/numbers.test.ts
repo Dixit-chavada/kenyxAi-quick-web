@@ -13,6 +13,10 @@ describe('spoken numbers become digits', () => {
     ['ડબલ નવ આઠ સાત છ પાંચ ચાર ત્રણ બે એક', '9987654321'],
     ['मेरा नंबर नौ आठ सात छह पांच चार तीन दो एक शून्य है', 'मेरा नंबर 9876543210 है'],
     ['નાઈન એઈટ સેવન સિક્સ ફાઈવ ફોર થ્રી ટુ વન ઝીરો', '9876543210'],
+    // English digits in the spellings of Gujarati and Hindi speech
+    ['Maro number nain et sevan siks faiv for thri tu van ziro chhe', 'Maro number 9876543210 chhe'],
+    ['મારો નંબર નાઇન એઇટ સેવન સિક્સ ફાઇવ ફોર થ્રી ટૂ વન ઝિરો છે', 'મારો નંબર 9876543210 છે'],
+    ['मेरा नंबर नाइन ऐट सेवन सिक्स फ़ाइव डबल फ़ोर थ्री टू वन है', 'मेरा नंबर 9876544321 है'],
     // Digits mixed with spoken digits
     ['98765 four three two one zero', '9876543210'],
   ])('%s', (said, written) => expect(writeNumbers(said)).toBe(written));

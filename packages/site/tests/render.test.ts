@@ -1,7 +1,11 @@
 import {
+  DESIGN_HEROES,
+  FONT_PAIRS,
   HERO_LAYOUTS,
   MOCKUP_KINDS,
   OPS_KINDS,
+  PROCESS_STYLES,
+  SERVICE_STYLES,
   TEMPLATE_KEYS,
   websiteSpecSchema,
   type Design,
@@ -14,6 +18,11 @@ import { isDark } from '../src/templates.ts';
 import { LIVE_CSS } from '../src/live.tsx';
 import { MOCKUP_CSS } from '../src/mockups.tsx';
 import { OPS_CSS } from '../src/ops.tsx';
+import { POLISH_CSS } from '../src/polish-styles.ts';
+import { iconsFor, LABEL_STYLES, polishOf } from '../src/polish.tsx';
+import { CARD_STYLES, FLOW_STYLES, HEAD_STYLES, lookOf, tradeOf } from '../src/trades.tsx';
+import { SCENE_CSS } from '../src/scene-styles.ts';
+import { SCENE_KEYS, sceneOf, type SceneKey } from '../src/scenes.tsx';
 import {
   chooseDesign,
   industryOf,
@@ -73,6 +82,13 @@ const render = (s: WebsiteSpec, extra = {}) =>
     assetUrl: (k) => `/img/${k}.webp`,
     ...extra,
   });
+
+/** Headings without their decorative marker (polish.tsx), which is hidden from assistive technology. */
+const plainHeadings = (html: string) =>
+  html.replace(
+    /<h2><span class="hm" aria-hidden="true">.*?<\/span><span class="hm-l">.*?<\/span><\/span>/g,
+    '<h2>',
+  );
 
 describe('site renderer', () => {
   it('renders one h1, alt text and no script', () => {
@@ -815,7 +831,7 @@ describe('sites made for their business', () => {
     const quote = render(
       page(sections, { design: design({ story: 'quote', points: 'grid', services: 'showcase' }) }),
     );
-    expect(quote).toContain(
+    expect(plainHeadings(quote)).toContain(
       '<div class="story-quote"><h2>A family dairy in Mahisagar</h2><p class="pull">Every product is made at home.</p>',
     );
     expect(quote).toContain('class="points-grid fit cols-3"');
@@ -823,12 +839,12 @@ describe('sites made for their business', () => {
       /<ul class="showcase fit cols-4"><li><div class="art art-v1 art-s1 sc-art" aria-hidden="true"><svg/,
     );
     const panel = render(page(sections, { design: design({ story: 'panel' }) }));
-    expect(panel).toContain(
+    expect(plainHeadings(panel)).toContain(
       '<div class="story-panel"><h2>A family dairy in Mahisagar</h2><div class="prose">',
     );
     // Designs made before these layouts keep the split about section and the checklist
     const before = render(page(sections, { design: design() }));
-    expect(before).toContain('<div class="two"><h2>A family dairy in Mahisagar</h2>');
+    expect(plainHeadings(before)).toContain('<div class="two"><h2>A family dairy in Mahisagar</h2>');
     expect(before).toContain('<ul class="points">');
     for (const process of ['timeline', 'cards', 'list', 'zigzag', 'band'] as const) {
       const html = render(page(sections, { design: design({ process }) }));
@@ -1175,10 +1191,6 @@ describe('layouts that stay readable (the browser checks are in qa/layout.spec.t
     expect(long).not.toContain('b-big');
   });
 
-  it('shows the icon of a row in the number’s place, never both', () => {
-    expect(siteCss()).toContain('.sec .rows li.has-ico::before{display:none}');
-  });
-
   it('lets a marquee glide only when its row is longer than its column, and keeps it still otherwise', () => {
     expect(marqueeClass(['PHP', 'Laravel', 'React'])).toBe('mq-still');
     // Three long labels glide only in a phone-wide column
@@ -1326,7 +1338,7 @@ describe('colours that suit the trade, and art where a photo is missing', () => 
         { assetUrl: () => null },
       );
       expect(html, hero).toMatch(
-        /<div class="art art-v1 art-s1 pic pic-none art-hero[^"]*" aria-hidden="true"><svg class="art-shapes"/,
+        /<div class="scn scn-[a-z]+ pic pic-none[^"]*" aria-hidden="true"><svg viewBox="0 0 480 340"/,
       );
       expect(html).toContain('class="art-badge"');
       expect(html).toMatch(/class="art art-v1 art-s1 sc-art"/);
@@ -1371,5 +1383,341 @@ describe('colours that suit the trade, and art where a photo is missing', () => 
     expect(css).toMatch(/\.art\{[^}]*background:radial-gradient\([^}]*linear-gradient/);
     expect(css).toMatch(/\.art-v2\{--a1:var\(--pop2\)/);
     expect(css).not.toMatch(/\.pic-none::before/);
+  });
+});
+
+describe('the connected look: icons and lines in place of numbers', () => {
+  const base = spec();
+  const design: Design = {
+    palette: 'navy-cyan',
+    hero: 'split',
+    fonts: 'grotesk',
+    motif: 'none',
+    services: 'cards',
+    about: 'left',
+    process: 'timeline',
+    faq: 'boxed',
+    shape: 'soft',
+  };
+  const plain = (title: string) => ({ ...item, title });
+  const list = ['Turning', 'Milling', 'Drilling', 'Grinding', 'Boring'].map(plain);
+  const sections = [
+    base.pages[0]!.sections[0]!,
+    { type: 'services', heading: 'Services', intro: null, items: list, image_key: null, fact_ids: [] },
+    { type: 'services', heading: 'More work', intro: null, items: list, image_key: null, fact_ids: [] },
+    { type: 'products', heading: 'Products', intro: null, items: list, image_key: null, fact_ids: [] },
+    { type: 'process', heading: 'How a job runs', items: list, fact_ids: [] },
+    { type: 'differentiators', heading: 'Why us', items: list, fact_ids: [] },
+    { type: 'industries', heading: 'Who we serve', labels: ['Pump makers', 'Valve makers'], fact_ids: [] },
+    { type: 'technologies', heading: 'Machines', labels: ['Lathes', 'Presses'], fact_ids: [] },
+    { type: 'faq', heading: 'Questions', items: list, fact_ids: [] },
+    { type: 'catalog', heading: 'Parts', intro: null, items: list, fact_ids: [] },
+  ] as WebsiteSpec['pages'][number]['sections'];
+  const site = (over: Partial<WebsiteSpec> = {}) =>
+    spec({ pages: [{ ...base.pages[0]!, sections }], ...over });
+
+  it('numbers no section and no item on any website, in any layout', () => {
+    // The stylesheet: no counters but the sample values of the live panels, and no numbered markers
+    const css = siteCss().replace(LIVE_CSS, '');
+    expect(css).not.toMatch(/counter(?:s|-reset|-increment|-set)?[(:]|decimal/);
+    expect(css).not.toMatch(/content:\s*['"][^'"]*\d/);
+    // The page: every list drops its markers, and none of its text is a number of ours
+    for (const name of [
+      'rows',
+      'cards',
+      'numbered',
+      'tiles',
+      'bento',
+      'showcase',
+      'steps',
+      'points',
+      'points-grid',
+    ])
+      expect(css, name).toMatch(new RegExp(`\\.${name}\\{[^}]*list-style:none`));
+    const designs = [
+      undefined,
+      ...SERVICE_STYLES.flatMap((services, n) =>
+        (['checks', 'grid'] as const).map((points) => ({
+          ...design,
+          services,
+          points,
+          process: PROCESS_STYLES[n % PROCESS_STYLES.length]!,
+          hero: DESIGN_HEROES[n % DESIGN_HEROES.length]!,
+        })),
+      ),
+    ];
+    for (const d of designs) {
+      const html = render(site(d ? { design: d } : {}));
+      const text = html.replace(/<head>.*<\/head>/, '').replace(/<[^>]+>/g, ' ');
+      expect(text, d?.services).not.toMatch(/\d/);
+      expect(html).not.toMatch(/ style=/);
+    }
+  });
+
+  it('marks headings with a hidden icon, so a heading still reads as its own text', () => {
+    const html = render(site());
+    expect(html.match(/<h2><span class="hm" aria-hidden="true">/g)).toHaveLength(sections.length - 1);
+    expect(plainHeadings(html)).toContain('<h2>How a job runs</h2>');
+  });
+
+  it('draws a process as an ordered list of icon nodes joined by lines, in every process style', () => {
+    for (const process of PROCESS_STYLES) {
+      const html = render(site({ design: { ...design, process } }));
+      const flow = /<ol class="steps cols-3">.*?<\/ol>/.exec(html)![0];
+      expect(flow.match(/<span class="st-node" aria-hidden="true"><svg/g), process).toHaveLength(5);
+      expect(flow.match(/<span class="st-flow" aria-hidden="true">/g), process).toHaveLength(5);
+    }
+  });
+
+  it('gives websites of one trade different heading markers, and the same website always the same look', () => {
+    for (const template_key of TEMPLATE_KEYS) {
+      const theme = { ...base.theme, template_key };
+      const heads = DESIGN_HEROES.map((hero) => polishOf(site({ theme, design: { ...design, hero } })).head);
+      expect(new Set(heads).size, template_key).toBe(HEAD_STYLES.length);
+      expect(polishOf(site({ theme }))).toEqual(polishOf(site({ theme })));
+    }
+    // Every finish is in use, and styled
+    const plainWords = about('Mehta and Sons', 'Accounts and tax');
+    const seen = TEMPLATE_KEYS.flatMap((template_key) =>
+      FONT_PAIRS.map((fonts) =>
+        polishOf({
+          ...plainWords,
+          business_name: `Mehta and Sons ${fonts} ${template_key}`,
+          theme: { ...base.theme, template_key },
+          design: { ...design, fonts },
+        }),
+      ),
+    );
+    expect(new Set(seen.map((p) => p.card)).size).toBe(CARD_STYLES.length);
+    expect(new Set(seen.map((p) => p.labels)).size).toBe(LABEL_STYLES.length);
+    for (const k of HEAD_STYLES) expect(POLISH_CSS).toContain(`.hd-${k} `);
+    for (const k of CARD_STYLES) expect(POLISH_CSS).toContain(`.cd-${k} `);
+    for (const k of FLOW_STYLES.slice(1)) expect(POLISH_CSS).toContain(`.fl-${k}{`);
+  });
+
+  /** A website whose own words describe the business, on the neutral template */
+  const about = (business_name: string, summary: string) =>
+    site({
+      business_name,
+      profile: { summary, area: null },
+      theme: { template_key: 'general', palette: 'primary', hero_layout: 'split' },
+      pages: [
+        {
+          ...base.pages[0]!,
+          sections: [{ ...(sections[0] as object), headline: 'Welcome', subheadline: 'In Surat' } as never],
+        },
+      ],
+    });
+
+  it('reads the trade from what the business says, wholesale and machine shops included', () => {
+    expect(tradeOf('Shree Balaji Traders. Wholesale grocery and snacks for shops')).toBe('wholesale');
+    expect(tradeOf('Authorised distributor of soft drinks')).toBe('wholesale');
+    expect(tradeOf('Stockist of electrical goods')).toBe('wholesale');
+    expect(tradeOf('CNC and VMC job work for pump makers')).toBe('machining');
+    expect(tradeOf('Steel fabrication and sheet metal')).toBe('industrial');
+    expect(tradeOf('Jay Ambe Transport. Goods sent by truck')).toBe('transport');
+    // A dairy that mentions wholesale once is still a dairy
+    expect(tradeOf('Gokul Dairy. Milk, curd and ghee, retail and wholesale')).toBe('dairy');
+    expect(tradeOf('Dental clinic with two doctors')).toBe('clinic');
+    expect(tradeOf('Accounts and tax for small firms')).toBeNull();
+  });
+
+  it('gives each trade its own icon and movement, and an unknown one a neutral look', () => {
+    const look = (name: string, summary: string) => {
+      const { icon, flow } = lookOf(about(name, summary));
+      return `${icon} ${flow}`;
+    };
+    expect(look('Balaji Traders', 'Wholesale grocery for shops')).toBe('warehouse crate');
+    expect(look('Prime Works', 'CNC turning and VMC milling')).toBe('lathe cutter');
+    expect(look('Jay Ambe Transport', 'Goods sent by truck')).toBe('truck road');
+    expect(look('Gokul Dairy', 'Milk, curd and ghee')).toBe('droplet drop');
+    expect(look('Suvarna', 'Gold and diamond jewellery')).toBe('gem thread');
+    expect(look('Sanjivani', 'A dental clinic')).toBe('activity care');
+    expect(look('Mehta and Sons', 'Accounts and tax')).toBe('sparkles beam');
+  });
+
+  it('picks icons from the words of an entry as its trade means them, and different ones for neighbours', () => {
+    const plainSite = about('Mehta and Sons', 'Accounts and tax');
+    const of = (s: WebsiteSpec, ...titles: string[]) =>
+      iconsFor(
+        titles.map((title) => ({ title })),
+        s,
+      );
+    expect(of(plainSite, 'Book by phone', 'Pickup at your door', 'On the road')).toEqual([
+      'calendar',
+      'truck',
+      'route',
+    ]);
+    expect(of(plainSite, 'Treatment plan', 'Treatment')).toEqual(['clipboard', 'activity']);
+    expect(new Set(of(plainSite, 'Aaa', 'Bbb', 'Ccc', 'Ddd')).size).toBe(4);
+    // The stages of a wholesale business and of a machine shop
+    const wholesale = about('Balaji Traders', 'Wholesale grocery for shops');
+    expect(
+      of(wholesale, 'Sourced from suppliers', 'Stock in the godown', 'Your order', 'Packing', 'Delivery'),
+    ).toEqual(['factory', 'warehouse', 'clipboard', 'package', 'truck']);
+    const shop = about('Prime Works', 'CNC turning and VMC milling');
+    expect(of(shop, 'Share the drawing', 'CNC turning', 'VMC milling', 'Drilling', 'Inspection')).toEqual([
+      'clipboard',
+      'lathe',
+      'mill',
+      'drill',
+      'caliper',
+    ]);
+    // An icon of its own wins, unless it is a vague one and the trade can draw the title itself
+    expect(iconsFor([{ title: 'Milk', icon: 'gem' }], plainSite)).toEqual(['gem']);
+    expect(iconsFor([{ title: 'Lathe turning', icon: 'settings' }], shop)).toEqual(['lathe']);
+    expect(iconsFor([{ title: 'Lathe turning', icon: 'settings' }], plainSite)).toEqual(['settings']);
+  });
+
+  it('lays a second list of the same kind out differently from the first', () => {
+    const html = render(site({ design: { ...design, services: 'cards' } }));
+    expect(html).toContain('<ul class="cards fit');
+    expect(html).toContain('<ul class="rows">');
+    expect(html).toContain('<ul class="tiles fit');
+  });
+
+  it('moves with transform and opacity only', () => {
+    for (const [, body] of POLISH_CSS.matchAll(/@keyframes [\w-]+\{((?:[^{}]*\{[^{}]*\})+)\}/g))
+      for (const [, rule] of body!.matchAll(/\{([^{}]*)\}/g))
+        for (const property of rule!.split(';').filter(Boolean))
+          expect(property).toMatch(/^(?:transform|opacity):/);
+  });
+});
+
+describe('trade scenes', () => {
+  const hero = {
+    type: 'hero',
+    eyebrow: null,
+    headline: 'Welcome',
+    subheadline: 'In Surat',
+    image_key: 'hero_main',
+    fact_ids: ['f1'],
+  } as never;
+  const steps = {
+    type: 'process',
+    heading: 'How it goes',
+    items: [
+      { title: 'First', description: 'We start.', fact_ids: ['f1'] },
+      { title: 'Then', description: 'We finish.', fact_ids: ['f1'] },
+    ],
+    fact_ids: ['f1'],
+  } as never;
+  const ops = (kind: string) =>
+    ({
+      type: 'ops',
+      kind,
+      heading: 'How work moves',
+      steps: ['Start', 'Work', 'Done'],
+      fact_ids: ['f1'],
+    }) as never;
+  const about = (
+    business_name: string,
+    summary: string,
+    template_key: WebsiteSpec['theme']['template_key'] = 'general',
+    rest: WebsiteSpec['pages'][number]['sections'] = [],
+  ) => {
+    const s = spec();
+    return {
+      ...s,
+      business_name,
+      profile: { summary, area: null },
+      theme: { ...s.theme, template_key },
+      pages: [{ ...s.pages[0]!, sections: [hero, ...rest] }],
+    } as WebsiteSpec;
+  };
+  const businesses: [SceneKey, WebsiteSpec][] = [
+    ['machining', about('Prime Works', 'CNC turning and VMC milling job work')],
+    ['wholesale', about('Balaji Traders', 'Wholesale grocery for kirana shops', 'retail')],
+    ['transport', about('Jay Ambe Transport', 'Goods sent by truck')],
+    ['dairy', about('Gokul Dairy', 'Milk, curd and ghee')],
+    ['clinic', about('Sanjivani', 'A dental clinic for families')],
+    ['shop', about('Umiya Gifts', 'A gift and toy shop', 'retail')],
+    ['neutral', about('Mehta and Sons', 'Accounts and tax')],
+  ];
+  const scenes = (html: string) => [...html.matchAll(/<div class="scn scn-([a-z]+)/g)].map((m) => m[1]);
+  /** The scene's own markup, up to the end of its drawing */
+  const drawing = (html: string) => {
+    const from = html.indexOf('<div class="scn ');
+    let depth = 0;
+    for (const m of html.slice(from).matchAll(/<(\/?)svg\b/g)) {
+      depth += m[1] ? -1 : 1;
+      if (!depth) return html.slice(from, from + m.index);
+    }
+    return '';
+  };
+
+  it('shows each trade its own scene, and the neutral one whenever the trade is not certain', () => {
+    expect(businesses.map(([key]) => key).sort()).toEqual([...SCENE_KEYS].sort());
+    for (const [key, s] of businesses) {
+      expect(sceneOf(s), key).toBe(key);
+      expect(scenes(render(s, { assetUrl: () => null })), key).toEqual([key]);
+    }
+    // Known trades without a scene of their own, and words that do not settle it
+    for (const s of [
+      about('Suvarna Jewellers', 'Gold and diamond jewellery from our showroom', 'retail'),
+      about('Shiv Restaurant', 'Gujarati thali and sweets', 'hospitality'),
+      about('Om Fabrication', 'Steel gates and sheet metal welding', 'manufacturing'),
+      about('Green Farm', 'Seeds and plants', 'agriculture'),
+      about('Codenest', 'Billing software for shops and stores', 'technology'),
+      about('Vidya Classes', 'Coaching for students', 'education'),
+    ])
+      expect(sceneOf(s), s.business_name).toBe('neutral');
+    // A template alone never decides: these say nothing about the trade it stands for
+    for (const key of TEMPLATE_KEYS)
+      expect(sceneOf(about('Patel and Co', 'Serving Surat', key)), key).toBe('neutral');
+  });
+
+  it('stands once on a page, where no photo is: the hero, else the panel of work, else the steps', () => {
+    const s = about('Jay Ambe Transport', 'Goods sent by truck', 'general', [steps, ops('route')]);
+    const noPhoto = render(s, { assetUrl: () => null });
+    expect(scenes(noPhoto)).toHaveLength(1);
+    expect(noPhoto.indexOf('class="scn ')).toBeLessThan(noPhoto.indexOf('How it goes</h2>'));
+    expect(noPhoto).toContain('class="ops-route"');
+
+    const photo = render(s, { assetUrl: (k: string) => `/img/${k}` });
+    expect(scenes(photo)).toHaveLength(1);
+    expect(photo).toContain('<div class="ops-with"><div class="scn scn-transport"');
+    // It takes the place of the panel's small drawing, and stays inside the labelled illustration
+    expect(photo).not.toContain('class="ops-route"');
+    expect(photo).toContain('<span class="ops-tag">Illustration</span>');
+
+    const band = render(about('Jay Ambe Transport', 'Goods sent by truck', 'general', [steps]), {
+      assetUrl: (k: string) => `/img/${k}`,
+    });
+    expect(band).toMatch(/<div class="scn-band"><div class="scn scn-transport"/);
+    expect(band).toContain('<span class="ops-tag">Illustration</span>');
+    expect(
+      scenes(render(about('A', 'Goods sent by truck'), { assetUrl: (k: string) => `/img/${k}` })),
+    ).toEqual([]);
+  });
+
+  it('is a drawing without words, figures, links or scripts, hidden from screen readers and small', () => {
+    for (const [key, s] of businesses) {
+      const svg = drawing(render(s, { assetUrl: () => null }));
+      expect(svg.length, key).toBeGreaterThan(2000);
+      expect(svg.length, key).toBeLessThan(22_000);
+      expect(svg, key).toMatch(/^<div class="scn [^>]*aria-hidden="true">/);
+      expect(svg.replace(/<[^>]*>/g, '').trim(), key).toBe('');
+      expect(svg, key).not.toMatch(/<(?:text|title|image|script|style|a|animate)\b|\sstyle=|href=/);
+      const ids = [...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+      expect(new Set(ids).size, key).toBe(ids.length);
+      for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g)) expect(ids, key).toContain(id);
+    }
+  });
+
+  it('stands still for reduced motion, and otherwise moves with transform and opacity only', () => {
+    const still = SCENE_CSS.replace(/@media \(prefers-reduced-motion:no-preference\)\{[\s\S]*?\n\}\n?/g, '');
+    expect(still).not.toMatch(/animation|transition|@keyframes/);
+    const frames = [...SCENE_CSS.matchAll(/@keyframes ([\w-]+)\{((?:[^{}]*\{[^{}]*\})+)\}/g)];
+    expect(frames.length).toBeGreaterThan(30);
+    for (const [, , body] of frames)
+      for (const [, rule] of body!.matchAll(/\{([^{}]*)\}/g))
+        for (const property of rule!.split(';').filter(Boolean))
+          expect(property).toMatch(/^(?:transform|opacity|animation-timing-function):/);
+    // Every movement that is named exists
+    const names = new Set(frames.map((m) => m[1]));
+    for (const [, name] of SCENE_CSS.matchAll(/animation(?:-name)?:(sc-[\w-]+)/g))
+      expect(names).toContain(name);
+    expect(siteCss()).toContain(SCENE_CSS);
   });
 });

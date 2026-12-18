@@ -1237,6 +1237,20 @@ dialog::backdrop {
   background: var(--blue);
   transition: height 100ms linear;
 }
+/* Where it is noisy, a hint takes the place of the sound display; the row keeps its size */
+.sound-hint:not(:empty) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-height: 28px;
+  margin-left: auto;
+  font-size: 0.75rem;
+  line-height: 14px;
+  text-align: right;
+  color: #7a4b00;
+}
+.sound:has(+ .sound-hint:not(:empty)) {
+  display: none;
+}
 /* The first line keeps one height in every state of the box */
 .recorder > input.bare,
 .live,
@@ -5133,39 +5147,87 @@ dialog.team-dialog {
   border-radius: 16px;
   font-size: 1.125rem;
 }
-/* After a save: a small note at the top of the card, between the corners (× stays free) */
-.ql-toast-slot {
+/* After a save: a small confirmation, green, or amber when the number was saved before. On the
+   microphone card it takes the place of the example; on the typed form it sits in the room above the
+   first field, beside ×. It never takes a tap, and nothing moves when it comes or goes */
+.ql-saved-slot {
   position: absolute;
   z-index: 2;
-  top: var(--s3);
-  left: 50%;
-  transform: translateX(-50%);
+  top: 6px;
+  left: var(--s3);
+  right: calc(var(--s2) + var(--tap) + var(--s1));
+  display: grid;
+  justify-items: center;
   pointer-events: none;
 }
-.ql-toast {
+.ql-saved {
   display: flex;
   justify-self: center;
   align-items: center;
   gap: var(--s2);
-  margin: 0;
-  padding: var(--s1) var(--s3);
-  border: 1px solid #bfe6d0;
-  border-radius: var(--r-full);
+  max-width: 100%;
+  padding: 5px var(--s4) 5px 10px;
+  border: 1px solid #a5dcbf;
+  border-radius: 14px;
   background: var(--ok-soft);
   color: var(--ok);
-  font-size: var(--t-sm);
-  font-weight: 700;
-  white-space: nowrap;
+  text-align: left;
   box-shadow: var(--shadow);
-  animation: rise var(--slow) var(--ease);
+  animation: ql-card-in 0.28s ease-out both;
 }
-.ql-toast svg {
+.ql-voice-text .ql-saved {
+  margin-bottom: var(--s2);
+}
+.ql-saved-check {
   flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ok);
+  color: #fff;
+  animation: ql-check-pop 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
 }
-.ql-toast.again {
-  border-color: #f1dc9a;
+.ql-saved-check path {
+  stroke-dasharray: 24;
+  animation: ql-check-draw 0.35s ease-out 0.25s both;
+}
+@keyframes ql-check-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+.ql-saved-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.ql-saved-text strong,
+.ql-voice-text .ql-saved-text strong {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.ql-saved-text small {
+  font-size: 0.8125rem;
+}
+.ql-saved.again {
+  border-color: #ecd48a;
   background: var(--wait-soft);
   color: var(--wait);
+}
+.ql-saved.again .ql-saved-check {
+  background: var(--wait);
+}
+/* The same words for screen readers: always on the page, so they are read once, whatever is shown */
+.ql-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .lead-avatar {
   flex: none;
@@ -5572,28 +5634,6 @@ dialog.team-dialog {
   transform: scale(calc(1.16 + var(--level, 0) * 0.8));
   opacity: calc(0.08 + var(--level, 0) * 0.35);
 }
-/* The seconds left, as a ring around the microphone */
-.ql-countdown {
-  position: absolute;
-  inset: 6px;
-  width: calc(100% - 12px);
-  height: calc(100% - 12px);
-  transform: rotate(-90deg);
-  pointer-events: none;
-  z-index: 2;
-}
-.ql-countdown circle {
-  fill: none;
-  stroke-width: 3.5;
-  stroke-linecap: round;
-}
-.ql-countdown .track {
-  stroke: rgb(229 41 60 / 0.14);
-}
-.ql-countdown .left {
-  stroke: #e5293c;
-  transition: stroke-dashoffset 0.3s linear;
-}
 /* The waveform: rounded bars, low and calm at rest, the voice while listening */
 .ql-bars {
   display: flex;
@@ -5669,6 +5709,27 @@ dialog.team-dialog {
 .ql-quiet {
   color: var(--wait);
   font-weight: 600;
+}
+.ql-hearing {
+  color: var(--blue-deep);
+  font-weight: 600;
+}
+/* Heard so far, while the other part is still to be said */
+.ql-kept {
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  gap: var(--s1);
+  max-width: 100%;
+  padding: 4px 12px;
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
+  color: var(--blue-deep);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.ql-kept svg {
+  flex: none;
 }
 .ql-voice-text {
   display: grid;
@@ -5774,9 +5835,6 @@ dialog.team-dialog {
   .ql-ripple {
     display: none;
   }
-  .ql-countdown .left {
-    transition: none;
-  }
   .ql-stage .ql-big-mic:not(:disabled),
   .ql-stage .ql-bars > span,
   .ql-dots i,
@@ -5801,6 +5859,21 @@ dialog.team-dialog {
 }
 .ql-heard-field > :is(.ql-label, .ql-number, .ql-edit) {
   grid-column: 1 / -1;
+}
+/* On a phone "Edit" stands beside the label, so the number has the whole row: one line, easy to check */
+@media (max-width: 480px) {
+  .ql-heard-field > .ql-label:has(~ .ql-fix) {
+    grid-column: 1;
+  }
+  .ql-heard-field > .ql-fix {
+    grid-area: 1 / 2;
+  }
+  .ql-heard-field > .ql-big {
+    grid-column: 1 / -1;
+  }
+}
+.ql-heard-field > .ql-tel {
+  white-space: nowrap;
 }
 .ql-label {
   color: var(--muted);
@@ -5906,6 +5979,10 @@ dialog.team-dialog {
   }
   .ql-stage {
     --mic: 116px;
+  }
+  /* The text at rest takes more lines on a phone */
+  .ql-voice-text {
+    min-height: 9.75rem;
   }
 }
 /* The voice note of a lead: ▶ as in the Meetings list, and what was heard on demand */

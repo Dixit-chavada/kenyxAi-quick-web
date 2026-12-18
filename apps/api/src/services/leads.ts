@@ -24,6 +24,7 @@ import * as t from '../db/schema.ts';
 import { AppError, badRequest, conflict, notFound } from '../errors.ts';
 import { toLatin } from '../providers/latin.ts';
 import { typed } from '../providers/typed.ts';
+import { withRetry } from '../retry.ts';
 
 // Quick lead capture: a business owner's name and mobile number, saved in seconds when every
 // recorder is busy. Audit entries never contain the name or the number.
@@ -715,24 +716,40 @@ const VOICE_UNAVAILABLE = (noteId?: string) =>
     noteId ? { noteId } : undefined,
   );
 
-/** The longest voice note accepted, in seconds (the app stops at 15) */
+/** The longest voice note accepted, in seconds (the page ends one at 22) */
 export const VOICE_MAX_SECONDS = 30;
 
-const NAME_SYSTEM = `You read a short voice note. In it, a team member at a trade fair says the name and the mobile number of a business owner who wants to be called back. The speech is Gujarati, Hindi, English or a mix, transcribed automatically.
+/** Told to speech-to-text instead of the description of a meeting */
+const VOICE_ABOUT =
+  'One visitor at a busy trade fair says their own name and ten-digit Indian mobile number, in Gujarati, Hindi or English, often mixed. Other people may be talking in the background.';
+
+const NAME_SYSTEM = `You read a short voice note. In it, a person at a crowded trade fair says a name and a mobile number, to be called back: a visitor giving their own, or a team member saying a visitor's. The speech is Gujarati, Hindi, English or a mix, transcribed automatically. Words of other people talking nearby may be mixed in.
+Take the name of the person whose details are being given: said with "my name is", "maru naam", "mera naam", "I am", or right before or after the mobile number. Ignore people who are only talked about, called or greeted in the chatter around it.
+Set several to true only when two or more different people each give their own name or number in the note; then return the name that belongs to the first mobile number. Otherwise set it to false.
 Return the person's name in English letters, spelled the way it is commonly written in India (for example "Ramesh Patel"), in Title Case.
-Only a person's name: never a business name, a place or a number. Never guess. If no person's name is said, return null.`;
-const nameAnswer = z.object({ name: z.string().nullable() });
+Only a person's name: never a business name ("company name is Shiv Industries" gives none), a place or a number. A note that only describes a business, or is ordinary talk, has no name to return. Never guess. If no person's name is said, return null.`;
+const nameAnswer = z.object({ name: z.string().nullable(), several: z.boolean().optional() });
 
 /** Words around a name that are not part of it */
 const NOT_NAME =
   /^(che|chhe|chu|chhu|hai|hu|hun|main|mai|and|ane|aur|number|mobile|phone|no|is|my|maru|maro|mera|mere|naam|nam|name|mane|mujhe|kehte|kahte|bolte|call|me|this|i|am|ji|sir|ok|okay|hello|namaste|haan)$/i;
+
+/** A name with one of these words is a business, not a person */
+const BUSINESS =
+  /\b(?:industr(?:y|ies)|enterprises?|traders|trading|company|corporation|pvt|ltd|limited|llp|engineering|textiles?|jewellers|electronics|agency|agencies|stores?|mart|solutions|technologies|infotech)\b/i;
 
 /**
  * The name when the model cannot be asked: after "my name is", "maru naam", "mera naam", "naam",
  * "I am"; or the one to three words said before the number ("Ramesh Patel 98765 43210").
  */
 export function nameByPattern(latin: string): string | null {
-  const text = latin.replace(/[^\p{L}\p{M}\d\s]/gu, ' ');
+  const text = latin
+    .replace(/[^\p{L}\p{M}\d\s]/gu, ' ')
+    // "Company name is …", "dukan nu naam …": the name of a business
+    .replace(
+      /\b(?:company|business|firm|shop|factory|store|dukan|dukaan)\s*(?:nu|ka|no|ni|ki|s)?\s+(?:name|naam|nam)\b.*/i,
+      ' ',
+    );
   const take = (words: string[]) => {
     const kept: string[] = [];
     for (const w of words) {
@@ -740,7 +757,8 @@ export function nameByPattern(latin: string): string | null {
       kept.push(w);
       if (kept.length === 3) break;
     }
-    return cleanName(kept.join(' ')) || null;
+    const name = cleanName(kept.join(' '));
+    return name && !BUSINESS.test(name) ? name : null;
   };
   const after = /\b(?:name\s+is|naam|nam|name|i\s+am|hu|main)\s+(.*)$/i.exec(text);
   if (after) {
@@ -756,7 +774,20 @@ export function nameByPattern(latin: string): string | null {
 /** "98765 4321" for digits heard that are not a complete number */
 const grouped = (digits: string) => (digits.length > 5 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : digits);
 
-const AUDIO_FILES: Record<string, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'mp4' };
+const AUDIO_FILES: Record<string, string> = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'mp4',
+  'audio/wav': 'wav',
+};
+
+/** Speech-to-text may repeat its own instructions for a clip without clear words: nobody said that. */
+const ABOUT_WORDS = new Set(VOICE_ABOUT.toLowerCase().match(/\p{L}+/gu));
+const isEcho = (transcript: string) => {
+  const words = transcript.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const told = words.filter((w) => ABOUT_WORDS.has(w)).length;
+  return words.length >= 8 && !/\d/.test(transcript) && told >= words.length * 0.9;
+};
 
 /**
  * A voice note heard as a name and a number, to fill the form for a person to confirm. The audio is
@@ -815,14 +846,20 @@ export async function leadFromVoice(
       stt,
       { tenantId: actor.tenantId, operation: 'transcribe_lead' },
       () =>
-        stt.transcribe({
-          data: audio.data,
-          mimeType: audio.mimeType,
-          filename: `lead.${AUDIO_FILES[kind] ?? 'webm'}`,
-        }),
+        // Once more when it was only busy: the person is standing there
+        withRetry(
+          () =>
+            stt.transcribe({
+              data: audio.data,
+              mimeType: audio.mimeType,
+              filename: `lead.${AUDIO_FILES[kind] ?? 'webm'}`,
+              about: VOICE_ABOUT,
+            }),
+          2,
+        ),
       () => ({ audioSeconds: seconds }),
     );
-    transcript = result.text.trim();
+    transcript = isEcho(result.text) ? '' : result.text.trim();
   } catch (err) {
     ctx.log.warn({ err }, 'voice lead could not be transcribed');
     throw VOICE_UNAVAILABLE(noteId);
@@ -830,10 +867,13 @@ export async function leadFromVoice(
   const latin = typed(transcript);
   // Read from what was said, and again from the same in English letters ("નવ" → "nav" is read both ways).
   const said = recognizeMobile(transcript);
-  const number = said.phone ? said : recognizeMobile(latin);
+  // Ten digits or more that are no mobile number stay as they are: reading again must not shorten them.
+  const number = said.phone || said.digits.length >= 10 ? said : recognizeMobile(latin);
   const best = number.phone || number.digits.length >= said.digits.length ? number : said;
 
   let name: string | null = null;
+  let asked = false;
+  const several: ('name' | 'number')[] = best.phone && best.check ? ['number'] : [];
   const text = ctx.providers.text;
   if (text && transcript) {
     const answer = await within(
@@ -852,11 +892,15 @@ export async function leadFromVoice(
         (r) => ({ usage: r.usage }),
       ),
     );
+    asked = !!answer;
     const given = answer?.output.name?.trim();
+    if (given && answer?.output.several) several.push('name');
     if (given) name = (await nameInLatin(ctx, actor.tenantId, given)) || null;
     if (name && hasIndianScript(name)) name = cleanName(typed(name)) || null;
   }
-  name ??= nameByPattern(latin);
+  if (name && BUSINESS.test(name)) name = null;
+  // Only when the model could not be asked: when it found no name, a few words are not one
+  if (!asked) name = nameByPattern(latin);
   const heard = latin.slice(0, 300);
   await ctx.db.tenant(actor.tenantId, (tx) =>
     tx.update(t.leadVoiceNotes).set({ heardText: heard }).where(eq(t.leadVoiceNotes.id, noteId)),
@@ -868,5 +912,6 @@ export async function leadFromVoice(
     number: best.phone ? '' : grouped(best.digits),
     check: best.check,
     heard,
+    ...(several.length && { several }),
   };
 }

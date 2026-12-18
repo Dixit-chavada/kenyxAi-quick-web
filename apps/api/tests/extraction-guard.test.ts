@@ -35,6 +35,41 @@ const raw = (
 const nameFlags = (r: ReturnType<typeof validateExtraction>) =>
   r.flags.filter((f) => f.field === 'business_name');
 
+describe('other voices around the interview', () => {
+  const OWNER = 'Maru naam Paresh Bhatt chhe, number nain et tu faiv ziro nain et tu faiv ziro.';
+  const heard = (text: string) => {
+    const r = raw('Navkar Plastics', 'Navkar Plastics');
+    r.business.products_services = [];
+    r.owner.contact_number = {
+      value: '9825098250',
+      quote: 'nain et tu faiv ziro nain et tu faiv ziro',
+      confidence: 'high',
+    };
+    const record = validateExtraction(r, `${text} Amari company Navkar Plastics.`, 'IN', true);
+    return { ...record, contactFlags: record.flags.filter((f) => f.code === 'CHECK_CONTACT') };
+  };
+  it('reads a number said in English digits with a local spelling', () => {
+    expect(heard(OWNER).contactNormalized).toBe('+919825098250');
+  });
+  it('a second mobile number is for a person to check, and never replaces the owner’s', () => {
+    const two = heard(`Number lakho 81285 57306. ${OWNER}`);
+    expect(two.contactNormalized).toBe('+919825098250');
+    expect(two.contactFlags.map((f) => f.message).join()).toContain('+91 81285 57306');
+    // The same number said twice is one number
+    expect(
+      heard(`98250 98250. ${OWNER}`)
+        .contactFlags.map((f) => f.message)
+        .join(),
+    ).not.toContain('Another');
+  });
+  it('tells the model whom to listen to', () => {
+    expect(EXTRACTION_SYSTEM).toMatch(
+      /Never take a name, a number, a business, a product, a place or a need from them/,
+    );
+    expect(EXTRACTION_SYSTEM).toMatch(/counts like the owner's own words/);
+  });
+});
+
 describe('a business name the owner corrected while speaking', () => {
   it('recognises two names joined into one', () => {
     expect(looksLikeTwoNames('Balaji Namkeen and Balaji Wafers and Namkeens')).toBe(true);

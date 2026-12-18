@@ -31,7 +31,7 @@ const familyNoTrade = (): OwnerExtraction => {
     },
   };
 };
-/** FAMILY as extract-v7 is asked to read it: what the words show, with the words that show it. */
+/** FAMILY as the extraction prompt is asked to read it: what the words show, with the words that show it. */
 const familyInferred = (): OwnerExtraction => {
   const e = familyNoTrade();
   return {
@@ -58,8 +58,8 @@ describe('what a website needs', () => {
     expect(missingDetails({ ...none, description: 'Makes gears' })).toEqual([]);
   });
 
-  it('extract-v7 asks the model to read the trade from clues, never to invent names or numbers', () => {
-    expect(EXTRACTION_PROMPT_VERSION).toBe('extract-v7');
+  it('extract-v9 asks the model to read the trade from clues, never to invent names or numbers', () => {
+    expect(EXTRACTION_PROMPT_VERSION).toBe('extract-v9');
     expect(EXTRACTION_SYSTEM).toMatch(/use every such clue/);
     expect(EXTRACTION_SYSTEM).toMatch(
       /Never invent a business name, a product name, a number, a place or a price/,

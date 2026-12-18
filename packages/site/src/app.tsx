@@ -298,6 +298,28 @@ const Grid = () => (
   </g>
 );
 
+/** Figures that are never added up over time: rates, prices, shares, averages and levels. */
+const NOT_SUMMED =
+  /%|\b(?:rates?|pric(?:e|es|ing)|mrp|averages?|avg|mean|median|percent(?:age)?|margin|ratio|utili[sz]ation|occupancy|efficiency|temperature|rating|in stock|stock levels?|balance|outstanding)\b|\bper (?:[\d.]+ ?)?(?:kg|kilo|g|gram|quintal|ton(?:ne)?|l|lit(?:re|er)|ml|bag|box|carton|case|tin|pack(?:et)?|piece|pcs?|unit|item|dozen|met(?:re|er)|km|sq ?ft|hour|order|bill|visit|trip|customer|client|patient|student|cow|animal|head|person)\b/i;
+export const isSummed = (title: string, series: string): boolean =>
+  !NOT_SUMMED.test(title) && !NOT_SUMMED.test(series);
+
+const PERIOD =
+  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|w(?:ee)?k? ?\d+)\b/i;
+/**
+ * Whether the last month or week looks only partly over, so comparing it with a full one would
+ * mislead: after steady periods (no step above 30%), every series falls by more than half at once.
+ * An ordinary decline, or a fall in figures that go up and down anyway, is never taken for one.
+ */
+export function endsPartway(labels: string[], series: number[][]): boolean {
+  if (labels.length < 4 || !labels.every((l) => PERIOD.test(l.trim()))) return false;
+  return series.every((values) => {
+    const full = values.slice(0, -1);
+    const steady = full.every((v, i) => v > 0 && (i === 0 || Math.abs(v / full[i - 1]! - 1) <= 0.3));
+    return steady && values.at(-1)! < full.at(-1)! * 0.5;
+  });
+}
+
 function LineChart({ block, span, ctx }: { block: DemoBlock; span: number; ctx: Ctx }) {
   const labels = block.columns;
   const series = block.rows.map((r) => ({ name: r[0]!, values: r.slice(1).map(num) }));
@@ -305,19 +327,29 @@ function LineChart({ block, span, ctx }: { block: DemoBlock; span: number; ctx: 
   const x = (i: number) => (labels.length < 2 ? 50 : (i / (labels.length - 1)) * 100);
   const y = (v: number) => 100 - (v / top) * 100;
   const ids = series.map(() => ctx.uid());
-  const total = series[0]!.values.reduce((a, b) => a + b, 0);
-  const last = series[0]!.values.at(-1) ?? 0;
-  const prev = series[0]!.values.at(-2) ?? last;
+  const first = series[0]!;
+  const summed = isSummed(block.title, first.name);
+  const figure = summed ? first.values.reduce((a, b) => a + b, 0) : (first.values.at(-1) ?? 0);
+  // The change compares full periods: a month that is only partly over is drawn but not compared.
+  const partway =
+    summed &&
+    endsPartway(
+      labels,
+      series.map((s) => s.values),
+    );
+  const full = partway ? first.values.slice(0, -1) : first.values;
+  const last = full.at(-1) ?? 0;
+  const prev = full.at(-2) ?? last;
   const change = prev ? ((last - prev) / prev) * 100 : 0;
   return (
     <Card block={block} span={span} extra={<Legend names={series.map((s) => s.name)} />}>
       <div className="chart-sum">
-        <b>{isMoney(block.title) ? `${ctx.cur} ${fmt(total, ctx.cur)}` : fmt(total, ctx.cur)}</b>
-        <span>{series[0]!.name}, total</span>
+        <b>{isMoney(block.title) ? `${ctx.cur} ${fmt(figure, ctx.cur)}` : fmt(figure, ctx.cur)}</b>
+        <span>{summed ? `${first.name}, total` : `${first.name}, latest`}</span>
         {prev > 0 && (
           <span className={`delta ${change < 0 ? 'down' : 'up'}`}>
             <AppIcon name={change < 0 ? 'down' : 'up'} />
-            {`${change >= 0 ? '+' : ''}${change.toFixed(1)}%`}
+            {`${change >= 0 ? '+' : ''}${change.toFixed(1)}%${partway ? ` in ${labels.at(-2)}` : ''}`}
           </span>
         )}
       </div>

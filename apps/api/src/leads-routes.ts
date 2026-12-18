@@ -43,7 +43,7 @@ const voiceQuery = z.object({
   mimeType: z
     .string()
     .max(100)
-    .regex(/^audio\/(webm|ogg|mp4)(;\s*codecs="?[\w.,-]+"?)?$/, 'This audio format is not supported'),
+    .regex(/^audio\/(webm|ogg|mp4|wav)(;\s*codecs="?[\w.,-]+"?)?$/, 'This audio format is not supported'),
 });
 /** The audio of a voice note, checked before anything is kept */
 function voiceAudio(body: unknown): Buffer {

@@ -15,7 +15,9 @@
  *   show the same label twice in one frame;
  * - flat-fallback: art drawn where a photo is missing that is a plain box: no gradient of at least two
  *   colours, or no shapes and icon;
- * - contrast: text in a section with such art below 4.5:1 against the colour behind it (3:1 for large
+ * - scene: hero text over the drawn scene of the trade, or past the plain ground a full-bleed hero keeps
+ *   for it (its left half; on phones the words stand below the scene);
+ * - contrast: text in a section with such art or scene below 4.5:1 against the colour behind it (3:1 for large
  *   text). The colour behind is the nearest opaque background colour of the text or its ancestors;
  *   gradient layers and overlays above it are not counted.
  */
@@ -261,7 +263,34 @@ export function audit(opts: { only?: 'marquee' } = {}): Issue[] {
     }
     return [255, 255, 255, 1];
   };
-  const withArt = new Set(arts.map((a) => a.closest('section,.page-head')).filter(Boolean));
+  const scenes = [...document.querySelectorAll('.scn')].filter(shown);
+  for (const scene of scenes) {
+    const sec = scene.closest('.hero');
+    const svg = scene.querySelector('svg')?.getBoundingClientRect();
+    if (!svg?.width || !svg.height) {
+      add('scene', scene, 'has no size');
+      continue;
+    }
+    if (!sec) continue;
+    // The 480 x 340 drawing is shown whole in the middle of its frame
+    const scale = Math.min(svg.width / 480, svg.height / 340);
+    const left = svg.left + (svg.width - 480 * scale) / 2;
+    const top = svg.top + (svg.height - 340 * scale) / 2;
+    const beside = sec.classList.contains('hero-full') && vw >= 860;
+    for (const el of leaves) {
+      if (!sec.contains(el)) continue;
+      for (const t of textRects(el)) {
+        const over =
+          t.right > left + 1 &&
+          t.left < left + 480 * scale - 1 &&
+          t.bottom > top + 1 &&
+          t.top < top + 340 * scale - 1;
+        if (over || (beside && t.right > vw / 2))
+          add('scene', el, `text reaches ${Math.round(t.right)}px, drawing from ${Math.round(left)}px`);
+      }
+    }
+  }
+  const withArt = new Set([...arts, ...scenes].map((a) => a.closest('section,.page-head')).filter(Boolean));
   for (const el of leaves) {
     const sec = el.closest('section,.page-head');
     if (!sec || !withArt.has(sec)) continue;

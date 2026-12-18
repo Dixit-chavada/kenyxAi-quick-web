@@ -1,0 +1,39 @@
+import { expect, test } from '@playwright/test';
+import { crowd, over, talk } from '../apps/web/tests/voice.ts';
+import { signUp } from './helpers.ts';
+import { hearing } from './mic.ts';
+
+// A meeting recorded where it is as loud as the people talking: only a hint, in the place of the sound
+// display. The recording goes on, whole, and nothing on the page moves.
+test.use({
+  launchOptions: {
+    args: hearing(
+      over(crowd(20, -22), [1, talk(5, -24, 120)], [8, talk(5, -22, 200)], [15, talk(4, -24, 130)]),
+    ),
+  },
+});
+
+test('asks to hold the phone closer where it is noisy, and goes on recording', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signUp(page, 'Noisy');
+  await page.getByRole('button', { name: 'Start Recording' }).click();
+  const stop = page.getByRole('button', { name: 'Stop Recording' });
+  await expect(stop).toBeVisible();
+  const box = page.getByRole('region', { name: 'Recording' });
+  await expect(page.getByLabel('Live transcript, editable')).toHaveValue(/provisional words/, {
+    timeout: 30_000,
+  });
+  const hint = page.getByText('Noisy here. Hold the phone closer.');
+  await expect(hint).toHaveCount(0);
+  const before = { box: await box.boundingBox(), stop: await stop.boundingBox() };
+  await expect(hint).toBeVisible({ timeout: 30_000 });
+  expect({ box: await box.boundingBox(), stop: await stop.boundingBox() }).toEqual(before);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await hint.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/meeting-noisy-${width}.png` });
+  }
+  await expect(page.getByRole('timer')).toBeVisible();
+  await stop.click();
+  await expect(page.getByRole('region', { name: 'Meeting' })).toBeVisible();
+});

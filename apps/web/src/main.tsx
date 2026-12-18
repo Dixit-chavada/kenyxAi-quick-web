@@ -8,7 +8,7 @@ import { App } from './App.tsx';
 import { GLOW } from './lib/glow.ts';
 import { restoreCache } from './lib/persist.ts';
 import { createQueryClient } from './lib/queryClient.ts';
-import { markRestored } from './lib/restore.ts';
+import { markEntry, markRestored } from './lib/restore.ts';
 import './styles.css';
 import './settings.css';
 import './restore.css';
@@ -18,6 +18,7 @@ const client = createQueryClient();
 // quietly. Shown only once the server says the same account is signed in (App.tsx).
 restoreCache(client);
 markRestored();
+markEntry();
 
 document.documentElement.classList.toggle('glow', GLOW);
 

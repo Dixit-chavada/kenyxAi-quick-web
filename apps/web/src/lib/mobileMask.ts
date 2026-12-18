@@ -14,13 +14,25 @@ const asciiDigits = (s: string) =>
  * else dropped; a leading +91, 0091, 91 (when there are twelve digits) or 0 removed; at most ten kept.
  */
 export function mobileDigits(raw: string): string {
+  return allDigits(raw).slice(0, MOBILE_DIGITS);
+}
+function allDigits(raw: string): string {
   const text = asciiDigits(raw).trim();
   let d = text.replace(/\D/g, '');
   if (text.startsWith('+') && d.startsWith('91')) d = d.slice(2);
   else if (d.startsWith('0091')) d = d.slice(4);
   else if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
   else d = d.replace(/^0+/, '');
-  return d.slice(0, MOBILE_DIGITS);
+  return d;
+}
+
+/**
+ * The digits of a number that was heard. One with more than ten digits is not cut to ten, which could be
+ * somebody else's number: it gives none.
+ */
+export function heardDigits(raw: string): string {
+  const d = allDigits(raw);
+  return d.length > MOBILE_DIGITS ? '' : d;
 }
 
 /** "98765 43210": five digits, a space, the rest */

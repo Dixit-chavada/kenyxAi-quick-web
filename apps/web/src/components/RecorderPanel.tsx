@@ -211,6 +211,10 @@ export function RecorderPanel({
             <span className="sr">Recording…</span>
             <Elapsed since={state.startedAt!} />
             <Sound />
+            {/* Over the sound display, in its place: nothing moves */}
+            <span className="sound-hint" role="status">
+              {state.noisy && 'Noisy here. Hold the phone closer.'}
+            </span>
           </p>
         ) : (
           <p className="terms" id="terms">

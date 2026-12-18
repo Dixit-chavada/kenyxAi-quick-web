@@ -11,13 +11,12 @@ import { FakeRealtime } from '../apps/api/tests/fake-realtime.ts';
 
 class ScriptedStt extends FakeStt {
   override async transcribe(input: AudioInput) {
-    this.text =
-      input.mimeType === 'audio/wav'
+    this.text = input.filename.startsWith('lead.')
+      ? // A quick lead said at the stall
+        'Maru naam Ramesh Patel chhe, mobile number nav aath saat chha paanch chaar tran be ek shunya'
+      : input.mimeType === 'audio/wav'
         ? 'provisional words'
-        : input.filename.startsWith('lead.')
-          ? // A quick lead said at the stall
-            'Maru naam Ramesh Patel chhe, mobile number nav aath saat chha paanch chaar tran be ek shunya'
-          : `${GUJARATI_OWNER}\nNext Business Owner.\n${OWNER_2}`;
+        : `${GUJARATI_OWNER}\nNext Business Owner.\n${OWNER_2}`;
     return super.transcribe(input);
   }
 }

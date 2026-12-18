@@ -127,7 +127,7 @@ it('shows New meeting and the account menu on client pages, but not on Quick lea
   cleanup();
 
   open('/leads/new');
-  await screen.findByRole('heading', { level: 1, name: 'Quick lead' });
+  await screen.findByRole('heading', { level: 1, name: 'Get a Call Back' });
   expect(screen.queryByRole('link', { name: 'New meeting' })).toBeNull();
   expect(screen.getByRole('img', { name: 'KenyxAI' }).closest('a')!.getAttribute('href')).toBe('/');
   expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();

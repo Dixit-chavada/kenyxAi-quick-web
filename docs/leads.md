@@ -25,30 +25,70 @@ meeting** and no account menu; every other client page keeps both.
 ## Voice first
 
 1. Tap the microphone and say the name and number, in Gujarati, Hindi, English or a mix:
-   "Maru naam Ramesh Patel chhe, mobile number nav aath saat chha…". Recording stops by itself after
-   15 seconds.
+   "Maru naam Ramesh Patel chhe, mobile number nav aath saat chha…". One tap is enough for many people
+   in a row: the page notices by itself when somebody close speaks and when they are done (below).
 2. `POST /api/leads/voice` checks the audio (format, size, length up to 30 seconds), stores it privately
    and transcribes it with the speech-to-text service of meetings (`OPENAI_API_KEY`).
 3. The number is read by fixed rules (below). Only the **name** is asked of the text AI
    (`ANTHROPIC_API_KEY`, a one-line task: the name in English letters, or null); a name it gives in
    Gujarati or Devanagari script is written in English letters. Without it the name is taken after
    "my name is / maru naam / mera naam / naam / I am", or from the words before the number.
-4. The page shows the name and the number (`+91 98765 43210`) large. A number that is not a complete
+4. The page shows the name and the number (`+91 98765 43210`) large; listening waits meanwhile. A number that is not a complete
    mobile number is marked **check** and opened for typing. **Edit** fixes either field by typing,
    **Record again** starts over, **Save** saves it. Nothing is saved before Save.
-5. After saving: a short note at the top of the card, "✓ Lead saved" (or "Already saved" for a number
-   saved before), for about three seconds, and the microphone (or the typed form) is ready for the next
-   person. It never shows the name or number, and there is no list of saved leads on the page: the
+5. After saving: a small green confirmation in the card, "Saved successfully · Name and number saved."
+   (amber, "Already saved · This number is already in your leads.", for a number saved before; the
+   Quick lead link never says a number was known), for about four seconds or until the next recording
+   starts, and the page listens for the next person by itself (or the typed form is ready). It never shows the name or number, and there is no list of saved leads on the page: the
    phone may be handed around at an expo. Saved leads are on **Leads**.
 
 What the microphone shows (`components/VoiceViz.tsx`): at rest it breathes, with slow rings spreading
 from it. While listening a waveform of 28 bars and red rings follow the loudness of the microphone
-(Web Audio `AnalyserNode` on the stream being recorded, read each animation frame and let go on stop,
-Cancel and leaving the page; nothing of it is recorded or sent), a ring around the button counts down
-the 15 seconds, and after about three seconds without sound it says "Can’t hear you, speak closer".
-After stop a wave runs across the bars with "Recognising…"; what was heard comes in with a check. With
-reduced motion the bars stay still and there are no rings. Every state keeps the same size, so nothing
-moves.
+(Web Audio `AnalyserNode` on the same stream, read each animation frame and let go on stop, Cancel and
+leaving the page; nothing of it is recorded or sent); the bars are brighter while somebody close is
+heard ("Hearing you…"). After stop a wave runs across the bars with "Recognising…"; what was heard
+comes in with a check. With reduced motion the bars stay still and there are no rings. Every state
+keeps the same size, so nothing moves.
+
+### Listening hands-free (`lib/voiceLead.ts`)
+
+- A clip ends after a pause of 1.6 seconds (longer than between the groups of a number) or after 22
+  seconds, and is recognised while the page goes on listening.
+- Only a name, or only a number: it is shown and kept, and the page asks for the other part. The two
+  are put together only when each was said alone and within 20 seconds, and the card then says "said
+  separately" to be checked. Somebody who says both is always taken alone. Digits are never joined: part
+  of a number is asked for again. A number alone is shown after 8 seconds; a name alone is dropped
+  after 20.
+- Listening waits while something is on the screen to be checked (the track is disabled, the microphone
+  is not asked for again) and goes on after Save, Record again or Discard.
+- Tapping the microphone finishes: what was said so far is recognised. Cancel, ×, Type instead, leaving
+  the page and a hidden tab stop it and let the microphone go. It also stops after 3 minutes in which
+  nobody close spoke, and after 5 clips in a row without a name or number.
+- Notes without a use are removed at once (`DELETE …/voice/:noteId`). The page sends at most 16 voice notes
+  a minute signed in and 8 through the link; past that, or when the server says 429, it says "One
+  moment" and sends the same clip later.
+- Speech of 8 seconds or more without a name or number (somebody describing their business) gives "Please
+  say only your name and mobile number", and listening goes on.
+- What went wrong is said apart: no sound from the microphone, nobody close, nothing clear, words without
+  a name or number, part of a number, the microphone blocked or taken, no connection, voice not
+  available. After a failure voice can be tried again a minute later.
+
+### Only the person close to the phone (`lib/speechGate.ts`)
+
+The microphone is asked for mono, noise suppression, echo cancellation, `voiceIsolation` where it exists,
+and **no automatic gain**: gain lifts distant voices in a quiet gap. A browser that refuses gets
+`audio: true`. The samples stay in the page (`clip-worklet.js`). Every 20 ms the loudness and whether
+the sound has a pitch are measured; the surroundings are a low percentile of the last 8 seconds. A clip
+opens only for a voice at least 7 dB above them, not below −40 dB of full scale, and not much quieter (11 dB)
+than the person heard just before. It is kept open only by sound near that person's own loudness.
+What is sent is a 16 kHz WAV from just before their first word to just after the last, with what is
+between their words turned down and brought to an even loudness. A voice that is there but too faint
+gives "Hold the phone closer". On a microphone that is set low, a clear voice is accepted after about six
+seconds of it. Silence and the crowd are never sent or stored.
+
+No software can tell apart two people who speak equally loud right beside the phone, and in a quiet
+place somebody a metre or two away may be taken when nobody closer has spoken. Two different numbers or
+people in one clip are marked on the card (`several`).
 
 The Mobile number field (typed form and **Edit**) is masked: `+91` is shown fixed in front, only
 digits are taken, shown as `98765 43210`, ten at most. A pasted, filled-in or heard number loses its
@@ -64,7 +104,7 @@ voice note not saved with a lead at once (`DELETE /api/leads/voice/:noteId`). Es
 This is the same signed in, through the link and on a remembered device. When voice is not available,
 the microphone is still shown after ×; tapping it shows the typed form with "Voice is not available
 right now, please type." While listening, **× Cancel** (or Esc) stops the microphone
-and throws the clip away: nothing is sent. **Discard** under what was heard removes that note and
+and throws away what is not on the card yet. **Discard** under what was heard removes that note and
 returns to the microphone.
 
 When speech-to-text is not set up, or fails (for example no credit), the page says "Voice is not
@@ -80,7 +120,12 @@ any time.
   too, and so are Gujarati and Devanagari numerals. Words that are also ordinary words ("be", "do",
   "oh", "sat") count only inside a number. Anything else is kept exactly as heard or typed, with
   `phone_check` set, and is never completed or repaired. Two numbers in one entry are marked for a
-  check as well.
+  check as well; the same number said twice is one number. Digit words that speech recognition wrote as one
+  ("છત્રણ" for "છ ત્રણ") are read inside a number. English digits said inside Gujarati or Hindi are read in every
+  spelling recognition gives them ("નાઇન એઇટ", "नाइन एट", "nain et"); words that are also ordinary ones ("for",
+  "tu", "et") only inside a number. Eleven digits, or ten that are no mobile number, are never cut or
+  repaired: the number is asked for again, and the card says what was heard. The name of a business
+  ("company name is …") is never taken as the person's name.
 - **Name** (`cleanName` in `packages/shared/src/leads.ts`): only letters, spaces, dots, hyphens and
   apostrophes; spaces collapsed; Latin words in Title Case (initials such as "R.K." and "RK" stay).
   A typed name in Gujarati or Devanagari script is written in English letters by the transliteration
@@ -158,7 +203,7 @@ was needed.
 
 | Method and path                      | What                                                                           |
 | ------------------------------------ | ------------------------------------------------------------------------------ |
-| `POST /api/leads/voice?mimeType=…`   | audio body → `{noteId, name, phone, number, check, heard}`; no lead            |
+| `POST /api/leads/voice?mimeType=…`   | audio body → `{noteId, name, phone, number, check, heard, several?}`; no lead  |
 | `POST /api/leads`                    | `{name, phone, event?, source: voice \| typed, noteId?}` → `{lead, duplicate}` |
 | `GET /api/leads?status&search&event` | visible leads, newest first                                                    |
 | `GET /api/leads/summary`             | counts per status, saved today, event names                                    |

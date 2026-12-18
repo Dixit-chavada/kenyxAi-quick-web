@@ -32,6 +32,7 @@ import {
   type Fact,
   type IndustryNotes,
 } from './prompts.ts';
+import { fillMissing, guideFor, guideForPrompt, missingModules, missingNote } from './trade-modules.ts';
 import { addVersion, currentVersion } from './website.ts';
 
 /** Demo software is made only when the owner needs software. */
@@ -412,13 +413,13 @@ export async function generateDemo(run: JobRun, input: DemoInput): Promise<DemoO
     tokens.calls++;
     return result.output;
   };
+  const evidence = input.software.evidence.map((e) => ({ value: e.value, quote: e.quote }));
+  const guide = guideFor(input.facts, evidence);
   const user = demoUser({
     businessName: input.businessName,
     facts: input.facts,
-    need: {
-      need: input.software.need,
-      evidence: input.software.evidence.map((e) => ({ value: e.value, quote: e.quote })),
-    },
+    need: { need: input.software.need, evidence },
+    usual: guideForPrompt(guide),
     currency,
     industry: input.industry,
     stage: input.stage,
@@ -427,8 +428,20 @@ export async function generateDemo(run: JobRun, input: DemoInput): Promise<DemoO
   let built = buildDemoApp(draft, currency);
   const firstProblems = built.problems;
   if (built.problems.length) {
-    draft = await ask(demoRepairUser(user, draft, built.problems));
+    // A module the trade needs is mentioned when the AI is asked again anyway, never a reason to ask.
+    const missing = built.app ? missingModules(built.app, guide).map(missingNote) : [];
+    draft = await ask(demoRepairUser(user, draft, [...built.problems, ...missing]));
     built = buildDemoApp(draft, currency);
+  }
+  // What the trade normally needs and the answer still lacks is added in code while there is room.
+  const notes: string[] = [];
+  if (built.app) {
+    const filled = fillMissing(draft, built.app, guide, input.facts, currency);
+    const complete = buildDemoApp(filled.draft, currency);
+    if (complete.app) {
+      built = complete;
+      notes.push(...filled.notes);
+    }
   }
   if (!built.app) {
     throw new ProviderError(
@@ -453,7 +466,7 @@ export async function generateDemo(run: JobRun, input: DemoInput): Promise<DemoO
         provider: ai.name,
         model: ai.model,
         output,
-        validation: firstProblems,
+        validation: [...firstProblems, ...notes],
       })
       .onConflictDoNothing(),
   );

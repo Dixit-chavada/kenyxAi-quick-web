@@ -1218,10 +1218,10 @@ function screenFirst(pages: { sections: unknown[] }[]) {
   for (let i = pages.length - 1; i > 0; i--) if (!pages[i]!.sections.length) pages.splice(i, 1);
 }
 
-const LOGISTICS =
+export const LOGISTICS =
   /\b(?:logistics?|transport(?:ers?|ation)?|courier|cargo|freight|movers|packers|delivery service)\b/iu;
 const MACHINING = /\b(?:cnc|vmc|machin\w*|lathe|milling|turning|fabricat\w*|engineering works?|job work)\b/iu;
-const FOOD =
+export const FOOD =
   /\b(?:wafers?|namkeens?|snacks?|bakery|dairy|masala|spices?|food processing|flour|oil mill|farsan)\b/iu;
 const OPS_HEADINGS: Record<OpsKind, string> = {
   machining: 'Inside a sample job',

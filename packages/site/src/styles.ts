@@ -2,6 +2,8 @@ import { MARQUEE_STEPS } from './layout.ts';
 import { LIVE_CSS } from './live.tsx';
 import { MOCKUP_CSS } from './mockups.tsx';
 import { OPS_CSS } from './ops.tsx';
+import { POLISH_CSS } from './polish-styles.ts';
+import { SCENE_CSS } from './scene-styles.ts';
 import { themeCss } from './templates.ts';
 
 /*
@@ -168,9 +170,6 @@ a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius
 .alt{--sec-bg:var(--surface);background:radial-gradient(70% 60% at 100% 0%,color-mix(in srgb,var(--pop1) 10%,transparent),transparent 70%),radial-gradient(50% 60% at 0% 100%,color-mix(in srgb,var(--pop2) 9%,transparent),transparent 70%),var(--surface)}
 .alt+.sec:not(.alt):not(.contact){padding-top:clamp(4rem,9vw,7.5rem)}
 .sec h2{max-width:20em}
-main{counter-reset:sec}
-.sec:not(.contact){counter-increment:sec}
-.sec h2::before{content:counter(sec,decimal-leading-zero);content:counter(sec,decimal-leading-zero) / '';display:block;width:fit-content;padding-right:3.25rem;margin-bottom:1.1rem;font:600 .8rem/1 'Anek Latin Variable',system-ui,sans-serif;letter-spacing:.2em;color:var(--accent-ink);background:linear-gradient(90deg,var(--accent),transparent) right center/2.5rem 1px no-repeat;transform-origin:left}
 /* Faint structural columns, as on a drawing board */
 .sec::before,.fx::after{content:'';position:absolute;top:0;bottom:0;left:50%;width:var(--wrapw);translate:-50% 0;pointer-events:none;border-inline:1px solid var(--gl);background:linear-gradient(90deg,transparent calc(25% - 1px),var(--gl) 0 25%,transparent 0 calc(50% - 1px),var(--gl) 0 50%,transparent 0 calc(75% - 1px),var(--gl) 0 75%,transparent 0);display:none}
 .sec>.wrap{position:relative}
@@ -181,23 +180,16 @@ main{counter-reset:sec}
 .two .pic{aspect-ratio:4/3;box-shadow:var(--shadow-lg)}
 .wide{aspect-ratio:21/9;margin-top:2.5rem;box-shadow:var(--shadow)}
 
-.rows{counter-reset:r;list-style:none;padding:0;margin-top:2.75rem;border-top:1px solid var(--line)}
-.rows li{counter-increment:r;position:relative;display:grid;grid-template-columns:2.75rem minmax(0,1fr);gap:.45rem 1rem;padding:1.6rem .25rem;border-bottom:1px solid var(--line)}
-.rows li::before{content:counter(r,decimal-leading-zero);content:counter(r,decimal-leading-zero) / '';grid-row:span 2;font:600 .85rem/2.1 var(--display);color:var(--accent-ink);letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.rows{list-style:none;padding:0;margin-top:2.75rem;border-top:1px solid var(--line)}
+.rows li{position:relative;display:grid;grid-template-columns:2.75rem minmax(0,1fr);gap:.45rem 1rem;padding:1.6rem .25rem;border-bottom:1px solid var(--line)}
 .rows li::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,var(--accent),transparent 70%);transform:scaleX(0);transform-origin:left}
 .rows h3,.rows p{grid-column:2}
 .rows p,.cards p,.steps p,.points p{color:var(--muted);max-width:42em}
 
-.cards{counter-reset:c;list-style:none;padding:0;margin-top:2.75rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:1.25rem}
-.cards li{counter-increment:c;position:relative;overflow:hidden;isolation:isolate;display:grid;gap:.65rem;align-content:start;padding:1.75rem 1.75rem 2rem;border-radius:calc(var(--radius) + 4px);background:var(--bg);border:1px solid color-mix(in srgb,var(--line) 80%,transparent);box-shadow:0 1px 2px color-mix(in srgb,var(--deep) 5%,transparent)}
-.cards li::before{content:counter(c,decimal-leading-zero);content:counter(c,decimal-leading-zero) / '';display:grid;place-items:center;width:2.6rem;height:2.6rem;margin-bottom:.65rem;border-radius:var(--badge-radius);background:color-mix(in srgb,var(--accent) 11%,transparent);color:var(--accent-ink);font:600 .85rem/1 var(--display);font-variant-numeric:tabular-nums}
+.cards{list-style:none;padding:0;margin-top:2.75rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:1.25rem}
+.cards li{position:relative;overflow:hidden;isolation:isolate;display:grid;gap:.65rem;align-content:start;padding:1.75rem 1.75rem 2rem;border-radius:calc(var(--radius) + 4px);background:var(--bg);border:1px solid color-mix(in srgb,var(--line) 80%,transparent);box-shadow:0 1px 2px color-mix(in srgb,var(--deep) 5%,transparent)}
 .cards li::after{content:'';position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,var(--accent),var(--accent-2));transform:scaleX(0);transform-origin:left}
 
-.steps{counter-reset:s;list-style:none;padding:0;margin-top:3rem;display:grid;gap:2.25rem}
-.steps li{counter-increment:s;position:relative;display:grid;gap:.5rem;align-content:start;padding-left:4.25rem;min-height:3rem}
-.steps li::before{content:counter(s);content:counter(s) / '';position:absolute;left:0;top:-.2rem;z-index:1;display:grid;place-items:center;width:3rem;height:3rem;border-radius:var(--badge-radius);background:var(--sec-bg);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent-ink);font:var(--weight) 1.15rem/1 var(--display);box-shadow:0 0 0 6px var(--sec-bg),0 0 24px -4px var(--glow)}
-.steps li::after{content:'';position:absolute;left:1.5rem;top:3.1rem;bottom:-2.1rem;width:1px;background:linear-gradient(var(--accent),var(--line))}
-.steps li:last-child::after{display:none}
 
 .points{list-style:none;padding:0;display:grid;gap:.75rem}
 .points li{position:relative;display:grid;gap:.35rem;padding:1.15rem 1.25rem 1.25rem 3.85rem;border-radius:calc(var(--radius) + 2px);border:1px solid transparent}
@@ -231,7 +223,6 @@ main{counter-reset:sec}
 .contact{isolation:isolate;overflow:hidden;background:var(--deep);color:var(--on-deep);--gl:color-mix(in srgb,var(--on-deep) 7%,transparent);--pc:color-mix(in srgb,var(--on-deep) 8%,transparent);--pd:color-mix(in srgb,var(--on-deep) 16%,transparent);--glow:color-mix(in srgb,var(--accent) 42%,transparent);--glow-2:color-mix(in srgb,var(--accent) 22%,transparent);--line:color-mix(in srgb,var(--on-deep) 20%,transparent)}
 .contact .wrap{display:grid;gap:1.4rem;justify-items:center;text-align:center}
 .contact h2{font-size:clamp(2rem,1.3rem + 3vw,3.75rem);max-width:18em}
-.contact h2::before{display:none}
 .contact p{max-width:38em;font-size:1.2rem;color:color-mix(in srgb,var(--on-deep) 86%,var(--deep))}
 .contact .btn{margin-top:.6rem;padding:1.05rem 1.9rem;font-size:1.08rem}
 .contact .btn:focus-visible{outline-color:var(--on-deep)}
@@ -283,7 +274,6 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 /* Icon badges on items */
 .ico{display:grid;place-items:center;flex:none;width:2.9rem;height:2.9rem;border-radius:var(--badge-radius);background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 17%,transparent),color-mix(in srgb,var(--accent) 6%,transparent));border:1px solid color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent-ink)}
 .ico svg{width:1.45rem;height:1.45rem}
-.cards li.has-ico::before,.rows li.has-ico::before{display:none}
 .cards .ico{margin-bottom:.65rem}
 .rows .ico{grid-row:span 2;width:2.5rem;height:2.5rem}
 .rows .ico svg{width:1.25rem;height:1.25rem}
@@ -304,12 +294,11 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .b-art{display:none}
 
 /* Design variants. A design sets classes on <body>: pr-* (process), fq-* (questions), and the
-   list class of services (rows, cards, numbered, tiles); colours, fonts and shapes come from
+   list class of services (rows, cards, numbered, tiles); the process styles and the connected look
+   are in polish-styles.ts; colours, fonts and shapes come from
    custom properties in the theme CSS. */
-.numbered{counter-reset:n;list-style:none;padding:0;margin-top:2.75rem;display:grid;gap:1.25rem}
-.numbered li{counter-increment:n;display:grid;grid-template-columns:auto minmax(0,1fr);gap:.35rem 1.25rem;padding:1.6rem 1.5rem;border-radius:calc(var(--radius) + 6px)}
-.numbered li::before{content:counter(n,decimal-leading-zero);content:counter(n,decimal-leading-zero) / '';grid-row:span 3;font:var(--weight) clamp(2.2rem,1.6rem + 2vw,3.4rem)/.9 var(--display);letter-spacing:-.04em;background:linear-gradient(160deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent}
-.numbered li.has-ico::before{content:none}
+.numbered{list-style:none;padding:0;margin-top:2.75rem;display:grid;gap:1.25rem}
+.numbered li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.35rem 1.25rem;padding:1.6rem 1.5rem;border-radius:calc(var(--radius) + 6px)}
 .numbered .ico{grid-row:span 3}
 .numbered p{color:var(--muted)}
 .numbered h3,.numbered p{grid-column:2}
@@ -317,13 +306,6 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .tiles li{display:grid;gap:.55rem;align-content:start;padding:1.6rem;background:var(--sec-bg)}
 .tiles .ico{margin-bottom:.5rem}
 .tiles p{color:var(--muted);font-size:.98rem}
-.pr-cards .steps li{padding:1.5rem 1.5rem 1.6rem;border:1px solid var(--line);border-radius:calc(var(--radius) + 4px);background:color-mix(in srgb,var(--bg) 60%,transparent)}
-.pr-cards .steps li::before{position:static;margin-bottom:.75rem;box-shadow:none}
-.pr-cards .steps li::after{display:none}
-.pr-list .steps{grid-template-columns:minmax(0,1fr);max-width:48rem;gap:0}
-.pr-list .steps li{padding:1.4rem 0 1.4rem 4.25rem;border-top:1px solid var(--line)}
-.pr-list .steps li::before{top:1.2rem}
-.pr-list .steps li::after{display:none}
 .fq-lines .sec .faq{gap:0;border-top:1px solid var(--line)}
 .fq-lines .sec .faq details{border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;box-shadow:none}
 .fq-lines .faq summary{padding-inline:0}
@@ -373,7 +355,6 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 .cta-band .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1.5rem 3rem}
 .cta-band .cta-copy{display:grid;gap:.6rem;max-width:44rem}
 .cta-band h2{font-size:clamp(1.6rem,1.2rem + 1.6vw,2.5rem)}
-.cta-band h2::before{display:none}
 .cta-band p{color:color-mix(in srgb,var(--on-deep) 86%,var(--deep));font-size:1.1rem}
 .cta-band .btn:focus-visible{outline-color:var(--on-deep)}
 .cta-band .motif{opacity:.6;-webkit-mask-image:linear-gradient(90deg,transparent 0 55%,#000 85%);mask-image:linear-gradient(90deg,transparent 0 55%,#000 85%)}
@@ -391,12 +372,9 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 /* Pictures: larger radius, a thin ring, a soft tint and a darker foot */
 .two .pic,.media-pic,.gallery .pic,.collage .pic{border-radius:calc(var(--radius) + 10px);box-shadow:0 0 0 1px color-mix(in srgb,var(--line) 70%,transparent),var(--shadow-lg)}
 .two .pic:not(.pic-none)::after,.media-pic:not(.pic-none)::after,.gallery .pic::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(to top,color-mix(in srgb,var(--deep) 32%,transparent),transparent 45%),linear-gradient(135deg,color-mix(in srgb,var(--accent) 12%,transparent),transparent 40%)}
-/* Rows are stacked wide panels: number badge, large title, description beside it */
+/* Rows are stacked wide panels: icon badge, large title, description beside it */
 .sec .rows{border-top:0;display:grid;gap:.9rem}
 .sec .rows li{padding:1.5rem 1.6rem;border-radius:calc(var(--radius) + 6px);align-items:center}
-.sec .rows li::before{display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:var(--badge-radius);background:color-mix(in srgb,var(--accent) 12%,transparent);line-height:1}
-/* A row with an icon shows the icon in the number's place, never both */
-.sec .rows li.has-ico::before{display:none}
 .sec .rows h3{font-size:clamp(1.15rem,1.05rem + .5vw,1.45rem)}
 
 /* Questions and answers */
@@ -458,8 +436,6 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
 }
 @media (min-width:640px){
   .fit{--c:min(2,var(--cols))}
-  .steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:2.75rem 2.5rem}
-  .steps li::after{display:none}
 }
 @media (min-width:860px){
   .top .wrap{flex-wrap:nowrap}
@@ -477,17 +453,16 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
   .hero-stacked .copy>.sub{grid-column:2}
   .hero-collage .wrap{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);align-items:center;gap:clamp(3rem,5vw,5rem)}
   .numbered{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .pr-list .steps{grid-template-columns:repeat(2,minmax(0,1fr));max-width:none;column-gap:3rem}
   .two{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(3rem,6vw,5.5rem);align-items:start}
   .two-pic{align-items:center}
   .two-pic.flip>.pic{order:2}
   .media{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:clamp(3rem,5vw,5rem);align-items:start}
   /* Beside a picture the list has about half the page: one card a row until it has room for two, a
-     single column of numbered items, and rows with the description under the title */
+     single column of icon panels, and rows with the description under the title */
   .media .fit{--c:1}
   .media .numbered{grid-template-columns:minmax(0,1fr)}
   .media .rows li{grid-template-columns:2.75rem minmax(0,1fr);gap:.45rem 1rem}
-  .media .rows li::before,.media .rows .ico{grid-row:span 2}
+  .media .rows .ico{grid-row:span 2}
   .media .rows h3,.media .rows p{grid-column:2}
   .media-top{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);align-items:center;column-gap:clamp(3rem,5vw,5rem)}
   .media-top.flip .media-pic{order:-1}
@@ -504,7 +479,7 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
   .chip-lines{right:-1.5rem}
   .sec-differentiators h2,.sec-faq .two>h2,.sec-about .two:not(.two-pic)>h2{position:sticky;top:7rem;align-self:start}
   .rows li{grid-template-columns:4rem minmax(0,1fr) minmax(0,1.5fr);gap:.5rem 2.5rem;padding-block:1.9rem}
-  .rows li::before,.rows .ico{grid-row:auto}
+  .rows .ico{grid-row:auto}
   .rows h3,.rows p{grid-column:auto}
   .gallery{grid-template-columns:repeat(12,minmax(0,1fr))}
   .gallery .pic{grid-column:span 6}
@@ -527,13 +502,6 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
   .bento .b-big{grid-column:span 2;grid-row:span 2;display:flex;flex-direction:column}
   .bento .b-big .b-art{display:grid}
   .bento .b-big>.ico{display:none}
-  /* Steps in rows of at most four, as many as layout.ts gives them; no joining line off a row's end */
-  .steps{grid-template-columns:repeat(var(--cols,4),minmax(0,1fr))}
-  .steps.cols-2 li:nth-child(2n)::after,.steps.cols-3 li:nth-child(3n)::after,.steps.cols-4 li:nth-child(4n)::after{display:none}
-  .steps li{padding:4.5rem 0 0}
-  .steps li::before{top:0}
-  .steps li::after{display:block;left:4rem;right:-1.75rem;top:1.5rem;bottom:auto;width:auto;height:1px;background:linear-gradient(90deg,var(--accent),var(--line))}
-  .steps li:last-child::after{display:none}
 }
 @media (min-width:1440px){
   html{--wrapw:min(100% - 5rem,1280px)}
@@ -556,12 +524,6 @@ body:has(.fab) .foot-base{padding-bottom:4.5rem}
  * for reduced motion.
  */
 const VARIANTS = `
-/* Process: a band of steps in one row, joined by chevrons */
-.pr-band .steps{display:flex;flex-wrap:wrap;gap:1.25rem 2.5rem;margin-top:2.5rem;padding:clamp(1.25rem,3vw,2.25rem);border-radius:calc(var(--radius) + 8px);background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 10%,var(--surface)),color-mix(in srgb,var(--accent) 3%,var(--bg)));border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line))}
-.pr-band .steps li{flex:1 1 13rem;min-width:0;min-height:0;padding:0;display:grid;gap:.45rem;align-content:start}
-.pr-band .steps li::before{position:static;width:2.5rem;height:2.5rem;margin-bottom:.35rem;box-shadow:none;background:var(--bg)}
-.pr-band .steps li::after{content:'';display:block;position:absolute;left:auto;right:-1.6rem;top:.9rem;bottom:auto;width:.6rem;height:.6rem;border:solid var(--accent-ink);border-width:2px 2px 0 0;background:none;transform:rotate(45deg)}
-.pr-band .steps li:last-child::after{display:none}
 
 /* Services: large cards, each with an illustrated header */
 .showcase{list-style:none;padding:0;margin-top:2.75rem}
@@ -580,10 +542,9 @@ const VARIANTS = `
 .story-panel .prose{max-width:none}
 .story-panel .pic{aspect-ratio:4/3;box-shadow:var(--shadow)}
 
-/* Why us: a grid of numbered cards */
-.points-grid{counter-reset:pg;list-style:none;padding:0;margin-top:2.5rem}
-.points-grid li{counter-increment:pg;position:relative;display:grid;gap:.5rem;align-content:start;padding:1.5rem 1.6rem 1.7rem;border-radius:calc(var(--radius) + 6px);border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line));background:linear-gradient(160deg,var(--card-1),var(--card-2));box-shadow:var(--card-shadow)}
-.points-grid li::before{content:counter(pg,decimal-leading-zero);content:counter(pg,decimal-leading-zero) / '';font:var(--weight) clamp(1.9rem,1.5rem + 1.4vw,2.6rem)/1 var(--display);letter-spacing:-.04em;background:linear-gradient(160deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:.35rem}
+/* Why us: a grid of cards */
+.points-grid{list-style:none;padding:0;margin-top:2.5rem}
+.points-grid li{position:relative;display:grid;gap:.5rem;align-content:start;padding:1.5rem 1.6rem 1.7rem;border-radius:calc(var(--radius) + 6px);border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line));background:linear-gradient(160deg,var(--card-1),var(--card-2));box-shadow:var(--card-shadow)}
 .points-grid p{color:var(--muted)}
 .showcase.fit,.points-grid.fit{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--gap)}
 
@@ -607,9 +568,6 @@ const VARIANTS = `
 .foot-contact .foot-area{margin:0}
 
 @media (max-width:639px){
-  .pr-band .steps{flex-direction:column;gap:2rem}
-  .pr-band .steps li{flex-basis:auto}
-  .pr-band .steps li::after{right:auto;left:1rem;top:auto;bottom:-1.25rem;transform:rotate(135deg)}
 }
 @media (max-width:859px){
   /* On phones the copy spans the band: no drawing behind it */
@@ -618,13 +576,6 @@ const VARIANTS = `
   .cta-alt .wrap{flex-direction:row}
 }
 @media (min-width:860px){
-  .pr-zigzag .steps{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem;max-width:64rem;margin-inline:auto}
-  .pr-zigzag .steps::before{content:'';position:absolute;left:50%;top:.5rem;bottom:.5rem;width:1px;background:linear-gradient(var(--accent),var(--line))}
-  .pr-zigzag .steps li{width:calc(50% - 2.5rem);min-height:0;padding:1.35rem 1.5rem 1.5rem 4.6rem;border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line));border-radius:calc(var(--radius) + 4px);background:linear-gradient(160deg,var(--card-1),var(--card-2));box-shadow:var(--card-shadow)}
-  .pr-zigzag .steps li:nth-child(even){justify-self:end}
-  .pr-zigzag .steps li::before{left:1.1rem;top:1.15rem;width:2.6rem;height:2.6rem;box-shadow:none}
-  .pr-zigzag .steps li::after,.pr-zigzag .steps li:last-child::after{display:block;content:'';position:absolute;top:1.95rem;bottom:auto;left:auto;right:-2.9rem;width:.8rem;height:.8rem;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--sec-bg)}
-  .pr-zigzag .steps li:nth-child(even)::after{right:auto;left:-2.9rem}
   .story-quote:not(.two){grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:clamp(3rem,6vw,5rem);align-items:start}
   .story-quote:not(.two)>h2{grid-column:1/-1}
   .story-quote.solo>.pull{grid-column:1/-1}
@@ -634,8 +585,6 @@ const VARIANTS = `
   .foot-grid.c1{grid-template-columns:minmax(0,1fr)}
 }
 @media (min-width:1100px){
-  .pr-band .steps li{padding:0}
-  .pr-band .steps li::before{top:auto}
 }
 @media (prefers-reduced-motion:no-preference){
   .showcase li{transition:transform .35s var(--ease),box-shadow .35s var(--ease)}
@@ -849,7 +798,6 @@ const SCROLL = `
     @keyframes kx-settle{from{transform:scale(1.12)}}
     @keyframes kx-shadow{to{box-shadow:0 12px 30px -22px color-mix(in srgb,var(--deep) 55%,transparent)}}
     .sec h2,.lead,.prose>p,.sec li,.note,.contact p,.contact .btn{animation:kx-rise 1ms var(--ease) both;animation-timeline:view();animation-range:entry 5% entry 90%}
-    .sec h2::before{animation:kx-grow 1ms var(--ease) both;animation-timeline:view();animation-range:entry 40% cover 35%}
     .cards li:nth-child(3n+2),.steps li:nth-child(even),.labels li:nth-child(3n+2){animation-range:entry 15% entry 100%}
     .cards li:nth-child(3n),.labels li:nth-child(3n){animation-range:entry 25% entry 100%}
     .wide,.two .pic,.gallery .pic,.media-pic{animation:kx-reveal 1ms var(--ease) both;animation-timeline:view();animation-range:entry 0% entry 80%}
@@ -909,13 +857,13 @@ const ART = `
 @media (max-width:639px){.art-chip-3{display:none}}
 
 /* Icon badges and label tiles turn through the palette's three colours */
-:is(.cards,.tiles,.bento,.rows,.numbered,.lbl-tiles)>li:nth-child(3n+1){--tint:var(--pop1)}
-:is(.cards,.tiles,.bento,.rows,.numbered,.lbl-tiles)>li:nth-child(3n+2){--tint:var(--pop2)}
-:is(.cards,.tiles,.bento,.rows,.numbered,.lbl-tiles)>li:nth-child(3n){--tint:var(--pop3)}
-:is(.cards,.tiles,.bento,.rows,.numbered,.lbl-tiles)>li .ico{background:linear-gradient(135deg,color-mix(in srgb,var(--tint) 26%,transparent),color-mix(in srgb,var(--tint) 9%,transparent));border-color:color-mix(in srgb,var(--tint) 34%,transparent);color:color-mix(in srgb,var(--tint) 52%,var(--ink))}
+:is(.cards,.tiles,.bento,.rows,.numbered,.points-grid,.lbl-tiles)>li:nth-child(3n+1){--tint:var(--pop1)}
+:is(.cards,.tiles,.bento,.rows,.numbered,.points-grid,.lbl-tiles)>li:nth-child(3n+2){--tint:var(--pop2)}
+:is(.cards,.tiles,.bento,.rows,.numbered,.points-grid,.lbl-tiles)>li:nth-child(3n){--tint:var(--pop3)}
+:is(.cards,.tiles,.bento,.rows,.numbered,.points-grid,.lbl-tiles)>li .ico{background:linear-gradient(135deg,color-mix(in srgb,var(--tint) 26%,transparent),color-mix(in srgb,var(--tint) 9%,transparent));border-color:color-mix(in srgb,var(--tint) 34%,transparent);color:color-mix(in srgb,var(--tint) 52%,var(--ink))}
 .lbl-tiles li::after{width:7rem;height:7rem;background:radial-gradient(circle,color-mix(in srgb,var(--tint) 30%,transparent),transparent 70%)}
 .lbl-tiles li{border-color:color-mix(in srgb,var(--tint) 26%,var(--line));background:linear-gradient(160deg,color-mix(in srgb,var(--surface,var(--bg)) 92%,transparent),color-mix(in srgb,var(--tint) 10%,var(--sec-bg,var(--bg))))}
 `;
 
 export const siteCss = (): string =>
-  `${BASE}\n${VARIANTS}\n${PRODUCTS}\n${ART}\n${LIVE_CSS}\n${MOCKUP_CSS}\n${OPS_CSS}\n${MOTION}\n${SCROLL}\n${themeCss()}`;
+  `${BASE}\n${VARIANTS}\n${PRODUCTS}\n${ART}\n${LIVE_CSS}\n${MOCKUP_CSS}\n${OPS_CSS}\n${POLISH_CSS}\n${SCENE_CSS}\n${MOTION}\n${SCROLL}\n${themeCss()}`;

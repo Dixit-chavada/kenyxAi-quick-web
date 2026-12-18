@@ -1,4 +1,4 @@
-import { asciiDigits } from '@kenyx/shared';
+import { asciiDigits, plainDigits } from '@kenyx/shared';
 
 // Spoken numbers written as digits in the English transcript, without guessing:
 // - a run of spoken digits ("nine eight seven …", "નવ આઠ સાત …", "double nine", mixed with digit
@@ -252,5 +252,5 @@ function joinPhoneGroups(text: string): string {
 
 /** Writes spoken numbers as digits. Running it twice changes nothing more. */
 export function writeNumbers(text: string): string {
-  return joinPhoneGroups(writeCardinals(writeDigitRuns(text)));
+  return joinPhoneGroups(writeCardinals(writeDigitRuns(plainDigits(text))));
 }

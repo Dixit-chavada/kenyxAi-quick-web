@@ -92,6 +92,8 @@ export interface LeadVoiceResult {
   check: boolean;
   /** What was heard, in English letters */
   heard: string;
+  /** Two people may have been heard: two different numbers or names. The person saving decides. */
+  several?: ('name' | 'number')[];
 }
 
 /** The organization's Quick lead link, for administrators: the quick page without signing in */

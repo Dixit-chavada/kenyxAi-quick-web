@@ -7,7 +7,7 @@ import {
   type WebsiteSpec,
 } from '@kenyx/shared';
 import { describe, expect, it } from 'vitest';
-import { compact, isMoney, niceTop, spans, toneOf } from '../src/app.tsx';
+import { compact, endsPartway, isMoney, isSummed, niceTop, spans, toneOf } from '../src/app.tsx';
 import { seriesColors } from '../src/app-styles.ts';
 import {
   APP_CSS,
@@ -308,6 +308,69 @@ describe('demo layout and styles', () => {
     expect(c[0]).toBe('#6366f1');
     expect(c).not.toContain('#8b5cf6');
     expect(new Set(c).size).toBe(6);
+  });
+
+  const line = (title: string, columns: string[], rows: string[][]) =>
+    renderAppPage({
+      spec: spec({ ...app, dashboard: [ALL[0]!, block('line', columns, rows, title)] }),
+      page: 'dashboard',
+      basePath: '',
+    });
+  const MONTHS = ['Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'];
+
+  it('adds up amounts, and shows the latest value of rates, prices, shares and averages', () => {
+    const rate = line('Sugar rate per 50 kg bag', MONTHS, [
+      ['Wholesale rate', '2080', '2090', '2110', '2120', '2140', '2150'],
+    ]);
+    expect(rate).toContain('<b>2,150</b><span>Wholesale rate, latest</span>');
+    expect(rate).not.toContain('12,690');
+    expect(line('Monthly sales, rupees', ['Jan', 'Feb'], [['Sales', '1000', '1100']])).toContain(
+      '<b>₹ 2,100</b><span>Sales, total</span>',
+    );
+    for (const [title, name] of [
+      ['Machine utilisation', 'VMC 1'],
+      ['On-time delivery', 'On time %'],
+      ['Average order value, rupees', 'Value'],
+      ['Milk yield per cow, litres', 'Yield'],
+      ['Ghee', 'Selling price'],
+    ] as const)
+      expect(isSummed(title, name), title).toBe(false);
+    for (const [title, name] of [
+      ['Milk collected per day, litres', 'Cow milk'],
+      ['Orders per month', 'Orders'],
+      ['Corporate sales, rupees', 'Sales'],
+      ['Parts made per week', 'Pieces'],
+    ] as const)
+      expect(isSummed(title, name), title).toBe(true);
+  });
+
+  it('does not compare a month that is only partly over with a full one', () => {
+    const html = line('Monthly billing, rupees', MONTHS, [
+      ['Billing', '520000', '585000', '548000', '612000', '668000', '180000'],
+    ]);
+    expect(html).not.toContain('-73.1%');
+    expect(html).toContain('+9.2% in Jun');
+    // The month itself is still drawn and labelled
+    expect(html).toContain('<title>Jul: Billing 1,80,000</title>');
+  });
+
+  it('keeps ordinary declines as they are', () => {
+    const decline = line('Monthly billing, rupees', MONTHS, [
+      ['Billing', '520000', '585000', '548000', '612000', '668000', '401000'],
+    ]);
+    expect(decline).toContain('-40.0%');
+    const steady = [100, 110, 105, 112];
+    expect(endsPartway(MONTHS.slice(0, 5), [[...steady, 30]])).toBe(true);
+    // One series holds up, figures that jump about anyway, days, and too few points to tell
+    expect(
+      endsPartway(MONTHS.slice(0, 5), [
+        [...steady, 30],
+        [...steady, 108],
+      ]),
+    ).toBe(false);
+    expect(endsPartway(MONTHS.slice(0, 5), [[100, 40, 120, 90, 30]])).toBe(false);
+    expect(endsPartway(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], [[...steady, 30]])).toBe(false);
+    expect(endsPartway(['Jan', 'Feb', 'Mar'], [[100, 110, 30]])).toBe(false);
   });
 
   it('reads statuses and scales', () => {

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { WebsiteSpec } from '@kenyx/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Icon } from './icons.tsx';
+import { polishClass } from './polish.tsx';
 import {
   Accented,
   Backdrop,
@@ -10,6 +11,7 @@ import {
   offerTitles,
   PhoneIcon,
   REGISTRY,
+  sceneSection,
   type SiteContext,
 } from './sections.tsx';
 import { siteCss } from './styles.ts';
@@ -108,6 +110,7 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
   const href = (s: string) => (s === 'home' ? basePath || '/' : `${basePath}/${s}`);
   const site: SiteContext = { spec, assetUrl, href };
   const sections = visibleSections(page.sections, site);
+  site.scene = sceneSection(sections, site);
   const single = spec.pages.length === 1;
   const allLinks = single
     ? sections.flatMap((s, i) =>
@@ -225,7 +228,7 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
           </div>
           <span className="progress" aria-hidden="true" />
         </header>
-        <main id="main">
+        <main id="main" className={polishClass(spec)}>
           {slug !== 'home' && sections[0]?.type !== 'hero' && (
             <div className="page-head">
               <Backdrop site={site} />

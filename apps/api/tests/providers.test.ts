@@ -60,6 +60,17 @@ describe('speech-to-text adapters', () => {
     expect(seen[0]!.body).toContain('name="languages[]"');
   });
 
+  it('OpenAI: told what a clip is about, it is given nothing of the meeting', async () => {
+    answer = () => json({ text: 'ok' });
+    const stt = new OpenAiStt('key', undefined, undefined, base);
+    await stt.transcribe(audio);
+    expect(seen[0]!.body).toContain('A business interview in Gujarati');
+    expect(seen[0]!.body).toContain('name="keywords[]"');
+    await stt.transcribe({ ...audio, about: 'One visitor says a name.' });
+    expect(seen[1]!.body).toContain('One visitor says a name.');
+    expect(seen[1]!.body).not.toMatch(/business interview|keywords|Next Business Owner/);
+  });
+
   it('reports an unexpected answer instead of inventing text', async () => {
     answer = () => json({ something: 'else' });
     await expect(new OpenAiStt('key', undefined, undefined, base).transcribe(audio)).rejects.toMatchObject({

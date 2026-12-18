@@ -20,6 +20,10 @@ const openAiResponse = z.object({
   languages: z.array(z.object({ code: z.string() })).optional(),
 });
 
+/** What recordings are, unless the request says otherwise */
+const INTERVIEW =
+  'A business interview in Gujarati, Hindi and English, often mixed. The interviewer asks for name, contact number, business name and business details, and says "Next Business Owner" between people.';
+
 export class OpenAiStt implements SpeechToTextProvider {
   readonly name = 'openai';
   readonly maxSecondsPerRequest = 600;
@@ -34,11 +38,9 @@ export class OpenAiStt implements SpeechToTextProvider {
     const form = new FormData();
     form.append('model', this.model);
     form.append('file', blob(input.data, bareType(input)), input.filename);
-    form.append(
-      'prompt',
-      'A business interview in Gujarati, Hindi and English, often mixed. The interviewer asks for name, contact number, business name and business details, and says "Next Business Owner" between people.',
-    );
-    form.append('keywords[]', 'Next Business Owner');
+    form.append('prompt', input.about ?? INTERVIEW);
+    // Said between the people of an interview; in anything else it could only be invented
+    if (input.about === undefined) form.append('keywords[]', 'Next Business Owner');
     for (const l of this.languages) form.append('languages[]', l);
     const body = await providerFetch('OpenAI', `${this.baseUrl}/audio/transcriptions`, {
       headers: { Authorization: `Bearer ${this.apiKey}` },

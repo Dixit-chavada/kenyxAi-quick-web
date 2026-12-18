@@ -475,9 +475,12 @@ describe('failures, retries and restarts', () => {
       reason: 'Photos could not be made: the image service has no credit.',
       action: 'Add credit, then make the photos again.',
     });
-    // The page draws art where the photos are missing, never an empty box
+    // The page draws art where the photos are missing, never an empty box. At the top that is a scene of
+    // the trade or the shapes with its icon; the random business id picks the layout of the cards below.
     const html = (await admin.raw('GET', `/api/websites/${site.id}/preview`)).body;
-    expect(html).toContain('class="art-badge"');
+    expect(html).toMatch(
+      /class="(?:scn|art)\b[^"]*\bpic-none\b[^"]*" aria-hidden="true"><svg\b[^>]*>(?:<[a-z]+ [^>]*>){3}/,
+    );
     expect(html).not.toContain('<img');
     const textCalls = h.text.requests.length;
 

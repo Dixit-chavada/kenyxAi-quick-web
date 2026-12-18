@@ -56,6 +56,17 @@ function remember(key: string, y: number) {
 }
 
 /**
+ * Gives a page opened by its address a history key of its own, before the router starts. Without one
+ * the router calls every such page "default", so a page would open scrolled to where another was left.
+ * The browser keeps the key with the entry: a reload, back and forward still find their position.
+ */
+export function markEntry() {
+  const state = history.state as { key?: string } | null;
+  if (state?.key) return;
+  history.replaceState({ ...state, key: Math.random().toString(36).slice(2, 10) }, '');
+}
+
+/**
  * Scrolls to `y` once the page is tall enough (its data may still be on the way), unless the person
  * scrolls first. Returns the stop.
  */

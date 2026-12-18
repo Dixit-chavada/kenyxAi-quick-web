@@ -26,6 +26,28 @@ Fastify, PostgreSQL with Drizzle, and a job queue in PostgreSQL (no Redis to ope
 6. **Approve and publish.** Only reviewers and administrators. A published version stays fixed while a new
    one is prepared.
 
+## Other voices around a meeting
+
+A meeting has two or more people near the microphone, some of them soft or further away, so other voices
+cannot be told apart by loudness without losing the owner's words. Therefore:
+
+- The recording is never cut, filtered or thrown away. The browser's noise suppression reduces noise, not
+  people; automatic gain stays on, and `voiceIsolation`, which may keep only one voice, is not asked for.
+- People nearby are therefore written into the transcript. Telling speech-to-text about them did not help
+  in a trial with synthetic interviews (no bystander left out, phone digits came back as words), so its
+  description of a meeting is unchanged.
+- The separation is made when the text is understood (`extract-v9`): the owner is the person who answers the
+  questions. Nothing is taken from others; announcements and small talk are left out. What a partner,
+  relative or employee of the owner says about the business counts (confidence `medium`), and a second
+  business of the owner goes into the products with its name. Somebody with a business of their own is never
+  mixed in, only noted (`UNASSIGNED`, `MULTIPLE_OWNERS`), as they may be the next owner.
+- While recording, "Noisy here. Hold the phone closer." stands in the place of the sound display when the
+  surroundings are about as loud as the voices (`recorder/surroundings.ts`). It only shows; recording goes on.
+- A contact number is read in every spelling of spoken digits (`plainDigits` in `packages/shared`, shared with
+  quick leads). One that is incomplete or too long is kept as said, without a number to call, and another
+  mobile number in the same section is flagged (`CHECK_CONTACT`). Flags block approval until a person
+  confirms; the draft website is made meanwhile.
+
 ## Products the owner did not name
 
 Owners rarely name every product. When the facts name fewer than ten real products, the content
@@ -48,7 +70,7 @@ half of a catalog's products have a picture.
 
 ## Details nobody said
 
-Extraction (`extract-v7`) reads what the business does from every clue when the owner did not name
+Extraction (`extract-v9`) reads what the business does from every clue when the owner did not name
 the trade (goods, machines, customers, how the work runs), quoted and marked `medium` or `low` like
 any fact; names, products, numbers, places and prices are never made up this way. A website needs
 only what the business sells, makes or does (`missingDetails`: a description, a product or a trade).
@@ -62,14 +84,19 @@ business is skipped; when every section is, the meeting screen says why and offe
 
 ## Demo software
 
-Extraction (`extract-v6`) also reads whether the owner needs software to run the business: quoted
+Extraction (`extract-v9`) also reads whether the owner needs software to run the business: quoted
 evidence, checked against the owner's section like every fact, gives `businesses.software`
-(`need`: `website`, `software` or `both`, default `website`). Only the team sees it, on the business
+(`need`: `website`, `software` or `both`, default `website`). An owner's plain wish for something to
+manage the business with ("management mate website joie chhe") is also read in code
+(`management-need.ts`) and gives `both`, unless they want only a website. Only the team sees it, on the business
 page, where a reviewer can change it. For `software` or `both`, a separate structured call
-(`demo-v2`, operation `demo_app`) starts as soon as the facts are known, runs beside the plan, the
+(`demo-v4`, operation `demo_app`) starts as soon as the facts are known, runs beside the plan, the
 pictures and the copy, is joined into the same website version, and returns a demo admin panel:
 three to six business menus built from fixed blocks (KPIs, line, bar and donut charts, tables,
-status boards, kanban, schedule, timeline, progress, details, forms) with sample data only. Code
+status boards, kanban, schedule, timeline, progress, details, forms) with sample data only. The
+prompt gets the modules such a trade normally needs (`trade-modules.ts`: one list per trade, a
+general one when the trade is unsure), after what the owner asked for; a module the answer still
+lacks is added in code with sample rows while there is room, without another AI call. Code
 fixes the sidebar (Dashboard first, Reports and Settings last), validates every block and stores the
 result as `demo_app` in the website version. A failed demo is a warning; the website is never
 affected. The pages are static HTML with inline SVG charts and one stylesheet

@@ -95,7 +95,7 @@ export interface UsedDesign {
 }
 
 /** FNV-1a: a small, stable hash, so the same business gets the same design on every run. */
-function hash(text: string): number {
+export function hash(text: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);

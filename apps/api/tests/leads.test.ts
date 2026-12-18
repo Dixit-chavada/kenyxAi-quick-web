@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ProviderError } from '../src/errors.ts';
 import type { TransliterationProvider } from '../src/providers/types.ts';
 import { eq } from 'drizzle-orm';
-import { deviceCookie, sweepVoiceNotes } from '../src/services/leads.ts';
+import { deviceCookie, leadFromVoice, nameByPattern, sweepVoiceNotes } from '../src/services/leads.ts';
 import { auditLogs, leadVoiceNotes, quickLeadLinks, users } from '../src/db/schema.ts';
 import { Client, harness, webmAudio, type Harness } from './helpers.ts';
 
@@ -252,6 +252,75 @@ describe('voice note', () => {
     }
   });
 
+  it('marks two different numbers or people; a few words are not a name when the model found none', async () => {
+    const lead = { tenantId: '', userId: '' };
+    const [u] = await h.ctx.db.system.select().from(users).where(eq(users.email, 'op1@leads.example.com'));
+    Object.assign(lead, { tenantId: u!.tenantId, userId: u!.id });
+    const say = (text: string, name: string | null, several = false) => {
+      h.stt.text = text;
+      h.text.intercept = (task) => (task === 'lead_name' ? { name, several } : undefined);
+      return leadFromVoice(h.ctx, lead, { data: audio, mimeType: 'audio/webm' });
+    };
+    const two = await say('Ramesh 98765 43210, please write, Vikram 98250 12345', 'Ramesh', true);
+    expect(two).toMatchObject({ phone: '+919876543210', check: true, several: ['number', 'name'] });
+    // The same number said again is one number
+    const again = await say('Ramesh 98765 43210, yes 98765 43210', 'Ramesh');
+    expect(again).toMatchObject({ check: false });
+    expect(again.several).toBeUndefined();
+    expect(await say('Thank you', null)).toMatchObject({ name: null, phone: null, number: '' });
+    // English digits in Gujarati spelling; the name of a business is not a person's
+    expect(
+      await say(
+        'Company name is Shiv Industries, નંબર નાઇન એઇટ સેવન સિક્સ ફાઇવ ફોર થ્રી ટુ વન ઝીરો',
+        'Shiv Industries',
+      ),
+    ).toMatchObject({ name: null, phone: '+919876543210' });
+    // Eleven digits stay eleven, to be checked
+    expect(await say('Ramesh, નવ આઠ સાત છ પાંચ ચાર ત્રણ બે એક શૂન્ય બે', 'Ramesh')).toMatchObject({
+      phone: null,
+      number: '98765 432102',
+      check: true,
+    });
+    expect(nameByPattern('Company name is Shiv Industries')).toBeNull();
+    expect(nameByPattern('maru naam Ramesh Patel, company nu naam Shiv Industries')).toBe('Ramesh Patel');
+    // Its own instructions repeated by speech-to-text: nobody said them
+    const told = h.stt.calls.at(-1)!.about!;
+    expect(told).toMatch(/trade fair/);
+    expect(await say(told, 'Someone')).toMatchObject({ name: null, heard: '' });
+    h.text.intercept = () => undefined;
+  });
+
+  it('takes the WAV clips of the page, and plays them', async () => {
+    const wav = Buffer.alloc(44 + 32_000);
+    wav.write('RIFF', 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(16_000, 24);
+    wav.writeUInt32LE(32_000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36);
+    wav.writeUInt32LE(32_000, 40);
+    h.stt.text = 'Naam Wav Test, number 9876512399';
+    const [u] = await h.ctx.db.system.select().from(users).where(eq(users.email, 'op2@leads.example.com'));
+    const who = { tenantId: u!.tenantId, userId: u!.id };
+    const heard = await leadFromVoice(h.ctx, who, { data: wav, mimeType: 'audio/wav' });
+    expect(h.stt.calls.at(-1)).toMatchObject({ mimeType: 'audio/wav', filename: 'lead.wav' });
+    const { lead } = await operator2.ok('POST', '/api/leads', {
+      name: heard.name,
+      phone: heard.phone,
+      source: 'voice',
+      noteId: heard.noteId,
+    });
+    expect(lead.audio).toEqual({ durationSeconds: expect.any(Number) });
+    const played = await operator2.raw('GET', `/api/leads/${lead.id}/audio`);
+    expect(played.headers['content-type']).toMatch(/^audio\/wav/);
+    await operator2.ok('DELETE', `/api/leads/${lead.id}`);
+  });
+
   it('writes a name the model gave in Gujarati script in English letters', async () => {
     h.stt.text = 'મારું નામ રમેશ પટેલ છે, 98765 43210';
     h.text.intercept = (task) => (task === 'lead_name' ? { name: 'રમેશ પટેલ' } : undefined);
@@ -307,6 +376,8 @@ describe('voice note', () => {
     try {
       const c = await Client.signUp(bare, 'NoVoice');
       expect(await c.fails('POST', url, audio)).toEqual({ status: 503, code: 'VOICE_UNAVAILABLE' });
+      const wav = '/api/leads/voice?mimeType=audio%2Fwav';
+      expect(await c.fails('POST', wav, audio)).toEqual({ status: 503, code: 'VOICE_UNAVAILABLE' });
       // Not audio at all: refused before anything is kept
       expect(await c.fails('POST', url, Buffer.alloc(2000, 1))).toMatchObject({ status: 400 });
     } finally {

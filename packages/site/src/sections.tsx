@@ -1,12 +1,15 @@
 /** @jsxRuntime automatic */
-import { isProductGroup, type IconKey, type SiteSection, type WebsiteSpec } from '@kenyx/shared';
+import { isProductGroup, type SiteSection, type WebsiteSpec } from '@kenyx/shared';
 import type { ComponentType, ReactNode } from 'react';
 import { Icon } from './icons.tsx';
 import { bentoSpans, columnsFor, marqueeClass } from './layout.ts';
 import { MockupScreen } from './mockups.tsx';
 import { MOTIF_KEYS, Motif, type MotifKey } from './motifs.tsx';
 import { OpsPanel } from './ops.tsx';
+import { Heading, iconsFor, subjectOf } from './polish.tsx';
 import { TEMPLATES } from './templates.ts';
+import { Scene } from './scenes.tsx';
+import { Glyph, type GlyphKey } from './trades.tsx';
 
 export interface SiteContext {
   spec: WebsiteSpec;
@@ -15,7 +18,27 @@ export interface SiteContext {
   href?: (slug: string) => string;
   /** Where the business's offerings are listed, for the hero's second button; set by the page renderer. */
   offers?: { href: string; label: string } | null;
+  /** The one section of the page that shows the trade scene (sceneSection); set by the page renderer. */
+  scene?: SiteSection | null;
 }
+
+/**
+ * Where a page shows the drawn scene of the trade: in its hero when there is no photo for it, else in
+ * its panel of how work moves, else above its steps. Once per page, and never over a photo.
+ */
+export function sceneSection(sections: readonly SiteSection[], site: SiteContext): SiteSection | null {
+  return (
+    sections.find((s) => s.type === 'hero' && !(s.image_key && site.assetUrl(s.image_key))) ??
+    sections.find((s) => s.type === 'ops') ??
+    sections.find((s) => s.type === 'process') ??
+    null
+  );
+}
+
+/** The scene with this website's sign and icons, placed by `className`. */
+const sceneFor = (site: SiteContext, className: string) => (
+  <Scene spec={site.spec} icon={signatureIcon(site)} icons={siteIcons(site)} className={className} />
+);
 /** The section shape whose type covers T (several types can share one shape). */
 type SectionOf<T extends SiteSection['type']> = SiteSection extends infer S
   ? S extends { type: infer U }
@@ -61,11 +84,11 @@ export function Art({
   className = '',
   extra = [],
 }: {
-  icon: IconKey;
+  icon: GlyphKey;
   n?: number;
   className?: string;
   /** Further icons of the business, floating as chips (the hero) */
-  extra?: IconKey[];
+  extra?: GlyphKey[];
 }) {
   return (
     <div className={`art art-v${(n % 3) + 1} art-s${(n % 4) + 1} ${className}`.trim()} aria-hidden="true">
@@ -86,11 +109,11 @@ export function Art({
         ))}
       </svg>
       <span className="art-badge">
-        <Icon name={icon} />
+        <Glyph name={icon} />
       </span>
       {extra.slice(0, 3).map((k, i) => (
         <span key={`${k}-${i}`} className={`art-chip art-chip-${i + 1}`}>
-          <Icon name={k} />
+          <Glyph name={k} />
         </span>
       ))}
     </div>
@@ -98,12 +121,13 @@ export function Art({
 }
 
 /** Every different icon of the business's items, in order, for the hero's art. */
-function siteIcons(site: SiteContext): IconKey[] {
-  const out: IconKey[] = [];
+function siteIcons(site: SiteContext): GlyphKey[] {
+  const out = new Set<GlyphKey>();
   for (const page of site.spec.pages)
     for (const s of page.sections)
-      if ('items' in s) for (const i of s.items) if (i.icon && !out.includes(i.icon)) out.push(i.icon);
-  return out;
+      if ('items' in s && s.items.some((i) => i.icon))
+        for (const k of iconsFor(s.items, site.spec)) out.add(k);
+  return [...out];
 }
 
 /** A missing image becomes art in the site's colours (Art), never a broken picture or an empty box. */
@@ -219,7 +243,7 @@ function HeroSection({ section: s, site, id }: Props<'hero'>) {
     <div className="copy">
       {s.eyebrow ? (
         <p className="eyebrow">
-          <Icon name={signatureIcon(site)} />
+          <Glyph name={signatureIcon(site)} />
           {s.eyebrow}
         </p>
       ) : (
@@ -242,7 +266,14 @@ function HeroSection({ section: s, site, id }: Props<'hero'>) {
       )}
     </div>
   );
-  const picture = <Picture site={site} name={s.image_key ?? ''} eager />;
+  const scene = site.scene === s;
+  const main = (className = '') =>
+    scene ? (
+      sceneFor(site, `pic pic-none ${className}`.trim())
+    ) : (
+      <Picture site={site} name={s.image_key ?? ''} className={className} eager />
+    );
+  const picture = main();
   // Other pictures of the site, tilted behind the main one for depth. Decoration: empty alt text.
   const deck = others.slice(0, 2);
   if (layout === 'stacked') {
@@ -261,12 +292,12 @@ function HeroSection({ section: s, site, id }: Props<'hero'>) {
         <div className="wrap">
           {copy}
           <div className={`collage collage-${Math.min(others.length, 2) + 1}`}>
-            <Picture site={site} name={s.image_key ?? ''} className="c1" eager />
+            {main('c1')}
             {others.slice(0, 2).map((k, i) => (
               <Picture key={k} site={site} name={k} className={`c${i + 2}`} />
             ))}
             <span className="deco chip chip-icon" aria-hidden="true">
-              <Icon name={signatureIcon(site)} />
+              <Glyph name={signatureIcon(site)} />
             </span>
           </div>
         </div>
@@ -301,7 +332,7 @@ function HeroSection({ section: s, site, id }: Props<'hero'>) {
           <span className="deco deco-ring" aria-hidden="true" />
           <div className="halo">{picture}</div>
           <span className="deco chip chip-icon" aria-hidden="true">
-            <Icon name={signatureIcon(site)} />
+            <Glyph name={signatureIcon(site)} />
           </span>
           <span className="deco chip chip-lines" aria-hidden="true">
             <span className="pulse" />
@@ -327,22 +358,16 @@ export function Accented({ text }: { text: string }) {
   );
 }
 
-/** The icon that stands for this business: its first item icon, else its template's. */
-export function signatureIcon(site: SiteContext): IconKey {
-  for (const page of site.spec.pages)
-    for (const s of page.sections) if ('items' in s) for (const i of s.items) if (i.icon) return i.icon;
-  return TEMPLATES[site.spec.theme.template_key].icon;
-}
+/** The icon that stands for this business: its own work's, else its trade's (polish.tsx). */
+export const signatureIcon = (site: SiteContext): GlyphKey => subjectOf(site.spec);
 
-/** Title and description of one item, with its icon badge when it has one. */
-function ItemBody({ item }: { item: { title: string; description: string; icon?: IconKey } }) {
+/** Title and description of one item, with its icon badge. */
+function ItemBody({ item, icon }: { item: { title: string; description: string }; icon: GlyphKey }) {
   return (
     <>
-      {item.icon && (
-        <span className="ico">
-          <Icon name={item.icon} />
-        </span>
-      )}
+      <span className="ico">
+        <Glyph name={icon} />
+      </span>
       <h3>{item.title}</h3>
       <p>{item.description}</p>
     </>
@@ -370,7 +395,7 @@ function AboutSection({ section: s, site, ...frame }: Props<'about'>) {
           <div className={`two two-pic story-quote${aboutRight(site, frame.alternate) ? ' flip' : ''}`}>
             {picture}
             <div className="prose">
-              <h2>{s.heading}</h2>
+              <Heading type="about" text={s.heading} spec={site.spec} />
               <p className="pull">{first}</p>
               {paragraphs(rest)}
             </div>
@@ -380,7 +405,7 @@ function AboutSection({ section: s, site, ...frame }: Props<'about'>) {
     return (
       <Frame {...frame} kind="about">
         <div className={`story-quote${rest.length ? '' : ' solo'}`}>
-          <h2>{s.heading}</h2>
+          <Heading type="about" text={s.heading} spec={site.spec} />
           <p className="pull">{first}</p>
           {rest.length > 0 && <div className="prose">{paragraphs(rest)}</div>}
         </div>
@@ -394,14 +419,14 @@ function AboutSection({ section: s, site, ...frame }: Props<'about'>) {
         {image ? (
           <div className="story-panel has-pic">
             <div className="prose">
-              <h2>{s.heading}</h2>
+              <Heading type="about" text={s.heading} spec={site.spec} />
               {paragraphs(s.paragraphs)}
             </div>
             {picture}
           </div>
         ) : (
           <div className="story-panel">
-            <h2>{s.heading}</h2>
+            <Heading type="about" text={s.heading} spec={site.spec} />
             <div className="prose">{paragraphs(s.paragraphs)}</div>
           </div>
         )}
@@ -414,7 +439,7 @@ function AboutSection({ section: s, site, ...frame }: Props<'about'>) {
           <>
             <Picture site={site} name={s.image_key!} />
             <div className="prose">
-              <h2>{s.heading}</h2>
+              <Heading type="about" text={s.heading} spec={site.spec} />
               {s.paragraphs.map((p) => (
                 <p key={p}>{p}</p>
               ))}
@@ -422,7 +447,7 @@ function AboutSection({ section: s, site, ...frame }: Props<'about'>) {
           </>
         ) : (
           <>
-            <h2>{s.heading}</h2>
+            <Heading type="about" text={s.heading} spec={site.spec} />
             <div className="prose">
               {s.paragraphs.map((p) => (
                 <p key={p}>{p}</p>
@@ -458,13 +483,13 @@ function ItemsSection({
   const uneven =
     Math.max(...lengths) > 160 && Math.max(...lengths) > 2.5 * Math.min(...lengths) ? ' uneven' : '';
   // Large cards, each with an illustrated header that carries its icon (decoration only)
-  const fallback = signatureIcon(site);
+  const icons = iconsFor(s.items, site.spec);
   const items =
     style === 'showcase' ? (
       <ul className={`showcase fit cols-${columnsFor(s.items.length)}${uneven}`}>
         {s.items.map((i, n) => (
           <li key={i.title}>
-            <Art icon={i.icon ?? fallback} n={n} className="sc-art" />
+            <Art icon={icons[n]!} n={n} className="sc-art" />
             <div className="sc-body">
               <h3>{i.title}</h3>
               <p>{i.description}</p>
@@ -475,16 +500,10 @@ function ItemsSection({
     ) : (
       <ul className={grid ? `${style} fit cols-${columnsFor(s.items.length)}${uneven}` : style}>
         {s.items.map((i, n) => (
-          <li
-            key={i.title}
-            className={
-              [i.icon ? 'has-ico' : '', spans?.[n] ? `b-${spans[n]}` : ''].filter(Boolean).join(' ') ||
-              undefined
-            }
-          >
+          <li key={i.title} className={spans?.[n] ? `has-ico b-${spans[n]}` : 'has-ico'}>
             {/* The big bento cell leads with a large drawing of its icon, so it is never a tall empty box */}
-            {spans?.[n] === 'big' && <Art icon={i.icon ?? fallback} n={n} className="b-art" />}
-            <ItemBody item={i} />
+            {spans?.[n] === 'big' && <Art icon={icons[n]!} n={n} className="b-art" />}
+            <ItemBody item={i} icon={icons[n]!} />
           </li>
         ))}
       </ul>
@@ -496,7 +515,7 @@ function ItemsSection({
       <Frame {...frame} kind={s.type}>
         <div className={frame.alternate ? 'media-top flip' : 'media-top'}>
           <div className="media-copy">
-            <h2>{s.heading}</h2>
+            <Heading type={s.type} text={s.heading} spec={site.spec} />
             {s.intro && <p className="lead">{s.intro}</p>}
           </div>
           <Picture site={site} name={s.image_key} className="media-pic" />
@@ -511,7 +530,7 @@ function ItemsSection({
       <Frame {...frame} kind={s.type}>
         <div className={frame.alternate ? 'media flip' : 'media'}>
           <div className="media-side">
-            <h2>{s.heading}</h2>
+            <Heading type={s.type} text={s.heading} spec={site.spec} />
             {s.intro && <p className="lead">{s.intro}</p>}
             <Picture site={site} name={s.image_key} className="media-pic" />
           </div>
@@ -522,8 +541,10 @@ function ItemsSection({
   }
   return (
     <Frame {...frame} kind={s.type}>
-      <h2>{s.heading}</h2>
-      {s.intro && <p className="lead">{s.intro}</p>}
+      <div className="sec-head">
+        <Heading type={s.type} text={s.heading} spec={site.spec} />
+        {s.intro && <p className="lead">{s.intro}</p>}
+      </div>
       {items}
     </Frame>
   );
@@ -593,7 +614,7 @@ function CardActions({ site, item, order }: { site: SiteContext; item: CatalogIt
  * buttons and CSS only, no script. A featured row shows a few cards and links to the page with all.
  */
 function CatalogSection({ section: s, site, id, ...frame }: Props<'catalog'>) {
-  const fallback = signatureIcon(site);
+  const icons = iconsFor(s.items, site.spec);
   // Picture cards when most items have a picture; a lone picture among icon cards looks unfinished.
   // In picture cards, an item whose picture is missing (not made, or failed) shows its icon instead.
   const shown = s.items.filter((i) => available(site, i.image_key ?? null)).length;
@@ -626,7 +647,7 @@ function CatalogSection({ section: s, site, id, ...frame }: Props<'catalog'>) {
           ) : (
             // The colours follow the card's category when there are categories, else its place
             <Art
-              icon={i.icon ?? fallback}
+              icon={icons[n]!}
               n={kind(i) ? kind(i) - 1 : n}
               className={pictures ? 'cat-ico cat-pic' : 'cat-ico'}
             />
@@ -650,8 +671,8 @@ function CatalogSection({ section: s, site, id, ...frame }: Props<'catalog'>) {
   );
   return (
     <Frame {...frame} id={id} kind="catalog">
-      <div className="head-row">
-        <h2>{s.heading}</h2>
+      <div className="sec-head head-row">
+        <Heading type="catalog" text={s.heading} spec={site.spec} />
         {s.intro && <p className="lead">{s.intro}</p>}
       </div>
       {categories.length ? (
@@ -694,33 +715,58 @@ function CatalogSection({ section: s, site, id, ...frame }: Props<'catalog'>) {
   );
 }
 type ListStyle = 'rows' | 'cards' | 'numbered' | 'tiles' | 'bento' | 'showcase';
+/**
+ * A page's second list of the same kind is laid out differently from its first, so a page never repeats
+ * one block. Every style is the partner of exactly one other, so each still meets every kind of content.
+ */
+const PARTNER: Record<ListStyle, ListStyle> = {
+  rows: 'tiles',
+  tiles: 'numbered',
+  numbered: 'cards',
+  cards: 'rows',
+  bento: 'showcase',
+  showcase: 'bento',
+};
+const turned = (style: ListStyle, order = 0) => (order % 2 ? PARTNER[style] : style);
+const listStyle = (site: SiteContext): ListStyle =>
+  site.spec.design?.services ?? TEMPLATES[site.spec.theme.template_key].list;
 const ServicesGrid = (p: Props<'services' | 'products'>) => (
-  <ItemsSection
-    {...p}
-    list={p.site.spec.design?.services ?? TEMPLATES[p.site.spec.theme.template_key].list}
-  />
+  <ItemsSection {...p} list={turned(listStyle(p.site), p.order)} />
 );
-/** Products read best as cards or tiles, whatever list style services use. */
+/** Products read best as cards or tiles, and never in the style the site's services use. */
+const PRODUCT_LIST: Record<ListStyle, ListStyle> = {
+  rows: 'cards',
+  numbered: 'cards',
+  cards: 'tiles',
+  tiles: 'showcase',
+  bento: 'cards',
+  showcase: 'bento',
+};
 const ProductsGrid = (p: Props<'services' | 'products'>) => (
-  <ItemsSection
-    {...p}
-    list={
-      p.site.spec.design?.services === 'tiles' ||
-      p.site.spec.design?.services === 'bento' ||
-      p.site.spec.design?.services === 'showcase'
-        ? p.site.spec.design.services
-        : 'cards'
-    }
-  />
+  <ItemsSection {...p} list={turned(PRODUCT_LIST[listStyle(p.site)], p.order)} />
 );
 
-function ProcessSection({ section: s, site: _site, ...frame }: Props<'process' | 'differentiators' | 'faq'>) {
+/** Steps in order, drawn as a connected flow: the list is ordered, the lines show the way on screen. */
+function ProcessSection({ section: s, site, ...frame }: Props<'process' | 'differentiators' | 'faq'>) {
+  const icons = iconsFor(s.items, site.spec);
   return (
     <Frame {...frame} kind="process">
-      <h2>{s.heading}</h2>
+      <div className="sec-head">
+        <Heading type="process" text={s.heading} spec={site.spec} />
+      </div>
+      {site.scene === s && (
+        <div className="scn-band">
+          {sceneFor(site, '')}
+          <span className="ops-tag">Illustration</span>
+        </div>
+      )}
       <ol className={`steps cols-${columnsFor(s.items.length)}`}>
-        {s.items.map((i) => (
+        {s.items.map((i, n) => (
           <li key={i.title}>
+            <span className="st-node" aria-hidden="true">
+              <Glyph name={icons[n]!} />
+            </span>
+            <span className="st-flow" aria-hidden="true" />
             <h3>{i.title}</h3>
             <p>{i.description}</p>
           </li>
@@ -735,16 +781,20 @@ function DifferentiatorsSection({
   site,
   ...frame
 }: Props<'process' | 'differentiators' | 'faq'>) {
-  // A grid of numbered cards under the heading, instead of a checklist beside it
+  const icons = iconsFor(s.items, site.spec);
+  // Long texts need even widths: narrow cards beside a wide one would leave it half empty
+  const long = s.items.some((i) => i.description.length > 120);
+  // A grid of cards under the heading, the first one leading, instead of a checklist beside it
   if (site.spec.design?.points === 'grid' && s.items.length > 1)
     return (
       <Frame {...frame} kind="differentiators">
-        <h2>{s.heading}</h2>
-        <ul className={`points-grid fit cols-${columnsFor(s.items.length)}`}>
-          {s.items.map((i) => (
+        <div className="sec-head">
+          <Heading type="differentiators" text={s.heading} spec={site.spec} />
+        </div>
+        <ul className={`points-grid fit cols-${columnsFor(s.items.length)}${long ? ' even' : ''}`}>
+          {s.items.map((i, n) => (
             <li key={i.title}>
-              <h3>{i.title}</h3>
-              <p>{i.description}</p>
+              <ItemBody item={i} icon={icons[n]!} />
             </li>
           ))}
         </ul>
@@ -753,7 +803,7 @@ function DifferentiatorsSection({
   return (
     <Frame {...frame} kind="differentiators">
       <div className="two">
-        <h2>{s.heading}</h2>
+        <Heading type="differentiators" text={s.heading} spec={site.spec} />
         <ul className="points">
           {s.items.map((i) => (
             <li key={i.title}>
@@ -768,11 +818,11 @@ function DifferentiatorsSection({
 }
 
 /** Questions and answers as native disclosure widgets: keyboard-accessible, no script needed. */
-function FaqSection({ section: s, site: _site, ...frame }: Props<'faq'>) {
+function FaqSection({ section: s, site, ...frame }: Props<'faq'>) {
   return (
     <Frame {...frame} kind="faq">
       <div className="two">
-        <h2>{s.heading}</h2>
+        <Heading type="faq" text={s.heading} spec={site.spec} />
         <div className="faq">
           {s.items.map((i, n) => (
             <details key={i.title} open={n === 0}>
@@ -790,27 +840,31 @@ function FaqSection({ section: s, site: _site, ...frame }: Props<'faq'>) {
 }
 
 /**
- * Who a business serves, or what it works with: the heading beside a panel of tiles, each with the
- * business's own icon, so a list of two short names still fills the row like a designed block.
+ * Who a business serves, or what it works with: the heading beside a panel of names, each with
+ * an icon that fits it, so a list of two short names still fills the row like a designed block.
  */
 function IndustriesSection({
   section: s,
   site,
   ...frame
 }: Props<'industries' | 'materials' | 'technologies'>) {
-  const icon = signatureIcon(site);
+  const icons = iconsFor(
+    s.labels.map((title) => ({ title })),
+    site.spec,
+    s.type,
+  );
   const few = s.labels.length <= 3;
   return (
     <Frame {...frame} kind={s.type}>
       <div className={few ? 'lbl-split few' : 'lbl-split'}>
         <div className="lbl-head">
-          <h2>{s.heading}</h2>
+          <Heading type={s.type} text={s.heading} spec={site.spec} />
         </div>
         <ul className={`lbl-tiles n${Math.min(s.labels.length, 6)}`}>
-          {s.labels.map((l) => (
+          {s.labels.map((l, n) => (
             <li key={l}>
               <span className="ico" aria-hidden="true">
-                <Icon name={icon} />
+                <Glyph name={icons[n]!} />
               </span>
               <span className="lbl-label">{l}</span>
             </li>
@@ -826,11 +880,11 @@ function IndustriesSection({
  * longer than its column (marqueeClass) does it glide as a marquee; the second copy exists for that
  * loop alone, hidden from assistive technology and never shown while the row stands still.
  */
-function TechnologiesSection({ section: s, site: _site, ...frame }: Props<'technologies'>) {
+function TechnologiesSection({ section: s, site, ...frame }: Props<'technologies'>) {
   return (
     <Frame {...frame} kind="technologies">
-      <div className="head-row">
-        <h2>{s.heading}</h2>
+      <div className="sec-head head-row">
+        <Heading type="technologies" text={s.heading} spec={site.spec} />
       </div>
       <div className={`marquee ${marqueeClass(s.labels)}`}>
         <div className="mq-track">
@@ -854,7 +908,9 @@ function TechnologiesSection({ section: s, site: _site, ...frame }: Props<'techn
 function MockupSection({ section: s, site, ...frame }: Props<'mockup'>) {
   return (
     <Frame {...frame} kind="mockup">
-      <h2>{s.heading}</h2>
+      <div className="sec-head">
+        <Heading type="mockup" text={s.heading} spec={site.spec} />
+      </div>
       <MockupScreen kind={s.kind} rows={s.rows} heading={s.heading} title={site.spec.business_name} />
     </Frame>
   );
@@ -864,8 +920,16 @@ function MockupSection({ section: s, site, ...frame }: Props<'mockup'>) {
 function OpsSection({ section: s, site, ...frame }: Props<'ops'>) {
   return (
     <Frame {...frame} kind="ops">
-      <h2>{s.heading}</h2>
-      <OpsPanel kind={s.kind} steps={s.steps} title={site.spec.business_name} trade={!!s.trade} />
+      <div className="sec-head">
+        <Heading type="ops" text={s.heading} spec={site.spec} />
+      </div>
+      <OpsPanel
+        kind={s.kind}
+        steps={s.steps}
+        title={site.spec.business_name}
+        trade={!!s.trade}
+        scene={site.scene === s ? sceneFor(site, '') : null}
+      />
     </Frame>
   );
 }
@@ -946,7 +1010,9 @@ function GallerySection({ section: s, site, ...frame }: Props<'gallery'>) {
   if (!shown.length) return null;
   return (
     <Frame {...frame} kind="gallery">
-      <h2>{s.heading}</h2>
+      <div className="sec-head">
+        <Heading type="gallery" text={s.heading} spec={site.spec} />
+      </div>
       <div className={`gallery gallery-${shown.length}`}>
         {shown.map((k) => (
           <Picture key={k} site={site} name={k} />
