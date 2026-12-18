@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Confirm, Spinner } from '../components/ui.tsx';
 import { api, ApiError } from '../lib/api.ts';
+import { deviceKeys } from '../lib/deviceLeads.ts';
 import { QuickLead } from './QuickLead.tsx';
 
 /** What a link that does not work says, whatever the reason */
@@ -10,7 +11,8 @@ export const LINK_NOT_ACTIVE = 'This link is no longer active.';
 
 /**
  * The organization's Quick lead link (`/q/<token>`): the quick page without signing in. Nothing of the
- * application around it — no navigation, no account, no leads — only the organization's name.
+ * application around it — no navigation, no account, only the organization's name and the leads this device
+ * saved itself.
  * Opening it remembers this device (an httpOnly cookie), so `/leads/new` works here too.
  */
 export function QuickLeadLink() {
@@ -61,6 +63,7 @@ export function QuickLeadDevice({ otherwise }: { otherwise: ReactNode }) {
     mutationFn: api.forgetQuickDevice,
     onSuccess: () => {
       setAsking(false);
+      deviceKeys.clear();
       queries.removeQueries({ queryKey: QUICK_DEVICE });
       void navigate('/', { replace: true });
     },

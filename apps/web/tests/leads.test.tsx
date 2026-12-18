@@ -115,6 +115,7 @@ const microphone = (works = true) => {
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -124,6 +125,8 @@ beforeEach(() => {
   vi.spyOn(api, 'leadsSummary').mockResolvedValue(SUMMARY);
   vi.spyOn(api, 'features').mockResolvedValue(features(true));
   vi.spyOn(api, 'quickLeadLink').mockResolvedValue(null);
+  vi.spyOn(api, 'latestLeads').mockResolvedValue([]);
+  vi.spyOn(api, 'deviceLeads').mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -170,7 +173,8 @@ describe('the quick page, voice first', () => {
     expect(heard).toHaveBeenCalledWith(expect.any(Blob), 'audio/wav');
     expect(within(card).getByText('Ramesh Patel')).toBeTruthy();
     expect(within(card).getByText('+91 98765 43210')).toBeTruthy();
-    // Nothing is saved before the person says so.
+    // Counted down first; Save does not wait for that
+    expect(within(card).getByText('Saving in 5…')).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
     await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
     expect(save).toHaveBeenCalledWith({
@@ -184,7 +188,7 @@ describe('the quick page, voice first', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Say the name and number' })),
     );
-    // Only that it worked: no list of saved leads, never the name or number, gone after a while
+    // Only that it worked, without the name or number (those are in the list), gone after a while
     const note = screen.getByText('Saved successfully').closest('.ql-saved')!;
     // Read out once: the card itself is for the eyes, the words are in one live region
     expect(note.getAttribute('aria-hidden')).toBe('true');
@@ -194,14 +198,13 @@ describe('the quick page, voice first', () => {
     );
     expect(note.closest('.ql-main')).toBeTruthy();
     expect(note.textContent).toBe('Saved successfullyName and number saved.');
-    expect(screen.queryByRole('region', { name: 'Saved just now' })).toBeNull();
     expect(screen.queryByText('Ramesh Patel', { exact: true })).toBeNull();
     await waitFor(() => expect(screen.queryByText('Saved successfully')).toBeNull(), { timeout: 6000 });
     expect(document.querySelector('.ql-said')?.textContent).toBe('');
     expect(screen.getByText('Tap and say the name and mobile number')).toBeTruthy();
   }, 15_000);
 
-  it('a recording started right after a save clears the confirmation; a failed save shows none', async () => {
+  it('a save that fails is kept and sent again; a recording started right after clears the confirmation', async () => {
     microphone();
     vi.spyOn(api, 'leadVoice').mockResolvedValue({
       noteId: 'n9',
@@ -211,16 +214,17 @@ describe('the quick page, voice first', () => {
       check: false,
       heard: 'Ramesh Patel 9876543210',
     });
-    const save = vi.spyOn(api, 'saveLead').mockRejectedValueOnce(new Error('offline'));
+    const save = vi.spyOn(api, 'saveLead').mockRejectedValueOnce(new Error('broken'));
     show(<QuickLead />);
     await speak();
     await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    await screen.findByRole('alert');
+    expect(await screen.findByText(/1 lead is kept here and saved by itself/)).toBeTruthy();
     expect(document.querySelector('.ql-saved')).toBeNull();
     expect(document.querySelector('.ql-said')?.textContent).toBe('');
     save.mockResolvedValue({ lead: lead(), duplicate: false });
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Saved successfully');
+    await screen.findByText('Saved successfully', undefined, { timeout: 4000 });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/kept here/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
     await screen.findByText('Listening… tap to stop');
     expect(document.querySelector('.ql-saved')).toBeNull();
@@ -243,7 +247,11 @@ describe('the quick page, voice first', () => {
     show(<QuickLead />);
     await speak();
     const card = await screen.findByRole('form', { name: 'Check and save' });
-    // The number is opened for typing at once, with the warning
+    // Shown as heard, with the warning, and longer before it is saved; Edit opens it for typing
+    expect(within(card).getByText('98765 43')).toBeTruthy();
+    expect(within(card).getByText('Saving in 10…')).toBeTruthy();
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit mobile number' }));
+    expect(within(card).queryByText(/Saving in/)).toBeNull();
     const number = within(card).getByRole('textbox', { name: 'Mobile number' }) as HTMLInputElement;
     expect(number.value).toBe('98765 43');
     expect(within(card).getByText(/Not a 10-digit mobile number/)).toBeTruthy();
@@ -261,7 +269,7 @@ describe('the quick page, voice first', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Stop' }));
     const again = await screen.findByRole('form', { name: 'Check and save' });
     expect(heard).toHaveBeenCalledTimes(2);
-    // Heard incompletely again: the number is open for typing again
+    await userEvent.click(within(again).getByRole('button', { name: 'Edit mobile number' }));
     await userEvent.clear(within(again).getByRole('textbox', { name: 'Mobile number' }));
     await userEvent.type(within(again).getByRole('textbox', { name: 'Mobile number' }), '9876543210');
     await userEvent.click(within(again).getByRole('button', { name: 'Save' }));
@@ -461,6 +469,7 @@ describe('the mobile number mask', () => {
     show(<QuickLead />);
     await speak();
     const card = await screen.findByRole('form', { name: 'Check and save' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit mobile number' }));
     const number = within(card).getByRole('textbox', { name: 'Mobile number' }) as HTMLInputElement;
     expect(number.value).toBe('98765 43');
     expect(within(card).getByText(/Not a 10-digit mobile number/)).toBeTruthy();
@@ -516,7 +525,6 @@ describe('closing the quick page', () => {
     open('/meetings/m1');
     await userEvent.click(await screen.findByRole('button', { name: 'Type instead' }));
     expect(close().getAttribute('title')).toBe('Close');
-    expect(screen.queryByRole('link', { name: /All leads/ })).toBeNull();
     await userEvent.click(close());
     await atMic();
     expect(discard).not.toHaveBeenCalled();
@@ -777,10 +785,9 @@ describe('hands-free: people one after another', () => {
     });
     hear(said());
     await card();
-    // While it is checked nothing is listened to, and the microphone is not asked for again
-    expect(track.enabled).toBe(false);
-    hear(said());
-    await new Promise((r) => setTimeout(r, 50));
+    // Listening goes on meanwhile, with the same microphone
+    expect(track.enabled).toBe(true);
+    expect(screen.getByText(/The next person can speak now/)).toBeTruthy();
     expect(voice).toHaveBeenCalledTimes(1);
     expect(save).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -790,7 +797,6 @@ describe('hands-free: people one after another', () => {
     expect(track.stop).not.toHaveBeenCalled();
     hear(said());
     expect(within(await card()).getByText('Kiran Shah')).toBeTruthy();
-    expect(screen.queryByText('Saved successfully')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Record again' }));
     await listening();
     expect(getUserMedia).toHaveBeenCalledTimes(1);
@@ -861,7 +867,7 @@ describe('hands-free: people one after another', () => {
     }
   });
 
-  it('only talk nearby, again and again: stops by itself', async () => {
+  it('only talk nearby, again and again: a pause after each, and listening goes on', async () => {
     vi.spyOn(api, 'leadVoice').mockResolvedValue(
       answer({ name: null, phone: null, check: true, heard: 'Come this way' }),
     );
@@ -871,39 +877,401 @@ describe('hands-free: people one after another', () => {
       hear(said());
       await new Promise((r) => setTimeout(r, 30));
     }
-    expect(await screen.findByText(/Listening stopped: no name or number/)).toBeTruthy();
-    expect(track.stop).toHaveBeenCalled();
+    expect(await screen.findByText(/Much talk nearby/)).toBeTruthy();
+    expect(track.enabled).toBe(false);
+    await waitFor(() => expect(track.enabled).toBe(true), { timeout: 4000 });
+    expect(await listening()).toBeTruthy();
+    expect(track.stop).not.toHaveBeenCalled();
   });
 
-  it('a hidden tab, a microphone taken away and Type instead each let the microphone go', async () => {
-    await start();
-    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  const hide = (state: 'hidden' | 'visible') => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(await screen.findByText(/because the page was not in front/)).toBeTruthy();
+  };
+
+  it('hidden: the microphone is let go and what is shown is saved; back: it listens again by itself', async () => {
+    vi.spyOn(api, 'leadVoice').mockResolvedValue(answer({}));
+    const save = vi.spyOn(api, 'saveLead').mockResolvedValue({ lead: lead(), duplicate: false });
+    await start();
+    hear(said());
+    await card();
+    hide('hidden');
     expect(track.stop).toHaveBeenCalledTimes(1);
-    hidden.mockRestore();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    hide('visible');
     await listening();
-    act(() => track.onended?.());
-    expect(await screen.findByText(/taken by another app or call/)).toBeTruthy();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
-    await listening();
-    await userEvent.click(screen.getByRole('button', { name: 'Type instead' }));
-    expect(track.stop).toHaveBeenCalledTimes(3);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    hear(said());
+    await card();
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
-  it('stops after a few minutes in which nobody spoke', async () => {
+  it('taken by a call: opened again by itself; where that is refused, a tap goes on', async () => {
+    await start();
+    act(() => track.onended?.());
+    await listening();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    getUserMedia.mockRejectedValue(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+    act(() => track.onended?.());
+    expect(await screen.findByText('Tap to continue')).toBeTruthy();
+    expect(screen.getByText(/taken by another app or a call/)).toBeTruthy();
+    getUserMedia.mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] });
+    await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
+    await listening();
+    // Ended by hand: nothing opens it again
+    await userEvent.click(screen.getByRole('button', { name: 'Type instead' }));
+    const opened = getUserMedia.mock.calls.length;
+    hide('visible');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(getUserMedia).toHaveBeenCalledTimes(opened);
+  });
+
+  it('audio the browser does not let run without a tap is not called listening', async () => {
+    await start();
+    hide('hidden');
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeAudioContext {
+        override state = 'suspended';
+      },
+    );
+    hide('visible');
+    expect(await screen.findByText('Tap to continue', undefined, { timeout: 4000 })).toBeTruthy();
+  });
+
+  it('goes on listening through a long quiet time', async () => {
     await start();
     act(() => {
       const quiet = crowd(10, -62, 3);
-      for (let k = 0; k < 18; k++)
+      for (let k = 0; k < 30; k++)
         for (let i = 0; i < quiet.length; i += 2048) port.onmessage?.({ data: quiet.slice(i, i + 2048) });
     });
-    expect(await screen.findByText(/after a few quiet minutes/)).toBeTruthy();
-    expect(track.stop).toHaveBeenCalled();
-  }, 20_000);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(track.stop).not.toHaveBeenCalled();
+    vi.spyOn(api, 'leadVoice').mockResolvedValue(answer({}));
+    hear(said());
+    expect(await card()).toBeTruthy();
+  }, 30_000);
+
+  describe('saved by itself', () => {
+    const PEOPLE = [
+      ['Ramesh Patel', '+919876543210'],
+      ['Kiran Shah', '+919825012345'],
+      ['Amit Joshi', '+919712345678'],
+      ['Hetal Mehta', '+919898012345'],
+      ['Nilesh Vora', '+919824098240'],
+    ] as const;
+    const saves = () => vi.spyOn(api, 'saveLead').mockResolvedValue({ lead: lead(), duplicate: false });
+    const person = (name: string | null, phone: string | null, over: object = {}) =>
+      answer({
+        noteId: `${name}-${phone}`,
+        name,
+        phone,
+        check: !phone,
+        heard: `${name ?? ''} ${phone ?? ''}`,
+        ...over,
+      });
+    const QUIET = crowd(0.5, ROOM, 3);
+    /** Time goes by, in a quiet room */
+    const pass = async (seconds: number) => {
+      for (let i = 0; i < seconds * 2; i++) {
+        hear(QUIET);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+      }
+    };
+    const names = (save: { mock: { calls: unknown[][] } }) =>
+      save.mock.calls.map(([b]) => (b as { name: string }).name);
+    const kept = () => JSON.stringify({ ...sessionStorage });
+    const tester = () => userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTimeAsync(ms) });
+
+    beforeEach(async () => {
+      vi.spyOn(api, 'discardLeadVoice').mockResolvedValue({ ok: true });
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await start();
+    });
+    afterEach(() => void vi.useRealTimers());
+
+    it('five people in a row with one tap, each saved once', async () => {
+      const save = saves();
+      const voice = vi.spyOn(api, 'leadVoice');
+      for (const [name, phone] of PEOPLE) {
+        voice.mockResolvedValueOnce(person(name, phone));
+        hear(said());
+        expect(within(await card()).getByText(name)).toBeTruthy();
+        await pass(6);
+        expect(await screen.findByText('Saved successfully')).toBeTruthy();
+        // Nothing of the person stays on the screen
+        expect(document.body.textContent).not.toContain(name);
+        expect(kept()).not.toContain(name);
+      }
+      expect(names(save)).toEqual(PEOPLE.map(([n]) => n));
+      expect(save.mock.calls[0]![0]).not.toHaveProperty('check');
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(track.stop).not.toHaveBeenCalled();
+    }, 30_000);
+
+    it('counts down, and says it once to a screen reader', async () => {
+      saves();
+      vi.spyOn(api, 'leadVoice').mockResolvedValue(person(...PEOPLE[0]));
+      hear(said());
+      const c = await card();
+      const read = document.querySelector('.ql-said')!.textContent;
+      expect(read).toBe('Heard: Ramesh Patel, +91 98765 43210. Saved by itself in 5 seconds.');
+      await pass(2);
+      expect(within(c).getByText(/Saving in [23]…/)).toBeTruthy();
+      expect(document.querySelector('.ql-said')!.textContent).toBe(read);
+    });
+
+    it('somebody speaks during the countdown: the one shown is saved, the next is heard whole', async () => {
+      const save = saves();
+      const voice = vi
+        .spyOn(api, 'leadVoice')
+        .mockResolvedValueOnce(person(...PEOPLE[0]))
+        .mockResolvedValueOnce(person(...PEOPLE[1]));
+      hear(said());
+      await card();
+      await pass(1);
+      hear(words());
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(screen.queryByRole('form')).toBeNull();
+      expect(await screen.findByText('Hearing you…')).toBeTruthy();
+      await pass(2.5);
+      expect(within(await card()).getByText('Kiran Shah')).toBeTruthy();
+      expect(names(save)).toEqual(['Ramesh Patel']);
+      // All of the 1.2 seconds said, and a little before and after
+      expect(voice.mock.calls[1]![0].size / 32_000).toBeGreaterThan(1.4);
+      await pass(6);
+      expect(names(save)).toEqual(['Ramesh Patel', 'Kiran Shah']);
+    });
+
+    it('"no, wrong" with another number corrects the lead before it is sent', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice')
+        .mockResolvedValueOnce(person(...PEOPLE[0]))
+        .mockResolvedValueOnce(person(null, '+919876543211', { heard: 'Na na, khotu, 9876543211' }));
+      hear(said());
+      await card();
+      hear(words());
+      await pass(2.5);
+      const c = await card();
+      expect(within(c).getByText('Ramesh Patel')).toBeTruthy();
+      expect(within(c).getByText('+91 98765 43211')).toBeTruthy();
+      await pass(11);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Ramesh Patel', phone: '98765 43211', check: true }),
+      );
+    });
+
+    it('only "wrong": the lead is saved marked, and the details are asked for again', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice')
+        .mockResolvedValueOnce(person(...PEOPLE[0]))
+        .mockResolvedValueOnce(person(null, null, { heard: 'No, wrong' }));
+      hear(said());
+      await card();
+      hear(words());
+      await pass(2.5);
+      expect(screen.getByText(/Say the name and the mobile number again/)).toBeTruthy();
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: 'Ramesh Patel', check: true }));
+    });
+
+    it('Edit stops the countdown; what was changed is saved with Save, and listening goes on', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice').mockResolvedValue(person(...PEOPLE[0]));
+      hear(said());
+      const user = tester();
+      const c = await card();
+      await user.click(within(c).getByRole('button', { name: 'Edit name' }));
+      expect(track.enabled).toBe(false);
+      await pass(20);
+      expect(save).not.toHaveBeenCalled();
+      const name = within(c).getByRole('textbox', { name: 'Name' });
+      await user.clear(name);
+      await user.type(name, 'Ramesh Pathak');
+      await user.click(within(c).getByRole('button', { name: 'Save' }));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0]![0]).toEqual({
+        name: 'Ramesh Pathak',
+        phone: '98765 43210',
+        source: 'voice',
+        noteId: 'Ramesh Patel-+919876543210',
+      });
+      expect(track.enabled).toBe(true);
+      expect(await listening()).toBeTruthy();
+    });
+
+    it('Discard drops it, with its recording', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice').mockResolvedValue(person(...PEOPLE[0]));
+      hear(said());
+      await tester().click(within(await card()).getByRole('button', { name: 'Discard' }));
+      await pass(12);
+      expect(save).not.toHaveBeenCalled();
+      expect(api.discardLeadVoice).toHaveBeenCalledWith('Ramesh Patel-+919876543210');
+      expect(await listening()).toBeTruthy();
+    });
+
+    it('what is doubtful is shown longer and saved marked, as it was heard', async () => {
+      const save = saves();
+      const voice = vi.spyOn(api, 'leadVoice');
+      for (const heard of [
+        person('Suresh', null, { number: '98765 432101' }),
+        person('Kiran Shah', '+919825012345', { check: true, several: ['number'] }),
+        person('Amit', null, { number: '98765 43' }),
+      ]) {
+        voice.mockResolvedValueOnce(heard);
+        hear(said());
+        const c = await card();
+        expect(within(c).getByText('Saving in 10…')).toBeTruthy();
+        expect(within(c).getByText(/Saved for our team to check/)).toBeTruthy();
+        await pass(6);
+        expect(await card()).toBeTruthy();
+        await pass(5);
+        await screen.findByText('Our team will check the details.');
+      }
+      // Nobody's name: shown after a while, in case the name follows
+      voice.mockResolvedValueOnce(person(null, '+919712345678'));
+      hear(said());
+      await screen.findByText('Now say the name');
+      await pass(9);
+      expect(within(await card()).getByText('Name not heard')).toBeTruthy();
+      await pass(11);
+      expect(save.mock.calls.map(([b]) => [b.name, b.phone, b.check])).toEqual([
+        ['Suresh', '98765 432101', true],
+        ['Kiran Shah', '98250 12345', true],
+        ['Amit', '98765 43', true],
+        ['', '97123 45678', true],
+      ]);
+      expect(save.mock.calls.every(([b]) => b.noteId)).toBe(true);
+    }, 30_000);
+
+    it('a name without any digits is never saved', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice').mockResolvedValue(person('Ramesh', null));
+      hear(said());
+      await screen.findByText('Now say the mobile number');
+      await pass(30);
+      expect(save).not.toHaveBeenCalled();
+      expect(screen.queryByText('Ramesh')).toBeNull();
+      expect(await listening()).toBeTruthy();
+    });
+
+    it('a number said again because it was not complete makes one lead', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice')
+        .mockResolvedValueOnce(person('Suresh', null, { number: '98765 4321' }))
+        .mockResolvedValueOnce(person('Suresh', '+919876543210'));
+      hear(said());
+      await card();
+      hear(words());
+      await pass(2.5);
+      expect(within(await card()).getByText('+91 98765 43210')).toBeTruthy();
+      await pass(6);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0]![0]).not.toHaveProperty('check');
+    });
+
+    it('the same person saying it twice is saved once', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice')
+        .mockResolvedValueOnce(person(...PEOPLE[0]))
+        .mockResolvedValueOnce(person('Ramesh', '+919876543210', { noteId: 'again' }));
+      hear(said());
+      await card();
+      hear(words());
+      await pass(9);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(api.discardLeadVoice).toHaveBeenCalledWith('again');
+    });
+
+    it('a number saved before says so', async () => {
+      vi.spyOn(api, 'saveLead').mockResolvedValue({ lead: lead(), duplicate: true });
+      vi.spyOn(api, 'leadVoice').mockResolvedValue(person(...PEOPLE[0]));
+      hear(said());
+      await card();
+      await pass(5.5);
+      expect(await screen.findByText('Already saved')).toBeTruthy();
+    });
+
+    it('offline: leads and voice wait, listening goes on, and all is sent once when it is back', async () => {
+      const gone = new ApiError(0, 'OFFLINE', 'The server cannot be reached.');
+      const save = vi.spyOn(api, 'saveLead').mockRejectedValue(gone);
+      const voice = vi.spyOn(api, 'leadVoice').mockResolvedValueOnce(person(...PEOPLE[0]));
+      hear(said());
+      await card();
+      await pass(6);
+      expect(await screen.findByText(/No connection. 1 lead is kept here/)).toBeTruthy();
+      // Kept for a reload too
+      expect(kept()).toContain('Ramesh Patel');
+      voice.mockRejectedValue(gone);
+      hear(said());
+      expect(await screen.findByText(/What you say is kept and saved later/)).toBeTruthy();
+      hear(said());
+      expect(track.enabled).toBe(true);
+      await pass(20);
+      save.mockClear().mockResolvedValue({ lead: lead(), duplicate: false });
+      voice
+        .mockReset()
+        .mockResolvedValueOnce(person(...PEOPLE[1]))
+        .mockResolvedValueOnce(person(...PEOPLE[2]));
+      act(() => void window.dispatchEvent(new Event('online')));
+      await pass(45);
+      expect(names(save)).toEqual(['Ramesh Patel', 'Kiran Shah', 'Amit Joshi']);
+      expect(screen.queryByText(/kept here/)).toBeNull();
+      expect(kept()).not.toContain('Ramesh');
+    }, 40_000);
+
+    it('voice fails: typing is offered, then it listens again by itself and reads what was said', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice')
+        .mockRejectedValueOnce(new ApiError(503, 'VOICE_UNAVAILABLE', 'No voice.', { noteId: 'lost' }))
+        .mockResolvedValueOnce(person(...PEOPLE[0]));
+      hear(said());
+      expect(await screen.findByRole('textbox', { name: 'Name' })).toBeTruthy();
+      expect(track.stop).not.toHaveBeenCalled();
+      expect(track.enabled).toBe(false);
+      await pass(61);
+      expect(within(await card()).getByText('Ramesh Patel')).toBeTruthy();
+      expect(api.discardLeadVoice).toHaveBeenCalledWith('lost');
+      expect(track.enabled).toBe(true);
+      await pass(6);
+      expect(save).toHaveBeenCalledTimes(1);
+    }, 30_000);
+
+    it('leaving the page saves what is shown', async () => {
+      const save = saves();
+      vi.spyOn(api, 'leadVoice').mockResolvedValue(person(...PEOPLE[0]));
+      hear(said());
+      await card();
+      cleanup();
+      expect(names(save)).toEqual(['Ramesh Patel']);
+      await act(() => vi.advanceTimersByTimeAsync(20));
+      expect(kept()).not.toContain('Ramesh');
+      expect(track.stop).toHaveBeenCalled();
+    });
+
+    it('keeps the screen on, and asks again when the browser let it go', async () => {
+      const released: (() => void)[] = [];
+      const request = vi.fn(async () => ({
+        release: async () => undefined,
+        addEventListener: (_: string, l: () => void) => released.push(l),
+      }));
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+      try {
+        await pass(11);
+        expect(request).toHaveBeenCalledTimes(1);
+        await pass(15);
+        expect(request).toHaveBeenCalledTimes(1);
+        released[0]!();
+        await pass(11);
+        expect(request).toHaveBeenCalledTimes(2);
+      } finally {
+        delete (navigator as { wakeLock?: unknown }).wakeLock;
+      }
+    });
+  });
 
   it('says why when the microphone is blocked', async () => {
     getUserMedia.mockRejectedValue(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
@@ -916,6 +1284,248 @@ describe('hands-free: people one after another', () => {
     getUserMedia.mockRejectedValueOnce(Object.assign(new Error('no'), { name: 'OverconstrainedError' }));
     await start();
     expect(getUserMedia).toHaveBeenLastCalledWith({ audio: true });
+  });
+});
+
+describe('the list of saved leads', () => {
+  const list = () => screen.getByRole('region', { name: 'Saved leads' });
+  const rows = () => within(list()).queryAllByRole('listitem');
+  const texts = () => rows().map((r) => r.querySelector('strong')!.textContent);
+  const KIRAN = lead({ id: 'l2', name: 'Kiran Shah', phone: '+919825012345' });
+  const DOUBT = lead({ id: 'l3', name: '', phone: null, phoneAsHeard: '98765 4321', phoneCheck: true });
+  /** What the server has */
+  let stored: LeadDto[];
+  beforeEach(() => {
+    microphone();
+    stored = [KIRAN, lead()];
+    vi.mocked(api.latestLeads).mockImplementation(async () => [...stored]);
+  });
+
+  it('shows name and number, newest first; a lead saved while listening comes in at the top', async () => {
+    stored = [DOUBT, ...stored];
+    vi.spyOn(api, 'saveLead').mockImplementation(async () => {
+      stored = [lead({ id: 'l4', name: 'Amit Joshi', phone: '+919712345678' }), ...stored];
+      return { lead: stored[0]!, duplicate: false };
+    });
+    vi.spyOn(api, 'leadVoice').mockResolvedValue({
+      noteId: 'n4',
+      name: 'Amit Joshi',
+      phone: '+919712345678',
+      number: '',
+      check: false,
+      heard: '',
+    });
+    show(<QuickLead />);
+    await waitFor(() => expect(texts()).toEqual(['No name', 'Kiran Shah', 'Ramesh Patel']));
+    expect(within(rows()[0]!).getByText('Check')).toBeTruthy();
+    expect(within(rows()[1]!).getByText('+91 98250 12345')).toBeTruthy();
+    expect(within(rows()[1]!).queryByText('Check')).toBeNull();
+    expect(within(list()).getByRole('link', { name: 'All leads' }).getAttribute('href')).toBe('/admin/leads');
+    await userEvent.click(screen.getByRole('button', { name: 'Say the name and number' }));
+    await listening();
+    hear(said());
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(texts()[0]).toBe('Amit Joshi'));
+    expect(rows()[0]!.className).toContain('fresh');
+    expect(rows()[1]!.className).not.toContain('fresh');
+    expect(await listening()).toBeTruthy();
+  });
+
+  it('changes a lead in its row: validation, the tick, and Enter', async () => {
+    stored = [DOUBT];
+    const update = vi.spyOn(api, 'updateLead').mockImplementation(async (_id, b) => {
+      stored = [lead({ ...DOUBT, name: b.name ?? '', phone: '+919876543211', phoneCheck: false })];
+      return stored[0]!;
+    });
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit 98765 4321' }));
+    const form = within(list()).getByRole('form', { name: 'Edit 98765 4321' });
+    const name = within(form).getByRole('textbox', { name: 'Name' });
+    const number = within(form).getByRole<HTMLInputElement>('textbox', { name: 'Mobile number' });
+    expect(document.activeElement).toBe(name);
+    expect(number.value).toBe('98765 4321');
+    await userEvent.type(name, 'Hetal');
+    await userEvent.type(number, '{Backspace}');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save changes' }));
+    expect(within(list()).getByRole('alert').textContent?.trim()).toBe('Enter a 10-digit mobile number');
+    expect(update).not.toHaveBeenCalled();
+    await userEvent.type(number, '11{Enter}');
+    expect(update).toHaveBeenCalledWith('l3', { name: 'Hetal', phone: '98765 43211' });
+    expect(await within(list()).findByText('+91 98765 43211')).toBeTruthy();
+    expect(within(list()).queryByText('Check')).toBeNull();
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Edit Hetal'));
+    expect(within(list()).getByRole('status').textContent).toBe('Lead updated.');
+  });
+
+  it('Esc and × change nothing; a number another lead has is said in the row', async () => {
+    const update = vi
+      .spyOn(api, 'updateLead')
+      .mockRejectedValue(new ApiError(409, 'PHONE_TAKEN', 'This number is already saved with another lead.'));
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Kiran Shah' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' X{Escape}');
+    expect(texts()).toEqual(['Kiran Shah', 'Ramesh Patel']);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Kiran Shah' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel changes' }));
+    expect(update).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Kiran Shah' }));
+    const number = screen.getByRole<HTMLInputElement>('textbox', { name: 'Mobile number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, '9876543210{Enter}');
+    expect((await within(list()).findByRole('alert')).textContent?.trim()).toBe(
+      'This number is already saved for another lead.',
+    );
+    expect(number.value).toBe('98765 43210');
+    // What an older server says about the request is not for people; what was typed stays
+    const raw = new ApiError(400, 'VALIDATION', 'status: Invalid option: expected one of "new"');
+    update.mockRejectedValue(raw);
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(within(list()).getByRole('alert').textContent?.trim()).toBe(
+        'Could not update. Please try again.',
+      ),
+    );
+    expect(number.value).toBe('98765 43210');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel changes' }));
+    vi.spyOn(api, 'deleteLead').mockRejectedValue(raw);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Kiran Shah' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect((await within(list()).findByRole('alert')).textContent?.trim()).toBe(
+      'Could not delete. Please try again.',
+    );
+    expect(texts()).toEqual(['Kiran Shah', 'Ramesh Patel']);
+  });
+
+  it('typing in a row disturbs neither listening nor saving, and an arriving lead does not disturb it', async () => {
+    vi.spyOn(api, 'leadVoice').mockResolvedValue({
+      noteId: 'n4',
+      name: 'Amit Joshi',
+      phone: '+919712345678',
+      number: '',
+      check: false,
+      heard: '',
+    });
+    const save = vi.spyOn(api, 'saveLead').mockImplementation(async () => {
+      stored = [lead({ id: 'l4', name: 'Amit Joshi', phone: '+919712345678' }), ...stored];
+      return { lead: stored[0]!, duplicate: false };
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTimeAsync(ms) });
+      show(<QuickLead />);
+      await user.click(screen.getByRole('button', { name: 'Say the name and number' }));
+      await listening();
+      await user.click(await screen.findByRole('button', { name: 'Edit Kiran Shah' }));
+      const name = within(list()).getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+      await user.type(name, ' Bhai');
+      hear(said());
+      await screen.findByRole('form', { name: 'Check and save' });
+      expect(document.activeElement).toBe(name);
+      for (let i = 0; i < 14; i++) {
+        hear(crowd(0.5, ROOM, 3));
+        await act(() => vi.advanceTimersByTimeAsync(500));
+      }
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(name);
+      expect(name.isConnected).toBe(true);
+      expect(name.value).toBe('Kiran Shah Bhai');
+      // Esc closes the row, not the microphone
+      await user.keyboard('{Escape}');
+      expect(await listening()).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('asks inside the row before deleting', async () => {
+    const remove = vi.spyOn(api, 'deleteLead').mockImplementation(async () => {
+      stored = stored.filter((l) => l.id !== 'l2');
+      return { ok: true };
+    });
+    show(<QuickLead />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Kiran Shah' }));
+    expect(within(list()).getByText('Delete this lead?')).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe('Keep');
+    await userEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(remove).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Kiran Shah' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(remove).toHaveBeenCalledWith('l2');
+    await waitFor(() => expect(texts()).toEqual(['Ramesh Patel']));
+  });
+
+  it('can be hidden, which this device remembers; empty it says so', async () => {
+    stored = [];
+    const { unmount } = show(<QuickLead />);
+    expect(await within(list()).findByText('No leads yet. Each one saved appears here.')).toBeTruthy();
+    stored = [lead()];
+    unmount();
+    const again = show(<QuickLead />);
+    await screen.findByText('Ramesh Patel');
+    await userEvent.click(screen.getByRole('button', { name: 'Hide saved leads' }));
+    expect(screen.queryByText('Ramesh Patel')).toBeNull();
+    again.unmount();
+    vi.mocked(api.latestLeads).mockClear();
+    show(<QuickLead />);
+    expect(screen.queryByText('Ramesh Patel')).toBeNull();
+    expect(api.latestLeads).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Show saved leads' }));
+    expect(await screen.findByText('Ramesh Patel')).toBeTruthy();
+  });
+
+  it('shows 50 at most', async () => {
+    stored = Array.from({ length: 70 }, (_, i) => lead({ id: `m${i}`, name: `Person ${i}` }));
+    show(<QuickLead />);
+    await waitFor(() => expect(rows()).toHaveLength(50));
+    expect(api.latestLeads).toHaveBeenCalledWith(50);
+  });
+
+  it('through the link: only what this device saved, by the keys it was given', async () => {
+    const STORE = 'kenyx.device-leads';
+    const row = (n: number, over = {}) => ({
+      id: `r${n}`,
+      key: `k${n}`,
+      name: `Visitor ${n}`,
+      phone: `+91981110000${n}`,
+      phoneAsHeard: `981110000${n}`,
+      phoneCheck: false,
+      ...over,
+    });
+    const asked = vi
+      .mocked(api.deviceLeads)
+      .mockImplementation(async (_t, keys) => keys.map((k) => row(Number(k[1]))));
+    vi.spyOn(api, 'quickLinkSave').mockResolvedValueOnce(row(1)).mockResolvedValueOnce(row(2));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <QuickLead link={{ token: 'tok', organization: 'Org', voice: false }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await within(list()).findByText(/No leads yet/)).toBeTruthy();
+    expect(asked).not.toHaveBeenCalled();
+    for (const n of [1, 2]) {
+      await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), `Visitor ${n}`);
+      await userEvent.type(screen.getByRole('textbox', { name: 'Mobile number' }), `981110000${n}{Enter}`);
+      await waitFor(() => expect(rows()).toHaveLength(n));
+    }
+    expect(texts()).toEqual(['Visitor 2', 'Visitor 1']);
+    expect(asked).toHaveBeenLastCalledWith('tok', ['k2', 'k1']);
+    // Only the keys are kept on the device
+    expect(localStorage.getItem(STORE)).toBe('["k2","k1"]');
+    expect(api.latestLeads).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link')).toBeNull();
+    const edit = vi.spyOn(api, 'editDeviceLead').mockResolvedValue(row(1, { key: 'k1', name: 'Changed' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Visitor 1' }));
+    await userEvent.type(within(list()).getByRole('textbox', { name: 'Name' }), ' B{Enter}');
+    expect(edit).toHaveBeenCalledWith('tok', { key: 'k1', name: 'Visitor 1 B' });
+    const remove = vi.spyOn(api, 'deleteDeviceLead').mockResolvedValue({ ok: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Visitor 2' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(remove).toHaveBeenCalledWith('tok', 'k2');
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(localStorage.getItem(STORE)).toBe('["k1"]');
   });
 });
 
@@ -967,6 +1577,8 @@ describe('the page of the Quick lead link', () => {
     const features = vi.spyOn(api, 'features');
     const signedIn = vi.spyOn(api, 'saveLead');
     const save = vi.spyOn(api, 'quickLinkSave').mockResolvedValue({
+      id: 'r1',
+      key: 'k1',
       name: 'Nilesh',
       phone: '+919824098240',
       phoneAsHeard: '9824098240',
@@ -1138,6 +1750,8 @@ describe('/leads/new on a device that opened the Quick lead link', () => {
     vi.spyOn(api, 'quickDevice').mockResolvedValue({ organization: 'Patel Expo Team', voice: true });
     const signedIn = vi.spyOn(api, 'saveLead');
     const save = vi.spyOn(api, 'quickLinkSave').mockResolvedValue({
+      id: 'r1',
+      key: 'k1',
       name: 'Nilesh',
       phone: '+919824098240',
       phoneAsHeard: '9824098240',
@@ -1165,6 +1779,7 @@ describe('/leads/new on a device that opened the Quick lead link', () => {
   it('forgets this device after asking, then asks to sign in', async () => {
     signedOut();
     vi.spyOn(api, 'quickDevice').mockResolvedValue({ organization: 'Patel Expo Team', voice: true });
+    localStorage.setItem('kenyx.device-leads', '["k1"]');
     const forget = vi.spyOn(api, 'forgetQuickDevice').mockResolvedValue({ ok: true });
     app();
     await userEvent.click(await screen.findByRole('button', { name: 'Forget this device' }));
@@ -1178,6 +1793,7 @@ describe('/leads/new on a device that opened the Quick lead link', () => {
       }),
     );
     expect(forget).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(localStorage.getItem('kenyx.device-leads')).toBeNull());
     expect(await screen.findByRole('heading', { name: /Sign in/ })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Get a Call Back' })).toBeNull();
   });

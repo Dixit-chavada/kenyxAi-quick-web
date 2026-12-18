@@ -138,7 +138,7 @@ const flat = (text: string) => text.replace(/\s+/g, ' ');
 const INDIC = /[\u0900-\u097F\u0A80-\u0AFF]/u;
 
 describe('text while people speak', () => {
-  it('grows before the turn ends, becomes final once, and needs no second transcription', async () => {
+  it('grows before the turn ends, becomes final once, and stays without a better second text', async () => {
     const m = await start();
     const b = await join(m);
     b.send(speech([{ word: 1 }, { word: 2 }, { word: 3 }]));
@@ -161,7 +161,8 @@ describe('text while people speak', () => {
     expect(flat(s.transcript.originalText)).toBe(`${words(1, 4)} ${words(10, 3)}`);
     expect(s.transcript.reviewedText).toBe(s.transcript.originalText);
     expect(s.transcript.provider).toBe('openai/gpt-live-transcribe');
-    expect(h.stt.calls).toHaveLength(0);
+    // Asked once for the whole recording; the empty answer changes nothing.
+    expect(h.stt.calls).toHaveLength(1);
     // The submit gate: nothing but transcription has run.
     expect(h.text.requests).toHaveLength(0);
     expect(h.image.prompts).toHaveLength(0);
@@ -334,7 +335,6 @@ describe('transcript in English letters', () => {
     // Writing the text out is not website generation: nothing else ran before Submit.
     expect(h.text.requests).toHaveLength(0);
     expect(h.image.prompts).toHaveLength(0);
-    expect(h.stt.calls).toHaveLength(0);
   });
 
   it('shows the instant transliteration when writing fails, and writes it after Stop', async () => {
@@ -543,9 +543,10 @@ describe('interruptions', () => {
     b.send(Buffer.concat([phrase(20, 3), speech([{ silence: 1000 }])]), 5400);
     await b.until(() => b.finals().length === 2);
     await b.stop();
-    h.stt.text = 'from the recording.';
+    // The whole recording first: far less than was heard live, so only the gap is taken.
+    h.stt.text = (call) => (call === 1 ? 'one.' : 'from the recording.');
     const s = await review(m);
-    expect(h.stt.calls).toHaveLength(1);
+    expect(h.stt.calls).toHaveLength(2);
     expect(flat(s.transcript.originalText)).toBe(`${words(1, 3)} from the recording. ${words(20, 3)}`);
     expect(s.transcript.provider).toBe('openai/gpt-live-transcribe, fake-stt/fake-1');
   });
@@ -561,7 +562,7 @@ describe('interruptions', () => {
     expect(b.of('lost')).toHaveLength(2);
     h.stt.text = 'filled.';
     const s = await review(m);
-    expect(h.stt.calls).toHaveLength(1);
+    expect(h.stt.calls).toHaveLength(2);
     expect(flat(s.transcript.originalText)).toBe(`${words(1, 3)} filled.`);
   });
 

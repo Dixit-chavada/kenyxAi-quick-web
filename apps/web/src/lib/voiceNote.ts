@@ -1,9 +1,11 @@
 import { SpeechGate, type GateClip, type GateHint } from './speechGate.ts';
 
-/** Nobody spoke close to the phone for this long: the microphone is let go */
-export const IDLE_STOP_MS = 180_000;
 /** No samples from the microphone for this long: it is not working (a call came in, it was taken) */
 const STALLED_MS = 3000;
+/** … and for this long: it will not come back by itself, it has to be opened again */
+const LOST_MS = 12_000;
+/** The screen is asked to stay on again this often, when the browser let it go */
+const AWAKE_MS = 10_000;
 
 /**
  * What the microphone is asked for. Automatic gain is off on purpose: in a quiet gap it turns distant
@@ -19,8 +21,8 @@ export const MIC_WISHES = {
   voiceIsolation: { ideal: true },
 } as MediaTrackConstraints;
 
-/** Why listening ended by itself */
-export type MicEnd = 'hidden' | 'lost' | 'silence';
+/** Why the microphone is gone, without anybody having stopped it */
+export type MicEnd = 'hidden' | 'lost';
 export type MicFailure = 'blocked' | 'missing' | 'unsupported';
 
 export class MicError extends Error {
@@ -38,6 +40,7 @@ export interface MicView {
 }
 
 type Ctx = typeof AudioContext;
+type WakeLock = { release(): Promise<void>; addEventListener?(type: 'release', l: () => void): void };
 
 async function openStream(): Promise<MediaStream> {
   const { mediaDevices } = navigator;
@@ -57,7 +60,8 @@ async function openStream(): Promise<MediaStream> {
 
 /**
  * The microphone of the quick lead page, listening until it is closed. The samples go through SpeechGate
- * in the page; only what someone close to the phone said comes out, through `clip`.
+ * in the page; only what someone close to the phone said comes out, through `clip`. It listens for hours:
+ * nothing in it grows with time, and quiet does not end it.
  */
 export class Microphone {
   stream: MediaStream | null = null;
@@ -66,9 +70,9 @@ export class Microphone {
   private timer = 0;
   private closed = false;
   private paused = false;
-  private pausedAt = 0;
   private lastBlock = 0;
-  private wakeLock: { release(): Promise<void> } | null = null;
+  private wakeLock: WakeLock | null = null;
+  private askedAwake = 0;
 
   constructor(
     private readonly on: {
@@ -119,7 +123,6 @@ export class Microphone {
   /** Hears nothing until `resume`, without giving the microphone back (so it is not asked for again). */
   pause(): void {
     this.paused = true;
-    this.pausedAt = performance.now();
     this.enable(false);
   }
   resume(): void {
@@ -127,6 +130,19 @@ export class Microphone {
     this.gate?.reset();
     this.lastBlock = performance.now();
     this.enable(true);
+  }
+  /**
+   * Whether the browser really lets the audio run. Opened without a tap (back on the page), an iPhone may
+   * refuse until the screen is touched.
+   */
+  async running(ms = 1500): Promise<boolean> {
+    const until = performance.now() + ms;
+    while (this.ctx && !this.closed) {
+      if (this.ctx.state === 'running') return true;
+      if (performance.now() > until) return false;
+      await new Promise((r) => window.setTimeout(r, 100));
+    }
+    return false;
   }
   /** What was said so far becomes a clip now. */
   finish(): void {
@@ -144,19 +160,17 @@ export class Microphone {
   private look(): void {
     const { gate, ctx } = this;
     if (!gate || !ctx) return;
-    if (this.paused) {
-      // Left like this: the microphone is not kept for nothing
-      if (performance.now() - this.pausedAt >= IDLE_STOP_MS) this.stop('silence');
-      return;
-    }
-    const stalled = performance.now() - this.lastBlock > STALLED_MS;
+    if (!this.wakeLock && performance.now() - this.askedAwake > AWAKE_MS) this.keepAwake();
     if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
+    if (this.paused) return;
+    const silent = performance.now() - this.lastBlock;
+    if (silent > LOST_MS) return this.stop('lost');
+    const stalled = silent > STALLED_MS;
     this.on.view({
       speaking: gate.speaking,
       capturing: gate.capturing,
       hint: stalled ? 'dead' : gate.hint,
     });
-    if (gate.silentMs >= IDLE_STOP_MS) this.stop('silence');
   }
 
   private readonly hidden = (e: Event) => {
@@ -165,17 +179,24 @@ export class Microphone {
 
   private stop(why: MicEnd): void {
     if (this.closed) return;
+    // Words that were being said are not lost
+    if (!this.paused) this.gate?.finish();
     this.close();
     this.on.end(why);
   }
 
   /** The screen stays on while listening: when it goes dark, the phone takes the microphone away. */
   private keepAwake(): void {
+    this.askedAwake = performance.now();
     void navigator.wakeLock
       ?.request('screen')
-      .then((lock) => {
-        if (this.closed) void lock.release();
-        else this.wakeLock = lock;
+      .then((lock: WakeLock) => {
+        if (this.closed) return lock.release();
+        this.wakeLock = lock;
+        // Let go by the browser (low battery, another window in front): asked for again in look()
+        lock.addEventListener?.('release', () => {
+          if (this.wakeLock === lock) this.wakeLock = null;
+        });
       })
       .catch(() => undefined);
   }

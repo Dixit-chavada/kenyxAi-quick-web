@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Actor, AppContext } from './context.ts';
 import { AppError } from './errors.ts';
+import * as device from './services/device-leads.ts';
 import * as leads from './services/leads.ts';
 
 // Quick lead capture for signed-in team members: the voice note, saving, the list and export. The
@@ -21,6 +22,19 @@ const filter = z.object({
     .max(LEAD_LIMITS.event * 2)
     .optional(),
 });
+/** The quick page shows only the latest */
+const page = filter.extend({ limit: z.coerce.number().int().min(1).max(500).optional() });
+/** A correction: what is left out stays as it is */
+const leadChange = {
+  name: z
+    .string()
+    .max(LEAD_LIMITS.name * 2)
+    .optional(),
+  phone: z
+    .string()
+    .max(LEAD_LIMITS.phone * 2)
+    .optional(),
+};
 const leadBody = z.strictObject({
   name: z
     .string()
@@ -38,6 +52,8 @@ const leadBody = z.strictObject({
     .optional(),
   source: z.enum(LEAD_SOURCES).default('typed'),
   noteId: uuid.nullable().optional(),
+  /** Saved by itself after a doubtful voice note: marked for somebody to check */
+  check: z.boolean().optional(),
 });
 const voiceQuery = z.object({
   mimeType: z
@@ -89,7 +105,10 @@ export function leadRoutes(
 ) {
   // ---------- The team ----------
 
-  app.get('/api/leads', async (req) => leads.listLeads(ctx, await actorOf(req), filter.parse(req.query)));
+  app.get('/api/leads', async (req) => {
+    const { limit: max, ...f } = page.parse(req.query);
+    return leads.listLeads(ctx, await actorOf(req), f, max);
+  });
   app.get('/api/leads/summary', async (req) => leads.leadsSummary(ctx, await actorOf(req)));
   app.get('/api/leads/export.csv', limit(20), async (req, reply) => {
     const csv = await leads.leadsCsv(ctx, await actorOf(req), filter.parse(req.query));
@@ -100,19 +119,20 @@ export function leadRoutes(
       .header('cache-control', 'private, no-store')
       .send(csv);
   });
-  app.post('/api/leads', limit(60), async (req, reply) => {
+  app.post('/api/leads', limit(120), async (req, reply) => {
     const body = leadBody.parse(req.body);
     const result = await leads.createLead(ctx, await actorOf(req), body);
     return reply.status(result.duplicate ? 200 : 201).send(result);
   });
-  // A few seconds of speech: filled into the form for a person to confirm, never saved here.
-  app.post('/api/leads/voice', limit(20), async (req) => {
+  // A few seconds of speech, read as a name and number; the page saves them with POST /api/leads. Per
+  // address: several phones of the team share the Wi-Fi of an expo.
+  app.post('/api/leads/voice', limit(60), async (req) => {
     const actor = await actorOf(req);
     const { mimeType } = voiceQuery.parse(req.query);
     return leads.leadFromVoice(ctx, actor, { data: voiceAudio(req.body), mimeType });
   });
   // A voice note left unsaved (Quick lead closed or Discard): removed at once, audio included.
-  app.delete('/api/leads/voice/:noteId', limit(60), async (req) => {
+  app.delete('/api/leads/voice/:noteId', limit(120), async (req) => {
     const { noteId } = z.object({ noteId: uuid }).parse(req.params);
     await leads.discardVoiceNote(ctx, await actorOf(req), noteId);
     return { ok: true };
@@ -126,7 +146,7 @@ export function leadRoutes(
       .send(audio.data);
   });
   app.patch('/api/leads/:id', async (req) => {
-    const body = z.strictObject({ status: z.enum(LEAD_STATUSES) }).parse(req.body);
+    const body = z.strictObject({ status: z.enum(LEAD_STATUSES).optional(), ...leadChange }).parse(req.body);
     return leads.updateLead(ctx, await actorOf(req), idParams.parse(req.params).id, body);
   });
   app.delete('/api/leads/:id', async (req) => {
@@ -155,7 +175,8 @@ export function leadRoutes(
   // ---------- Through the link, without signing in ----------
   // The token is checked on every request. Limits per address (the route) and per link (below). The
   // answers never contain a lead of the organization, only its name. The CSRF rule of the API holds:
-  // the page is the application's own, served from its origin.
+  // the page is the application's own, served from its origin. The leads a device saved itself are shown
+  // to it, and to nobody else with the same link: each needs the key its save was answered with.
   //
   // A device that opened the link once is remembered (an httpOnly cookie naming the link, signed), and
   // can then use /leads/new without signing in: /api/quick/device/… are the same routes with the cookie
@@ -164,14 +185,18 @@ export function leadRoutes(
 
   const token = z.object({ token: z.string().max(100) });
   const perLinkSaves = new PerKey(120, 60_000);
-  const perLinkVoice = new PerKey(30, 60_000);
-  // Per address, for the token and the device routes together (each route also has its own limit)
+  const perLinkVoice = new PerKey(90, 60_000);
+  // Per address, for the token and the device routes together (each route also has its own limit). An
+  // expo has one Wi-Fi, so one address for every phone: eight phones that each hear four people a
+  // minute are 32 voice notes, and a useless one goes with most of them. One page sends at most 12.
   const perAddress = {
     info: new PerKey(60, 60_000),
-    voice: new PerKey(10, 60_000),
-    saves: new PerKey(20, 60_000),
-    discard: new PerKey(30, 60_000),
+    voice: new PerKey(60, 60_000),
+    saves: new PerKey(60, 60_000),
+    discard: new PerKey(60, 60_000),
+    own: new PerKey(120, 60_000),
   };
+  const perLinkOwn = new PerKey(300, 60_000);
   const noStore = { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow' };
   const deviceCookie = {
     path: '/',
@@ -208,7 +233,7 @@ export function leadRoutes(
       reply.headers(noStore);
       return { organization: opened.organization, voice: !!ctx.providers.stt };
     });
-    app.post(`${base}/voice`, limit(10), async (req, reply) => {
+    app.post(`${base}/voice`, limit(60), async (req, reply) => {
       perAddress.voice.take(req.ip);
       const { saver } = await open(req, reply);
       perLinkVoice.take(saver.linkId);
@@ -216,7 +241,7 @@ export function leadRoutes(
       reply.headers(noStore);
       return leads.leadFromVoice(ctx, saver, { data: voiceAudio(req.body), mimeType });
     });
-    app.post(`${base}/leads`, limit(20), async (req, reply) => {
+    app.post(`${base}/leads`, limit(60), async (req, reply) => {
       perAddress.saves.take(req.ip);
       const { saver } = await open(req, reply);
       perLinkSaves.take(saver.linkId);
@@ -225,17 +250,33 @@ export function leadRoutes(
         .extend({ website: z.string().max(200).optional() })
         .parse(req.body);
       reply.headers(noStore).status(201);
-      if (website) {
-        return {
-          name: '',
-          phone: null,
-          phoneAsHeard: body.phone.slice(0, LEAD_LIMITS.phone),
-          phoneCheck: true,
-        };
-      }
-      return leads.saveViaLink(ctx, saver, body);
+      return website ? device.notSaved(ctx, saver, body) : device.saveViaLink(ctx, saver, body);
     });
-    app.delete(`${base}/voice/:noteId`, limit(30), async (req, reply) => {
+    // The leads this device saved, by their keys: in the body, so they are in no log
+    const key = z.string().min(1).max(2000);
+    const own = async (req: FastifyRequest, reply: FastifyReply) => {
+      perAddress.own.take(req.ip);
+      const { saver } = await open(req, reply);
+      perLinkOwn.take(saver.linkId);
+      reply.headers(noStore);
+      return saver;
+    };
+    app.post(`${base}/saved`, limit(120), async (req, reply) => {
+      const saver = await own(req, reply);
+      const { keys } = z.strictObject({ keys: z.array(key).max(50) }).parse(req.body);
+      return { leads: await device.listDeviceLeads(ctx, saver, keys) };
+    });
+    app.patch(`${base}/saved`, limit(60), async (req, reply) => {
+      const saver = await own(req, reply);
+      const { key: k, ...change } = z.strictObject({ key, ...leadChange }).parse(req.body);
+      return device.editDeviceLead(ctx, saver, k, change);
+    });
+    app.post(`${base}/saved/delete`, limit(60), async (req, reply) => {
+      const saver = await own(req, reply);
+      await device.deleteDeviceLead(ctx, saver, z.strictObject({ key }).parse(req.body).key);
+      return { ok: true };
+    });
+    app.delete(`${base}/voice/:noteId`, limit(60), async (req, reply) => {
       perAddress.discard.take(req.ip);
       const { saver } = await open(req, reply);
       const { noteId } = z.object({ noteId: uuid }).parse(req.params);

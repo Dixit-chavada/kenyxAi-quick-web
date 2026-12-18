@@ -119,6 +119,80 @@ describe('saving a lead', () => {
   });
 });
 
+describe('leads the quick page saves by itself', () => {
+  const voice = { source: 'voice' };
+  const noteHeard = async (text: string) => {
+    const id = await recordedNote('op1@leads.example.com');
+    await h.ctx.db.system.update(leadVoiceNotes).set({ heardText: text }).where(eq(leadVoiceNotes.id, id));
+    return id;
+  };
+
+  it('marks a doubtful one for a check, with a complete number too, and keeps its voice note', async () => {
+    const noteId = await recordedNote('op1@leads.example.com');
+    const { lead } = await operator.ok('POST', '/api/leads', {
+      ...voice,
+      name: '',
+      phone: '97000 00001',
+      noteId,
+      check: true,
+    });
+    expect(lead).toMatchObject({ name: '', phone: '+919700000001', phoneCheck: true });
+    expect(lead.audio).toBeTruthy();
+    // Nobody can take a mark away that the number itself asks for
+    const part = await operator.ok('POST', '/api/leads', { ...voice, phone: '97000 0001', check: false });
+    expect(part.lead).toMatchObject({ phone: null, phoneAsHeard: '97000 0001', phoneCheck: true });
+  });
+
+  it('sent again because no answer came, or twice at once: one lead', async () => {
+    const noteId = await recordedNote('op1@leads.example.com');
+    const body = { ...voice, name: 'Twice', phone: '97000 432101', noteId, check: true };
+    const [a, b] = await Promise.all([
+      operator.ok('POST', '/api/leads', body),
+      operator.ok('POST', '/api/leads', body),
+    ]);
+    const c = await operator.ok('POST', '/api/leads', body);
+    expect(b.lead.id).toBe(a.lead.id);
+    expect(c.lead.id).toBe(a.lead.id);
+    expect(await admin.ok('GET', '/api/leads?search=97000432101')).toHaveLength(1);
+  });
+
+  it('the same digits said again make one lead, also when they are no mobile number', async () => {
+    const say = async (name: string, phone: string) =>
+      operator.ok('POST', '/api/leads', {
+        ...voice,
+        name,
+        phone,
+        noteId: await recordedNote('op1@leads.example.com'),
+        check: true,
+      });
+    const first = await say('Hiren', '97111 22233 4');
+    expect(await say('Hiren', '97111 222334')).toMatchObject({
+      duplicate: true,
+      lead: { id: first.lead.id },
+    });
+    // Another name, or other digits, is somebody else
+    expect((await say('Mitesh', '97111 222334')).duplicate).toBe(false);
+    expect((await say('Hiren', '97111 222335')).duplicate).toBe(false);
+  });
+
+  it('two numbers heard, the first known already: the other one is saved, marked', async () => {
+    await operator.ok('POST', '/api/leads', { name: 'Known', phone: '9733300001' });
+    const body = { ...voice, name: 'New Person', phone: '97333 00001', check: true };
+    const { lead, duplicate } = await operator.ok('POST', '/api/leads', {
+      ...body,
+      noteId: await noteHeard('New Person 9733300001 athva 9733300002'),
+    });
+    expect(duplicate).toBe(false);
+    expect(lead).toMatchObject({ phone: '+919733300002', phoneCheck: true, name: 'New Person' });
+    // Both known: nothing new
+    const again = await operator.ok('POST', '/api/leads', {
+      ...body,
+      noteId: await noteHeard('New Person 9733300001 athva 9733300002'),
+    });
+    expect(again).toMatchObject({ duplicate: true, lead: { name: 'Known', phoneCheck: false } });
+  });
+});
+
 describe('who sees which lead', () => {
   it('operators see their own; reviewers and administrators see all; other organizations none', async () => {
     const { lead } = await operator2.ok('POST', '/api/leads', { name: 'Bhavna Joshi', phone: '9898989898' });
@@ -565,12 +639,16 @@ describe('the Quick lead link', () => {
     expect(res.statusCode).toBe(201);
     expect(res.headers['cache-control']).toBe('private, no-store');
     expect(res.json()).toEqual({
+      id: expect.any(String),
+      key: expect.any(String),
       name: 'Someone New',
       phone: '+919825012345',
       phoneAsHeard: '+91 98250 12345',
       phoneCheck: false,
     });
-    expect(res.body).not.toMatch(/Kiran|"id"|duplicate|createdBy/);
+    const known = await admin.ok('GET', '/api/leads?search=9825012345');
+    expect(res.body).not.toContain(known[0].id);
+    expect(res.body).not.toMatch(/Kiran|duplicate|createdBy/);
     const fresh = await guest.ok('POST', `/api/quick/${token}/leads`, {
       name: 'Link Lead',
       phone: '9811122233',
@@ -620,7 +698,31 @@ describe('the Quick lead link', () => {
       source: 'voice',
       noteId: heard.noteId,
     });
-    const [lead] = await admin.ok('GET', '/api/leads?search=9811100001');
+    // Sent again because no answer came: one lead, and the answer says nothing of it
+    await guest.ok('POST', `/api/quick/${token}/leads`, {
+      name: heard.name,
+      phone: heard.phone,
+      source: 'voice',
+      noteId: heard.noteId,
+    });
+    // Saved by itself with a doubt: marked
+    const doubt = await guest.ok('POST', `/api/quick/${token}/leads`, {
+      name: '',
+      phone: '98111 00071',
+      source: 'voice',
+      check: true,
+    });
+    expect(doubt).toEqual({
+      id: expect.any(String),
+      key: expect.any(String),
+      name: '',
+      phone: '+919811100071',
+      phoneAsHeard: '98111 00071',
+      phoneCheck: true,
+    });
+    expect((await admin.ok('GET', '/api/leads?search=9811100071'))[0].phoneCheck).toBe(true);
+    const [lead, ...more] = await admin.ok('GET', '/api/leads?search=9811100001');
+    expect(more).toEqual([]);
     expect(lead).toMatchObject({ viaLink: true, source: 'voice', audio: expect.any(Object) });
     // Discarding a note of its own, not yet saved
     h.stt.text = 'Naam Gone, number 9811100002';
@@ -672,9 +774,9 @@ describe('the Quick lead link, limits', () => {
       const calls = small.stt.calls.length;
       expect(await guest.fails('POST', voice, webmAudio())).toEqual({ status: 429, code: 'VOICE_LIMIT' });
       expect(small.stt.calls.length).toBe(calls);
-      // Saves: twenty a minute from one address
+      // Saves: sixty a minute from one address, for several phones on one Wi-Fi
       const codes: number[] = [];
-      for (let i = 0; i < 21; i++) {
+      for (let i = 0; i < 61; i++) {
         codes.push(
           (
             await guest.raw('POST', `/api/quick/${token}/leads`, {
@@ -683,8 +785,8 @@ describe('the Quick lead link, limits', () => {
           ).statusCode,
         );
       }
-      expect(codes.slice(0, 20).every((c) => c === 201)).toBe(true);
-      expect(codes[20]).toBe(429);
+      expect(codes.slice(0, 60).every((c) => c === 201)).toBe(true);
+      expect(codes[60]).toBe(429);
     } finally {
       await small.close();
     }
@@ -752,6 +854,8 @@ describe('a device that opened the Quick lead link', () => {
     });
     expect(res.statusCode).toBe(201);
     expect(res.json()).toEqual({
+      id: expect.any(String),
+      key: expect.any(String),
       name: 'Device Lead',
       phone: '+919811144401',
       phoneAsHeard: '9811144401',
@@ -763,7 +867,8 @@ describe('a device that opened the Quick lead link', () => {
     expect(await other.ok('GET', '/api/leads?search=9811144401')).toEqual([]);
     // A number already known: only what was sent comes back
     const again = await device.raw('POST', '/api/quick/device/leads', { name: 'x', phone: '9811144401' });
-    expect(again.body).not.toMatch(/Device Lead|"id"|duplicate|createdBy/);
+    expect(again.body).not.toContain(saved.id);
+    expect(again.body).not.toMatch(/Device Lead|duplicate|createdBy/);
     // Voice, and discarding its own note
     h.stt.text = 'Naam Device Voice, number 9811144402';
     const heard = await device.ok(
@@ -787,6 +892,26 @@ describe('a device that opened the Quick lead link', () => {
       expect(await guest.fails(method, path, body)).toEqual({ status: 401, code: 'DEVICE_NOT_REMEMBERED' });
     }
     expect(await admin.ok('GET', '/api/leads?search=9811144404')).toEqual([]);
+  });
+
+  it('corrects and deletes its own lead through the cookie, with only the name or only the number', async () => {
+    const { url } = await admin.ok('POST', '/api/leads/quick-link');
+    const device = await openOn(url);
+    const saved = '/api/quick/device/saved';
+    const own = await device.ok('POST', '/api/quick/device/leads', { name: 'Cookie', phone: '9811144461' });
+    const named = await device.ok('PATCH', saved, { key: own.key, name: 'Only Name' });
+    expect(named).toMatchObject({ name: 'Only Name', phone: '+919811144461' });
+    const moved = await device.ok('PATCH', saved, { key: named.key, phone: '9811144462' });
+    expect(moved).toMatchObject({ name: 'Only Name', phone: '+919811144462' });
+    expect((await device.ok('POST', saved, { keys: [moved.key] })).leads).toMatchObject([
+      { name: 'Only Name', phone: '+919811144462' },
+    ]);
+    // The key without the cookie opens nothing
+    expect(await new Client(h).fails('PATCH', saved, { key: moved.key, name: 'X' })).toMatchObject({
+      status: 401,
+    });
+    await device.ok('POST', `${saved}/delete`, { key: moved.key });
+    expect(await admin.ok('GET', '/api/leads?search=9811144462')).toEqual([]);
   });
 
   it('a cookie that is forged, of another link or expired opens nothing and is cleared', async () => {
@@ -885,6 +1010,208 @@ describe('a device that opened the Quick lead link', () => {
   });
 });
 
+describe('correcting and deleting a saved lead', () => {
+  const make = async (c: Client, name: string, phone: string) =>
+    (await c.ok('POST', '/api/leads', { name, phone })).lead;
+
+  it('changes the name and number; a corrected number is no longer marked', async () => {
+    const lead = await make(operator, 'Wrong Name', '98111 5550');
+    expect(lead).toMatchObject({ phone: null, phoneCheck: true });
+    const named = await operator.ok('PATCH', `/api/leads/${lead.id}`, { name: 'right   NAME' });
+    expect(named).toMatchObject({ name: 'Right Name', phone: null, phoneCheck: true, status: 'new' });
+    const fixed = await operator.ok('PATCH', `/api/leads/${lead.id}`, { phone: '98111 55501' });
+    expect(fixed).toMatchObject({ name: 'Right Name', phone: '+919811155501', phoneCheck: false });
+    // The status alone, as the Leads page sends it, leaves both
+    expect(await operator.ok('PATCH', `/api/leads/${lead.id}`, { status: 'contacted' })).toMatchObject({
+      name: 'Right Name',
+      phone: '+919811155501',
+      status: 'contacted',
+    });
+    const logged = (await h.ctx.db.system.select().from(auditLogs)).filter(
+      (a) => a.action === 'lead.edited' && a.resourceId === lead.id,
+    );
+    expect(logged).toHaveLength(2);
+    expect(JSON.stringify(logged)).not.toMatch(/Right|98111/);
+  });
+
+  it('refuses a number that is not complete, or that another lead has', async () => {
+    const first = await make(operator, 'First', '9811155511');
+    const second = await make(operator, 'Second', '9811155512');
+    const at = `/api/leads/${second.id}`;
+    expect(await operator.fails('PATCH', at, { phone: '98111' })).toEqual({
+      status: 400,
+      code: 'PHONE_INVALID',
+    });
+    expect(await operator.fails('PATCH', at, { name: 'Changed', phone: '9811155511' })).toEqual({
+      status: 409,
+      code: 'PHONE_TAKEN',
+    });
+    const rows = await operator.ok('GET', '/api/leads?search=98111555');
+    expect(rows.find((l: { id: string }) => l.id === second.id)).toMatchObject({ name: 'Second' });
+    expect(rows.find((l: { id: string }) => l.id === first.id)).toMatchObject({ phone: '+919811155511' });
+  });
+
+  it('only for those who see the lead; the latest few can be asked for', async () => {
+    const lead = await make(operator, 'Mine', '9811155521');
+    expect(await operator2.fails('PATCH', `/api/leads/${lead.id}`, { name: 'X' })).toMatchObject({
+      status: 404,
+    });
+    expect(await other.fails('PATCH', `/api/leads/${lead.id}`, { name: 'X' })).toMatchObject({ status: 404 });
+    expect(await admin.ok('PATCH', `/api/leads/${lead.id}`, { name: 'By Admin' })).toMatchObject({
+      name: 'By Admin',
+    });
+    const latest = await operator.ok('GET', '/api/leads?limit=2');
+    expect(latest).toHaveLength(2);
+    expect(latest[0].id).toBe(lead.id);
+  });
+});
+
+describe('the leads a device saved through the link', () => {
+  let at: string;
+  let guest: Client;
+  /** Another phone with the same link */
+  let second: Client;
+  type Own = { id: string; key: string; name: string; phone: string | null; phoneCheck: boolean };
+  const open = async () => {
+    const { url } = await admin.ok('POST', '/api/leads/quick-link');
+    at = `/api/quick/${url.split('/q/')[1]}`;
+    guest = new Client(h);
+    second = new Client(h);
+  };
+  const add = (c: Client, name: string, phone: string, more = {}): Promise<Own> =>
+    c.ok('POST', `${at}/leads`, { name, phone, ...more });
+  const listed = async (c: Client, keys: string[]): Promise<Own[]> =>
+    (await c.ok('POST', `${at}/saved`, { keys })).leads;
+  const inDb = (phone: string) => admin.ok('GET', `/api/leads?search=${phone}`);
+  beforeAll(open);
+
+  it('are listed, corrected and deleted by the key only that device has', async () => {
+    const a = await add(guest, 'Own One', '9811166601');
+    const b = await add(guest, 'Own Two', '98111 6660', { source: 'voice' });
+    const rows = await listed(guest, [b.key, a.key]);
+    expect(rows.map((r) => [r.id, r.name, r.phoneCheck])).toEqual([
+      [b.id, 'Own Two', true],
+      [a.id, 'Own One', false],
+    ]);
+    const fixed = await guest.ok('PATCH', `${at}/saved`, {
+      key: b.key,
+      name: 'own second',
+      phone: '98111 66602',
+    });
+    expect(fixed).toMatchObject({ id: b.id, name: 'Own Second', phone: '+919811166602', phoneCheck: false });
+    expect((await inDb('9811166602'))[0]).toMatchObject({ name: 'Own Second', phoneCheck: false });
+    expect(await guest.fails('PATCH', `${at}/saved`, { key: b.key, phone: '98111' })).toEqual({
+      status: 400,
+      code: 'PHONE_INVALID',
+    });
+    await guest.ok('POST', `${at}/saved/delete`, { key: a.key });
+    expect(await inDb('9811166601')).toEqual([]);
+    expect(await listed(guest, [b.key, a.key])).toHaveLength(1);
+    const logged = (await h.ctx.db.system.select().from(auditLogs)).filter(
+      (x) => ['lead.edited', 'lead.deleted'].includes(x.action) && x.metadata.viaLink,
+    );
+    expect(logged.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(logged)).not.toMatch(/Own|98111/);
+  });
+
+  it('are out of reach for another device with the same link', async () => {
+    const mine = await add(guest, 'Secret Person', '9811166611');
+    const [row] = await inDb('9811166611');
+    expect(await listed(second, [])).toEqual([]);
+    const other = await add(second, 'Other Phone', '9811166612');
+    // What it can know or guess opens nothing: the ids, its own key, a changed one
+    const changed = `${mine.key.slice(0, 60)}${mine.key[60] === 'A' ? 'B' : 'A'}${mine.key.slice(61)}`;
+    for (const key of [row.id, mine.id, changed, other.key.slice(0, 40) + mine.key.slice(40), 'x']) {
+      expect(await listed(second, [key])).toEqual([]);
+      expect(await second.fails('PATCH', `${at}/saved`, { key, name: 'Taken' })).toMatchObject({
+        status: 404,
+      });
+      expect(await second.fails('POST', `${at}/saved/delete`, { key })).toMatchObject({ status: 404 });
+    }
+    // The key says nothing to who reads it
+    expect(Buffer.from(mine.key, 'base64url').toString('latin1')).not.toMatch(/Secret|98111/);
+    expect((await inDb('9811166611'))[0]).toMatchObject({ name: 'Secret Person' });
+  });
+
+  it('a number somebody saved before: that lead is not read, changed or deleted, nor is it said', async () => {
+    await admin.ok('POST', '/api/leads', { name: 'Team Lead', phone: '9811166621' });
+    const fresh = await add(guest, 'Fresh', '9811166622');
+    const ghost = await add(guest, 'Guess', '9811166621');
+    // Nothing tells the two answers apart
+    expect(Object.keys(ghost)).toEqual(Object.keys(fresh));
+    expect(ghost.key).toHaveLength(fresh.key.length);
+    const [shown] = await listed(guest, [ghost.key]);
+    expect(shown).toMatchObject({ id: ghost.id, name: 'Guess', phone: '+919811166621' });
+    // … also not how the number is written back
+    const [plain, taken] = [await add(guest, 'A', '098111-66625'), await add(guest, 'B', '098111-66621')];
+    for (const r of await listed(guest, [plain.key, taken.key])) {
+      expect(r).toMatchObject({ phoneAsHeard: expect.stringMatching(/^098111-6662\d$/) });
+    }
+    const renamed = await guest.ok('PATCH', `${at}/saved`, { key: shown!.key, name: 'Renamed' });
+    expect(renamed).toMatchObject({ id: ghost.id, name: 'Renamed' });
+    await guest.ok('POST', `${at}/saved/delete`, { key: renamed.key });
+    expect(await inDb('9811166621')).toMatchObject([{ name: 'Team Lead', viaLink: false }]);
+    // With another number it is a lead of this device
+    const moved = await guest.ok('PATCH', `${at}/saved`, { key: ghost.key, phone: '9811166623' });
+    expect(moved).toMatchObject({ id: ghost.id, name: 'Guess', phone: '+919811166623' });
+    expect(await inDb('9811166623')).toMatchObject([{ name: 'Guess', viaLink: true }]);
+    expect(await inDb('9811166621')).toHaveLength(1);
+  });
+
+  it('corrected to a number another lead has: kept for the team to check, without saying so', async () => {
+    const own = await add(guest, 'Corrected', '9811166631');
+    const now = await guest.ok('PATCH', `${at}/saved`, { key: own.key, phone: '9811166621' });
+    expect(now).toMatchObject({ id: own.id, phone: '+919811166621', phoneCheck: false });
+    expect(await listed(guest, [now.key])).toMatchObject([{ phone: '+919811166621', phoneCheck: false }]);
+    const rows = await inDb('Corrected');
+    expect(rows).toMatchObject([{ phone: null, phoneAsHeard: '9811166621', phoneCheck: true }]);
+    expect((await inDb('Team Lead'))[0]).toMatchObject({ phone: '+919811166621' });
+  });
+
+  it('the same number twice on this device is one row, the one that opens the lead', async () => {
+    const one = await add(guest, 'Twice', '9811166641');
+    const two = await add(guest, 'Twice', '9811166641');
+    const rows = await listed(guest, [two.key, one.key]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.id).toBe(one.id);
+    await guest.ok('POST', `${at}/saved/delete`, { key: rows[0]!.key });
+    expect(await inDb('9811166641')).toEqual([]);
+  });
+
+  it('is left to the team once they work on it', async () => {
+    const own = await add(guest, 'Called', '9811166651');
+    const [row] = await inDb('9811166651');
+    await admin.ok('PATCH', `/api/leads/${row.id}`, { status: 'contacted' });
+    for (const [method, path] of [
+      ['PATCH', `${at}/saved`],
+      ['POST', `${at}/saved/delete`],
+    ] as const) {
+      expect(await guest.fails(method, path, { key: own.key })).toEqual({
+        status: 409,
+        code: 'LEAD_IN_WORK',
+      });
+    }
+    expect(await inDb('9811166651')).toHaveLength(1);
+  });
+
+  it('ends when the link is replaced or disabled, also for a device that opens the new one', async () => {
+    const own = await add(guest, 'Before', '9811166661');
+    const old = at;
+    await open();
+    expect(await guest.fails('POST', `${old}/saved`, { keys: [own.key] })).toMatchObject({ status: 410 });
+    expect(await listed(guest, [own.key])).toEqual([]);
+    expect(await guest.fails('PATCH', `${at}/saved`, { key: own.key, name: 'X' })).toMatchObject({
+      status: 404,
+    });
+    await admin.ok('DELETE', '/api/leads/quick-link');
+    expect(await guest.fails('POST', `${at}/saved/delete`, { key: own.key })).toMatchObject({ status: 410 });
+    expect(await inDb('9811166661')).toHaveLength(1);
+    expect(await new Client(h).fails('POST', '/api/quick/device/saved', { keys: [] })).toMatchObject({
+      status: 401,
+    });
+  });
+});
+
 describe('a remembered device, limits', () => {
   it('shares the per-address limits, the per-link limits and the daily voice cap with the link', async () => {
     const small = await harness({ QUICK_LEAD_DAILY_VOICE_LIMIT: '2' });
@@ -911,9 +1238,9 @@ describe('a remembered device, limits', () => {
         code: 'VOICE_LIMIT',
       });
       expect(small.stt.calls.length).toBe(calls);
-      // Saves: twenty a minute from one address, through the token and the cookie together
+      // Saves: sixty a minute from one address, through the token and the cookie together
       const codes: number[] = [];
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 60; i++) {
         const path = i % 2 ? '/api/quick/device/leads' : `/api/quick/${token}/leads`;
         codes.push(
           (await device.raw('POST', path, { phone: `98112${String(i).padStart(5, '0')}` })).statusCode,
@@ -936,7 +1263,9 @@ describe('a remembered device, limits', () => {
 
 describe('nothing is public', () => {
   it('answers no lead request without sign-in', async () => {
-    const guest = new Client(h);
+    // Its own server: the tests above have used up the minute's requests of this address
+    const fresh = await harness();
+    const guest = new Client(fresh);
     for (const [method, url] of [
       ['GET', '/api/leads'],
       ['GET', '/api/leads/summary'],
@@ -951,5 +1280,6 @@ describe('nothing is public', () => {
     }
     expect((await guest.raw('GET', '/api/public/lead-forms/anything')).statusCode).toBe(404);
     expect((await guest.raw('GET', '/api/lead-links')).statusCode).toBe(404);
+    await fresh.close();
   });
 });

@@ -46,7 +46,10 @@ export interface LeadDto {
   /** E.164, null when the number could not be recognised */
   phone: string | null;
   phoneAsHeard: string;
-  /** Someone should check the number: incomplete, not a mobile number, or more than one */
+  /**
+   * Someone should check it: the number is incomplete, not a mobile number or one of two, or it was saved
+   * by itself from a voice note without a clear name or said in parts
+   */
   phoneCheck: boolean;
   event: string | null;
   source: LeadSource;
@@ -78,7 +81,7 @@ export interface LeadsSummaryDto {
   events: string[];
 }
 
-/** What a voice note was heard as: shown for a person to confirm, never saved by itself */
+/** What a voice note was heard as. The page shows it, then saves it with POST /api/leads */
 export interface LeadVoiceResult {
   /** The saved voice note: send it with the lead so the audio stays with it */
   noteId: string;
@@ -92,7 +95,7 @@ export interface LeadVoiceResult {
   check: boolean;
   /** What was heard, in English letters */
   heard: string;
-  /** Two people may have been heard: two different numbers or names. The person saving decides. */
+  /** Two people may have been heard: two different numbers or names. Saved marked for a check. */
   several?: ('name' | 'number')[];
 }
 
@@ -109,8 +112,15 @@ export interface QuickLinkInfoDto {
   voice: boolean;
 }
 
-/** What the link page shows after saving: only what was sent, tidied; nothing of the leads saved */
-export interface QuickLinkSaveResult {
+/**
+ * A lead saved through the link, as the device that saved it sees it: only what was sent, tidied. Nothing
+ * of other leads, also not that the number was known.
+ */
+export interface DeviceLeadDto {
+  /** The same in every answer, to tell the rows apart; opens nothing */
+  id: string;
+  /** Opens this lead for this device, to show, change or delete it; changes with every answer */
+  key: string;
   name: string;
   /** E.164, null when the number could not be recognised */
   phone: string | null;

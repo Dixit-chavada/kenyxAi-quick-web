@@ -266,7 +266,7 @@ async function extractOwner(run: JobRun, item: JobItem, fullText: string): Promi
   await inTenant(run, async (tx) => {
     // What recognition may have misheard in this part blocks approval until a person confirms it.
     const heard = await heardConcerns(tx, job.meetingSessionId, text, {
-      hasContact: !!record.contactOriginal,
+      contact: record.contactOriginal,
       latinScript: ctx.config.LATIN_SCRIPT,
       writer: !!ctx.providers.latin,
     });

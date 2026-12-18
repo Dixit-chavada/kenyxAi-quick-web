@@ -226,7 +226,10 @@ function LeadRow({ lead: l }: { lead: LeadDto }) {
         <span className="lead-number">
           {number || <span className="list-area">No number</span>}
           {l.phoneCheck && (
-            <span className="list-tag list-check" title="The number may be incomplete or mistyped">
+            <span
+              className="list-tag list-check"
+              title="Check the name and number: play the voice note or read what was heard"
+            >
               check
             </span>
           )}

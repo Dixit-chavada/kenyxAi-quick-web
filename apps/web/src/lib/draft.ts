@@ -36,6 +36,14 @@ export function readDraft<T>(key: string): T | undefined {
   }
 }
 
+export function writeDraft(key: string, value: unknown) {
+  try {
+    store()?.setItem(full(key), JSON.stringify(value));
+  } catch {
+    // Full or refused storage: the draft is only a convenience.
+  }
+}
+
 export function clearDraft(key: string) {
   try {
     store()?.removeItem(full(key));

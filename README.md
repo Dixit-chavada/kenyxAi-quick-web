@@ -78,7 +78,9 @@ up in `.env`, it is sent from your own WhatsApp Business number instead; see
 **Quick lead** (link under the recorder, or `/leads/new`, signed in only): when every recorder is busy
 at an expo, the owner or a team member says the name and mobile number into the big microphone
 ("Maru naam Ramesh Patel chhe, number…", in Gujarati, Hindi or English). The page shows the name and
-number it heard, large; one tap saves them and it is ready for the next person. Typing is the fallback.
+number it heard, large, saves them by itself after a few seconds and goes on listening for the next person
+until it is stopped; what it was not sure of is marked for a check. Typing is the fallback. The leads
+saved last stand beside the microphone, newest first, and can be corrected, deleted or hidden there.
 The voice note is kept privately with the lead, like meeting recordings. All leads are on **Leads** in
 the admin panel, with play, Call, WhatsApp, Start interview and CSV export; see
 [docs/leads.md](docs/leads.md).

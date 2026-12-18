@@ -5479,6 +5479,323 @@ dialog.team-dialog {
 .page.ql-public {
   padding-top: var(--s7);
 }
+/* The leads saved last. Under the microphone card; beside it where there is room, out of the flow, so the
+   card never moves when leads arrive */
+.quick-lead {
+  position: relative;
+}
+.ql-list {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-high);
+}
+.ql-list-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4) var(--s3) var(--s5);
+}
+.ql-list-head h2 {
+  line-height: 1.5rem;
+  outline: none;
+}
+.ql-list-count {
+  min-width: 1.5rem;
+  padding-inline: 7px;
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
+  color: var(--busy);
+  font-size: var(--t-sm);
+  font-weight: 700;
+  line-height: 1.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ql-list-head .ql-icon {
+  margin-left: auto;
+}
+.ql-icon {
+  flex: none;
+  width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border-color: transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+}
+.ql-icon:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--busy-soft);
+  color: var(--blue-deep);
+}
+.ql-icon.bad:hover:not(:disabled) {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+/* Padding inside the scroll area: no focus ring is cut off */
+.ql-rows {
+  display: grid;
+  gap: 2px;
+  min-height: 0;
+  margin: 0;
+  padding: var(--s2);
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.ql-row {
+  min-width: 0;
+  border-radius: 20px;
+  transition: background var(--fast);
+}
+.ql-row:hover,
+.ql-row.open {
+  background: var(--tint);
+}
+/* One line, as high when it is shown, changed and deleted: the rows under it stay where they are */
+.ql-row-main,
+.ql-row-edit {
+  display: grid;
+  align-items: center;
+  min-height: 64px;
+  padding: var(--s2);
+}
+.ql-row-main {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--s3);
+  padding-left: var(--s3);
+}
+.ql-row .lead-avatar {
+  font-size: var(--t-sm);
+}
+/* Asking before deleting: the question needs the room of the circle */
+.ql-row.open .ql-row-main {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.ql-row.open .lead-avatar {
+  display: none;
+}
+.ql-row-who {
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
+}
+.ql-row-who strong,
+.ql-row-number > span:first-child,
+.ql-row-ask {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ql-row-who .empty {
+  color: var(--muted);
+  font-weight: 500;
+}
+.ql-row-number {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+.ql-row-number .list-tag {
+  flex: none;
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.125rem;
+}
+.ql-row-ask {
+  color: var(--bad);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.ql-row-actions {
+  display: flex;
+  gap: var(--s1);
+}
+.ql-row.open .ql-row-actions {
+  gap: var(--s2);
+}
+.ql-row-actions > button:not(.ql-icon) {
+  padding-inline: var(--s3);
+  border-radius: 12px;
+}
+.ql-row-edit {
+  grid-template-columns: minmax(0, 1fr) 9.375rem auto auto;
+  gap: 6px;
+}
+.ql-row-edit input:not([type='checkbox']) {
+  height: var(--tap);
+  padding-inline: 10px;
+  border-color: var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  transition:
+    border-color var(--fast),
+    box-shadow var(--fast);
+}
+.ql-row-edit input:not([type='checkbox']):hover {
+  border-color: var(--edge);
+}
+.ql-row-edit input:not([type='checkbox']):focus {
+  border-color: var(--blue);
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(47 75 255 / 0.16);
+}
+.ql-row-edit input[aria-invalid='true']:not([type='checkbox']) {
+  border-color: var(--bad);
+}
+.ql-row-edit input[aria-invalid='true']:not([type='checkbox']):focus {
+  box-shadow: 0 0 0 3px rgb(179 32 47 / 0.16);
+}
+.ql-row-edit .ql-tel-prefix {
+  left: 10px;
+  padding-right: 7px;
+  font-size: 0.9375rem;
+}
+.ql-row-edit .ql-tel-field > input:not([type='checkbox']) {
+  padding-inline: 3.1rem 6px;
+  letter-spacing: 0;
+}
+.ql-square {
+  width: 42px;
+  padding: 0;
+  border-radius: 12px;
+}
+.ql-square:not(.primary, :disabled) {
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--muted);
+}
+.ql-square:not(.primary, :disabled):hover {
+  border-color: var(--edge);
+  color: var(--ink);
+}
+.ql-row-error {
+  display: flex;
+  gap: 6px;
+  padding: 0 var(--s3) var(--s3);
+  color: var(--bad);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.ql-row-error svg {
+  flex: none;
+  margin-top: 1px;
+}
+/* Text under 16 px would make a phone zoom in */
+@media (pointer: coarse) {
+  .ql-row-edit {
+    grid-template-columns: minmax(0, 1fr) 10.25rem auto auto;
+  }
+  .ql-row-edit input:not([type='checkbox']) {
+    font-size: 1rem;
+  }
+}
+/* Phones: the number on a second line, with the tick and × beside it */
+@media (max-width: 480px) {
+  .ql-row-edit {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .ql-row-edit > input:first-child {
+    grid-column: 1 / -1;
+  }
+}
+.ql-list-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s3);
+  padding: var(--s5);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  text-align: center;
+}
+.ql-list-all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 52px;
+  border-top: 1px solid var(--line);
+  color: var(--blue-deep);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ql-list-all:hover {
+  background: var(--tint);
+}
+.ql-list-all:focus-visible {
+  outline-offset: -5px;
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+}
+.ql-list.closed .ql-list-head {
+  padding-block: var(--s1);
+}
+@media (min-width: 1360px) {
+  .ql-list {
+    --side: calc((100vw - 560px) / 2);
+    --apart: clamp(12px, 2vw - 12px, 28px);
+    position: absolute;
+    top: 0;
+    right: calc(var(--apart) - var(--side));
+    display: flex;
+    flex-direction: column;
+    width: min(440px, var(--side) - 2 * var(--apart));
+    max-height: max(320px, 100dvh - 160px);
+  }
+  .ql-list > * {
+    flex: none;
+  }
+  .ql-list.closed {
+    width: auto;
+  }
+  .ql-list > .ql-rows {
+    flex: 0 1 auto;
+    align-content: start;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ql-row.fresh {
+    animation: ql-row-in var(--slow) var(--ease);
+  }
+  .ql-row.open > * {
+    animation: ql-row-open 220ms var(--ease);
+  }
+  .ql-square.busy svg {
+    animation: ql-turn 0.8s linear infinite;
+  }
+}
+@keyframes ql-row-open {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ql-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes ql-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+    background: var(--busy-soft);
+  }
+}
 /* /leads/new on a remembered device: one quiet way to stop that, under the page */
 .ql-forget {
   max-width: 560px;
@@ -5769,6 +6086,55 @@ dialog.team-dialog {
   min-height: 40px;
   font-size: var(--t-sm);
 }
+/* Nothing to press after speaking: said under the microphone in every state */
+.ql-auto {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ok);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.ql-auto svg {
+  flex: none;
+}
+/* Leads that could not be saved yet */
+.ql-unsent {
+  display: block;
+  margin-top: var(--s3);
+}
+/* Until what was heard is saved by itself */
+.ql-countdown {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+}
+.ql-countdown strong {
+  color: var(--blue-deep);
+  font-size: var(--t-lg);
+  font-variant-numeric: tabular-nums;
+}
+.ql-countdown small {
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.ql-countdown-bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: var(--busy-soft);
+}
+.ql-countdown-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue);
+  transform-origin: left;
+  transition: transform 1s linear;
+}
 /* What was heard: large, to be read at a glance */
 .ql-confirm {
   gap: var(--s4);
@@ -5840,6 +6206,7 @@ dialog.team-dialog {
   .ql-dots i,
   .ql-confirm,
   .ql-confirm .ql-big,
+  .ql-countdown-bar > i,
   .ql-heard-check {
     animation: none !important;
     transition: none !important;

@@ -109,8 +109,11 @@ const envSchema = z.object({
   RECORDING_MAX_DURATION_SECONDS: int(10_800),
   RECORDING_MAX_SIZE_MB: int(300),
   RECORDING_RETENTION_DAYS: int(30),
-  /** Voice notes the Quick lead link may send for transcription in 24 hours, per link (bounds the cost) */
-  QUICK_LEAD_DAILY_VOICE_LIMIT: int(300),
+  /**
+   * Voice notes the Quick lead link may send for transcription in 24 hours, per link (bounds the cost).
+   * A full expo day: about a thousand visitors on several phones, two or three notes each.
+   */
+  QUICK_LEAD_DAILY_VOICE_LIMIT: int(3000),
   /** Days a device that opened the Quick lead link may use /leads/new without signing in */
   QUICK_LEAD_DEVICE_DAYS: int(30),
   TRANSCRIPT_RETENTION_DAYS: int(365),

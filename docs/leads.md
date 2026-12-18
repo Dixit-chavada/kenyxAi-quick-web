@@ -3,17 +3,18 @@
 At an expo many business owners come by, but only a few recorders are available. When all of them are
 busy, the team saves **only the owner's name and mobile number**, by voice, so the owner can be called
 back. Everything here is for signed-in team members, with one exception: the organization's **Quick
-lead link** (below), which opens the quick page without signing in and can only save leads.
+lead link** (below), which opens the quick page without signing in, to save leads and to correct or
+delete those saved on the same device.
 
 ## Where
 
-| Who                 | Page                      | What                                                                      |
-| ------------------- | ------------------------- | ------------------------------------------------------------------------- |
-| Any signed-in role  | `/leads/new` (Quick lead) | Big microphone → name and number heard, Save / Record again; Type instead |
-| Any signed-in role  | `/admin/leads`            | New / Contacted / Interviewed / All, search, event, play, CSV, actions    |
-| Administrators      | `/admin/leads`            | Quick lead link panel: Create, Copy link, Open, Rotate, Disable           |
-| Anyone with link    | `/q/<token>`              | The quick page without signing in: voice or typed, ×; nothing else        |
-| A remembered device | `/leads/new`              | The same page as the link, without the token in the address (below)       |
+| Who                 | Page                      | What                                                                     |
+| ------------------- | ------------------------- | ------------------------------------------------------------------------ |
+| Any signed-in role  | `/leads/new` (Quick lead) | Big microphone → name and number heard and saved by itself; Type instead |
+| Any signed-in role  | `/admin/leads`            | New / Contacted / Interviewed / All, search, event, play, CSV, actions   |
+| Administrators      | `/admin/leads`            | Quick lead link panel: Create, Copy link, Open, Rotate, Disable          |
+| Anyone with link    | `/q/<token>`              | The quick page without signing in; only the leads saved on this device   |
+| A remembered device | `/leads/new`              | The same page as the link, without the token in the address (below)      |
 
 Operators see the leads they saved; reviewers and administrators see every lead of the organization
 (the same rule as meetings). The quick page asks for no event: leads saved there have none, and an
@@ -26,21 +27,39 @@ meeting** and no account menu; every other client page keeps both.
 
 1. Tap the microphone and say the name and number, in Gujarati, Hindi, English or a mix:
    "Maru naam Ramesh Patel chhe, mobile number nav aath saat chha…". One tap is enough for many people
-   in a row: the page notices by itself when somebody close speaks and when they are done (below).
+   in a row, for hours: the page notices by itself when somebody close speaks and when they are done, saves
+   what they said and goes on listening (below).
 2. `POST /api/leads/voice` checks the audio (format, size, length up to 30 seconds), stores it privately
    and transcribes it with the speech-to-text service of meetings (`OPENAI_API_KEY`).
 3. The number is read by fixed rules (below). Only the **name** is asked of the text AI
    (`ANTHROPIC_API_KEY`, a one-line task: the name in English letters, or null); a name it gives in
    Gujarati or Devanagari script is written in English letters. Without it the name is taken after
    "my name is / maru naam / mera naam / naam / I am", or from the words before the number.
-4. The page shows the name and the number (`+91 98765 43210`) large; listening waits meanwhile. A number that is not a complete
-   mobile number is marked **check** and opened for typing. **Edit** fixes either field by typing,
-   **Record again** starts over, **Save** saves it. Nothing is saved before Save.
+4. The page shows the name and the number (`+91 98765 43210`) large and **saves them by itself after 5
+   seconds** ("Saving in 5…"). **Save** saves at once, **Edit** stops the countdown and is saved with Save,
+   **Discard** drops it, **Record again** drops it and listens. What is doubtful is shown for 10 seconds and
+   saved **marked for a check** (below). Typed leads are saved only with Save.
 5. After saving: a small green confirmation in the card, "Saved successfully · Name and number saved."
    (amber, "Already saved · This number is already in your leads.", for a number saved before; the
    Quick lead link never says a number was known), for about four seconds or until the next recording
-   starts, and the page listens for the next person by itself (or the typed form is ready). It never shows the name or number, and there is no list of saved leads on the page: the
-   phone may be handed around at an expo. Saved leads are on **Leads**.
+   starts (or the typed form is ready). The lead itself comes in at the top of **Saved leads** (below).
+
+### Saved leads on the quick page (`components/SavedLeads.tsx`)
+
+Beside the microphone card from 1360 px on, with its own scroll; below the card on smaller screens. The card
+never moves when leads arrive. The latest 50 are shown, newest first, with "Check" where `phone_check` is set.
+
+- **Edit** (pencil) opens the name and number in the row, on one line and as high as the row was (on a phone the
+  number has a second line), with the same mask as the typed form. The tick or Enter saves, × or Esc cancels. A
+  corrected number takes the "Check" mark away; a number another lead has is refused under the row. Listening and
+  automatic saving go on meanwhile, and the cursor stays in the row.
+- **Delete** (bin) asks in the row, then removes the lead and its voice note, as on **Leads**.
+- What goes wrong is said in plain words (`plainText` in `lib/api.ts`), never as the server's own text about a
+  request, and what was typed stays.
+- The eye hides the list, for when a visitor looks at the screen; this is remembered on the device
+  (`kenyx.saved-leads-hidden`). It is shown at first.
+- Signed in, these are the leads the person sees on **Leads**, with a link there. Through the link or on a
+  remembered device they are only the leads saved **on that device** (below).
 
 What the microphone shows (`components/VoiceViz.tsx`): at rest it breathes, with slow rings spreading
 from it. While listening a waveform of 28 bars and red rings follow the loudness of the microphone
@@ -54,24 +73,48 @@ keeps the same size, so nothing moves.
 
 - A clip ends after a pause of 1.6 seconds (longer than between the groups of a number) or after 22
   seconds, and is recognised while the page goes on listening.
-- Only a name, or only a number: it is shown and kept, and the page asks for the other part. The two
-  are put together only when each was said alone and within 20 seconds, and the card then says "said
-  separately" to be checked. Somebody who says both is always taken alone. Digits are never joined: part
-  of a number is asked for again. A number alone is shown after 8 seconds; a name alone is dropped
-  after 20.
-- Listening waits while something is on the screen to be checked (the track is disabled, the microphone
-  is not asked for again) and goes on after Save, Record again or Discard.
-- Tapping the microphone finishes: what was said so far is recognised. Cancel, ×, Type instead, leaving
-  the page and a hidden tab stop it and let the microphone go. It also stops after 3 minutes in which
-  nobody close spoke, and after 5 clips in a row without a name or number.
+- Only a name, or only a number: it is kept, and the page asks for the other part. The two are put
+  together only when each was said alone and within 20 seconds, and that is doubtful. Somebody who says
+  both is always taken alone. Digits are never joined. A number alone is shown after 8 seconds; a
+  name without any digits is dropped after 20 and never saved.
+- **Doubtful**: two different numbers, more than one person, name and number said apart, no clear name, or a
+  number that is not a complete mobile number. The card says why, and the lead is saved as it was heard, never
+  cut or repaired, with its voice note and `phone_check` set: "check" on **Leads**, where the note can be
+  played. No column was added: `POST /api/leads` takes `check: true`. When the first of two numbers is
+  known already, the lead is saved with the other one.
+- **The next person speaks during the countdown**: the lead on the card is taken as it is, and the new words are
+  heard from their first syllable. That lead is sent as soon as the new words are recognised (15 seconds at most),
+  since they may correct it (`lib/follows.ts`):
+  - "no, wrong", "na na, khotu", "nahi, galat", "sorry" with another number, or another name: it takes the
+    place of the first; put together from two notes, it is marked;
+  - with another name **and** another number it is another person: both are saved, the first marked;
+  - only "wrong": the first is saved marked, and the page asks for the name and number again;
+  - the same number again, or an incomplete number said again completely: one lead.
+    Without such words nothing is put together: it is the next person.
+- It stops only when somebody taps the microphone (what was said so far is recognised and saved), Cancel,
+  ×, Type instead or leaves the page (what is on the card is saved then, unless it was being edited).
+  Quiet never stops it. After 5 clips in a row without a name or number it pauses after each one, 3 seconds at
+  first and 30 at most, so talk nearby cannot run up the cost; the next name or number ends that.
+- The screen is kept on (Wake Lock, asked for again when the browser let it go). A hidden page or locked screen
+  lets the microphone go and saves what is shown; back on the page it listens again by itself. The same after
+  a call or another app took the microphone, with a few tries. Where the browser wants a tap (some iPhones),
+  it says **Tap to continue**.
+- **No connection, too many requests, an error of the server**: leads wait in the page (`lib/saveQueue.ts`,
+  also kept for the tab, so a reload loses none) and are sent again after 2, 4, 8 … 60 seconds, or at once when
+  the connection is back; a line under the card says how many wait. Voice notes not recognised yet wait
+  too, in memory only (60 at most), while listening goes on. Nothing is saved twice: a voice note makes one
+  lead, however often it is sent, and a number makes one lead.
+- When the server says that speech-to-text does not work, the typed form is shown as before. A minute later
+  (then 2, 4 … 16) it listens again by itself, beginning with the words that could not be read, unless
+  somebody is typing.
 - Notes without a use are removed at once (`DELETE …/voice/:noteId`). The page sends at most 16 voice notes
-  a minute signed in and 8 through the link; past that, or when the server says 429, it says "One
+  a minute signed in and 12 through the link; past that, or when the server says 429, it says "One
   moment" and sends the same clip later.
 - Speech of 8 seconds or more without a name or number (somebody describing their business) gives "Please
   say only your name and mobile number", and listening goes on.
 - What went wrong is said apart: no sound from the microphone, nobody close, nothing clear, words without
-  a name or number, part of a number, the microphone blocked or taken, no connection, voice not
-  available. After a failure voice can be tried again a minute later.
+  a name or number, the microphone blocked or taken, no connection, voice not
+  available.
 
 ### Only the person close to the phone (`lib/speechGate.ts`)
 
@@ -88,7 +131,7 @@ seconds of it. Silence and the crowd are never sent or stored.
 
 No software can tell apart two people who speak equally loud right beside the phone, and in a quiet
 place somebody a metre or two away may be taken when nobody closer has spoken. Two different numbers or
-people in one clip are marked on the card (`several`).
+people in one clip are marked on the card (`several`) and on Leads.
 
 The Mobile number field (typed form and **Edit**) is masked: `+91` is shown fixed in front, only
 digits are taken, shown as `98765 43210`, ten at most. A pasted, filled-in or heard number loses its
@@ -124,7 +167,7 @@ any time.
   ("છત્રણ" for "છ ત્રણ") are read inside a number. English digits said inside Gujarati or Hindi are read in every
   spelling recognition gives them ("નાઇન એઇટ", "नाइन एट", "nain et"); words that are also ordinary ones ("for",
   "tu", "et") only inside a number. Eleven digits, or ten that are no mobile number, are never cut or
-  repaired: the number is asked for again, and the card says what was heard. The name of a business
+  repaired: the card says what was heard, and it is saved like that, marked. The name of a business
   ("company name is …") is never taken as the person's name.
 - **Name** (`cleanName` in `packages/shared/src/leads.ts`): only letters, spaces, dots, hyphens and
   apostrophes; spaces collapsed; Latin words in Title Case (initials such as "R.K." and "RK" stay).
@@ -132,7 +175,9 @@ any time.
   service used for transcripts (`LATIN_SCRIPT`) when it answers within a few seconds; otherwise it is
   kept as typed.
 - **Duplicates**: one lead per recognised number in an organization (`leads_one_per_phone`). Saving a
-  number again answers "Already saved" and fills the name (and voice note) only if it had none.
+  number again answers "Already saved" and fills the name (and voice note) only if it had none. Digits
+  that are no mobile number, said again within a day by voice from the same account or link and without another
+  person's name, make no second lead either.
 
 ## The voice note
 
@@ -159,20 +204,42 @@ stops the old one at once; **Disable** stops it. A link that does not work (neve
 disabled) shows only "This link is no longer active."
 
 The page shows the organization's name and the quick page — voice first, Type instead, × — and
-nothing else: no navigation, no account, no leads. Through the link:
+nothing else: no navigation, no account, and only the leads this device saved. Through the link:
 
 - the token is checked on every request; answers are `no-store` and `noindex`;
 - leads are saved in the link's organization with `created_by` null and `via_link` true; the answer
   is only what was sent, tidied — never a lead saved before, not even whether the number was known;
-- limits: per address 10 voice notes and 20 saves a minute, per link 30 voice notes and 120 saves a
-  minute; voice notes as above (30 seconds, 3 MB, decoded); at most `QUICK_LEAD_DAILY_VOICE_LIMIT`
-  (300 by default) voice notes per link in 24 hours, counted from the audit trail, so discarding does
+- limits: per address 60 voice notes and 60 saves a minute, per link 90 voice notes and 120 saves a
+  minute (all phones at an expo share one address: eight that hear four people a minute each are 32; signed
+  in it is 60 voice notes and 120 saves per address); voice notes as above (30 seconds, 3 MB, decoded); at most `QUICK_LEAD_DAILY_VOICE_LIMIT`
+  (3000 by default: about a thousand visitors with two or three notes each) voice notes per link in 24 hours, counted from the audit trail, so discarding does
   not give one back; beyond it voice answers 429 `VOICE_LIMIT` and the page offers typing;
+- listing, correcting and deleting the device's own leads: 120 requests a minute per address (60 each for
+  correcting and deleting), 300 per link;
 - a hidden field (`website`) that people leave empty: when filled, nothing is saved;
 - the CSRF rule of the API holds (the page is the application's own, from its origin).
 
 Reviewers and administrators see these leads ("· Quick lead link" in the row). Operators see only the
 leads they saved themselves (the existing rule), so not these.
+
+### The leads of one device (`services/device-leads.ts`)
+
+The link is shared, so the link alone opens no lead. The answer to each save carries a **key** to that one
+lead, encrypted with a secret derived from `AUTH_SECRET` (AES-GCM, so it cannot be changed either). The browser
+keeps only these keys (`localStorage`, `kenyx.device-leads`, 50 at most), never names or numbers, and sends them
+in the body of `…/saved`. The server checks each key, its link and its age (`QUICK_LEAD_DEVICE_DAYS`). Another
+device with the same link has no keys, so it can list, change and delete nothing. **Rotate** and **Disable** end
+it at once, **Forget this device** clears the keys. No migration was needed.
+
+- **A number somebody saved before**: the answer and its key look like any other, but the key opens no lead. The
+  row shows only what this device sent; changing or deleting the row leaves the other lead as it is. Given another
+  number, the row becomes a lead of this device. (As before, saving a known number fills a missing name or voice
+  note of that lead.)
+- **Corrected to a number another lead has**: not said, since it would tell who is known. The lead keeps the
+  number as written with `phone_check` set, for the team to sort out.
+- Once the team marked the lead contacted or started its interview, the device can no longer change or delete it
+  (409 `LEAD_IN_WORK`).
+- Whoever holds the unlocked device can see its list: hide it, or use **Forget this device**.
 
 ### A remembered device: `/leads/new` without signing in
 
@@ -201,30 +268,34 @@ was needed.
 
 ## API
 
-| Method and path                      | What                                                                           |
-| ------------------------------------ | ------------------------------------------------------------------------------ |
-| `POST /api/leads/voice?mimeType=…`   | audio body → `{noteId, name, phone, number, check, heard, several?}`; no lead  |
-| `POST /api/leads`                    | `{name, phone, event?, source: voice \| typed, noteId?}` → `{lead, duplicate}` |
-| `GET /api/leads?status&search&event` | visible leads, newest first                                                    |
-| `GET /api/leads/summary`             | counts per status, saved today, event names                                    |
-| `GET /api/leads/export.csv?…`        | the same leads as CSV (UTF-8 with BOM, formula-safe)                           |
-| `GET /api/leads/:id/audio`           | the voice note of a visible lead                                               |
-| `PATCH /api/leads/:id`               | `{status: new \| contacted \| interviewed}`                                    |
-| `DELETE /api/leads/:id`              | removes a visible lead and its voice note                                      |
-| `POST /api/leads/:id/interview`      | a meeting titled "Name · +91 …", linked to the lead                            |
-| `DELETE /api/leads/voice/:noteId`    | removes a voice note this person recorded and that no lead has (403/404/409)   |
-| `GET /api/leads/quick-link`          | administrators: `{link: {url, createdAt} \| null}`, the working link           |
-| `POST /api/leads/quick-link`         | administrators: a new link (the one before stops)                              |
-| `DELETE /api/leads/quick-link`       | administrators: disables the link                                              |
-| `GET /api/quick/:token`              | no sign-in: `{organization, voice}`; 404/410 `LINK_NOT_ACTIVE`                 |
-| `POST /api/quick/:token/voice?…`     | no sign-in: as `POST /api/leads/voice`, within the limits above                |
-| `POST /api/quick/:token/leads`       | no sign-in: `{name, phone, event?, source?, noteId?}` → what was saved, tidied |
-| `DELETE /api/quick/:token/voice/:id` | no sign-in: removes a note of this link not saved with a lead                  |
-| `GET /api/quick/device`              | the remembered device (cookie): as `GET /api/quick/:token`; 401 without it     |
-| `POST /api/quick/device/voice?…`     | the remembered device: as `POST /api/quick/:token/voice`                       |
-| `POST /api/quick/device/leads`       | the remembered device: as `POST /api/quick/:token/leads`                       |
-| `DELETE /api/quick/device/voice/:id` | the remembered device: as `DELETE /api/quick/:token/voice/:id`                 |
-| `DELETE /api/quick/device`           | Forget this device: clears the cookie; the link keeps working                  |
+| Method and path                              | What                                                                                                |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `POST /api/leads/voice?mimeType=…`           | audio body → `{noteId, name, phone, number, check, heard, several?}`; no lead                       |
+| `POST /api/leads`                            | `{name, phone, event?, source: voice \| typed, noteId?, check?}` → `{lead, duplicate}`              |
+| `GET /api/leads?status&search&event&limit`   | visible leads, newest first                                                                         |
+| `GET /api/leads/summary`                     | counts per status, saved today, event names                                                         |
+| `GET /api/leads/export.csv?…`                | the same leads as CSV (UTF-8 with BOM, formula-safe)                                                |
+| `GET /api/leads/:id/audio`                   | the voice note of a visible lead                                                                    |
+| `PATCH /api/leads/:id`                       | `{status?: new \| contacted \| interviewed, name?, phone?}`; 400 `PHONE_INVALID`, 409 `PHONE_TAKEN` |
+| `DELETE /api/leads/:id`                      | removes a visible lead and its voice note                                                           |
+| `POST /api/leads/:id/interview`              | a meeting titled "Name · +91 …", linked to the lead                                                 |
+| `DELETE /api/leads/voice/:noteId`            | removes a voice note this person recorded and that no lead has (403/404/409)                        |
+| `GET /api/leads/quick-link`                  | administrators: `{link: {url, createdAt} \| null}`, the working link                                |
+| `POST /api/leads/quick-link`                 | administrators: a new link (the one before stops)                                                   |
+| `DELETE /api/leads/quick-link`               | administrators: disables the link                                                                   |
+| `GET /api/quick/:token`                      | no sign-in: `{organization, voice}`; 404/410 `LINK_NOT_ACTIVE`                                      |
+| `POST /api/quick/:token/voice?…`             | no sign-in: as `POST /api/leads/voice`, within the limits above                                     |
+| `POST /api/quick/:token/leads`               | no sign-in: `{name, phone, event?, source?, noteId?, check?}` → what was saved, tidied              |
+| `DELETE /api/quick/:token/voice/:id`         | no sign-in: removes a note of this link not saved with a lead                                       |
+| `POST /api/quick/:token/saved`               | no sign-in: `{keys}` → `{leads}`, those these keys open                                             |
+| `PATCH /api/quick/:token/saved`              | no sign-in: `{key, name?, phone?}` → the lead, with a new key                                       |
+| `POST /api/quick/:token/saved/delete`        | no sign-in: `{key}`; removes the lead and its voice note                                            |
+| `GET /api/quick/device`                      | the remembered device (cookie): as `GET /api/quick/:token`; 401 without it                          |
+| `POST /api/quick/device/voice?…`             | the remembered device: as `POST /api/quick/:token/voice`                                            |
+| `POST /api/quick/device/leads`               | the remembered device: as `POST /api/quick/:token/leads`                                            |
+| `DELETE /api/quick/device/voice/:id`         | the remembered device: as `DELETE /api/quick/:token/voice/:id`                                      |
+| `…/api/quick/device/saved`, `…/saved/delete` | the remembered device: as with the token                                                            |
+| `DELETE /api/quick/device`                   | Forget this device: clears the cookie; the link keeps working                                       |
 
 All `/api/leads…` routes need a signed-in user (401 otherwise). Voice answers 503 `VOICE_UNAVAILABLE` without
 speech-to-text, with the kept `noteId` in the error details.
@@ -239,7 +310,7 @@ opens `wa.me` with a message ready.
 Migration `0012_leads.sql` adds `lead_voice_notes` and `leads` (row-level security like every tenant
 table); `0013_quick_lead_link.sql` adds `quick_lead_links`, `lead_voice_notes.link_id` and
 `leads.via_link`. The audit trail records `lead.voice_recorded`, `lead.voice_discarded`,
-`lead.created`, `lead.saved_again`, `lead.status_changed`, `lead.audio_played`, `lead.deleted`,
+`lead.created`, `lead.saved_again`, `lead.edited`, `lead.status_changed`, `lead.audio_played`, `lead.deleted`,
 `lead.exported`, `lead.interview_started`, `lead_link.created`, `lead_link.rotated`,
 `lead_link.disabled` and `quick_link.device_remembered` (saves through the link carry `viaLink`), never a name or number.
 

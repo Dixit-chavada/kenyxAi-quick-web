@@ -10,9 +10,9 @@ Fastify, PostgreSQL with Drizzle, and a job queue in PostgreSQL (no Redis to ope
 1. **Record.** The browser uploads audio every 5 seconds, so a closed tab loses at most the last part.
    At the same time it streams the microphone to the API, which relays it to OpenAI Realtime
    transcription. Text appears in the editor while people speak (see Live text below).
-2. **Transcribe.** After Stop, finished live text is kept as the original transcript. Only stretches
-   the live text does not cover are transcribed from the saved recording, or all of it when live text
-   was not available. Long audio is cut at pauses.
+2. **Transcribe.** After Stop, the saved recording is transcribed once more and replaces the live text,
+   and people nearby are separated (see below). Where that gives nothing better, finished live text stays
+   and only stretches it does not cover are transcribed. Long audio is cut at pauses.
 3. **Review (optional).** With the organization setting `reviewBeforeGenerate` on, the operator
    corrects text and owner boundaries and submits. Off (the default), the transcription job submits
    by itself when it finishes, through the same function, in the name of the person who stopped the
@@ -29,14 +29,32 @@ Fastify, PostgreSQL with Drizzle, and a job queue in PostgreSQL (no Redis to ope
 ## Other voices around a meeting
 
 A meeting has two or more people near the microphone, some of them soft or further away, so other voices
-cannot be told apart by loudness without losing the owner's words. Therefore:
+cannot be told apart by loudness without losing the owner's words; automatic gain also makes everybody in
+the recording equally loud. Therefore:
 
 - The recording is never cut, filtered or thrown away. The browser's noise suppression reduces noise, not
   people; automatic gain stays on, and `voiceIsolation`, which may keep only one voice, is not asked for.
 - People nearby are therefore written into the transcript. Telling speech-to-text about them did not help
   in a trial with synthetic interviews (no bystander left out, phone digits came back as words), so its
   description of a meeting is unchanged.
-- The separation is made when the text is understood (`extract-v9`): the owner is the person who answers the
+- **After Stop** (`pipeline/fresh.ts`) the whole recording is transcribed again in pieces of up to five
+  minutes, three at a time. Live turns end at pauses; in a crowd there are none, so live text breaks words and
+  writes Gujarati as Hindi or English. A piece replaces its live text only when it is about as long and has
+  every "Next Business Owner". A mobile number that lacks a digit is taken from the live text, which
+  heard the same sound. Whenever the two hearings of an owner's contact number differ (that one, or two whole
+  but different numbers), it gets the flag `CHECK_HEARD_NUMBER`, "The number was heard differently twice.
+  Please check it.", which blocks approval until a person confirms it. The transcript review says it too. A
+  number heard the same both times is not marked, nor one that a person typed.
+- **Then Claude marks the lines of people nearby** (`nearby-v1`), a person's lines always together. Clear ones
+  (another trade, an announcement, small talk) are left out of the reviewed text; they stay in the original
+  text and are stored with the label `nearby`. Doubtful ones stay and are named in the note of the review.
+  An answer that would remove most of a meeting only marks.
+- Each step has a time limit and may fail: then the live text is used as before. Text the operator corrected
+  while recording is never replaced. Recordings without any live text take the older path, without the marks.
+- OpenAI's diarization model was tried and not used: in a crowd it mixed up and translated speakers, took as
+  long as half the recording, and ends on 26 February 2027. So was noise reduction of the live session: it
+  removed some far voices, but also digits of the owner's phone number.
+- A second separation is made when the text is understood (`extract-v9`): the owner is the person who answers the
   questions. Nothing is taken from others; announcements and small talk are left out. What a partner,
   relative or employee of the owner says about the business counts (confidence `medium`), and a second
   business of the owner goes into the products with its name. Somebody with a business of their own is never
@@ -209,8 +227,8 @@ on the server, the page connects only to its own origin, and usage is metered pe
   arrives, reconnects with backoff, replaces the provider session before its 60-minute limit
   between two turns, and on Stop waits a bounded time for the last finals.
 - **Gaps.** Every stored turn records which stretch of the recording it accounts for. After Stop the
-  transcription job sends only uncovered stretches to OpenAI file transcription (`gpt-transcribe`), so nothing is
-  transcribed twice and nothing lost by an interruption is missing from the review.
+  transcription job sends the whole recording to OpenAI file transcription (`gpt-transcribe`); stretches where
+  that is not used and live text is missing are sent once more, so nothing lost by an interruption is missing.
 - No research, image or website-writing call happens before the transcript is final and submitted
   (by a person, or by the server when the review setting is off). Claude Haiku writes finished
   passages in English letters during recording; that is the only model call before then.

@@ -84,7 +84,8 @@ export function Review({
 
 function Original({ transcript }: { transcript: TranscriptDto }) {
   if (!transcript.originalText) return null;
-  const turns = transcript.segments.filter((x) => !x.isInterim && x.speaker);
+  const nearby = transcript.segments.filter((x) => x.speaker === 'nearby');
+  const turns = transcript.segments.filter((x) => !x.isInterim && x.speaker && !x.speaker.endsWith('nearby'));
   return (
     <details>
       <summary>Original text, unchanged</summary>
@@ -104,6 +105,16 @@ function Original({ transcript }: { transcript: TranscriptDto }) {
         </>
       ) : (
         <p className="original">{transcript.originalText}</p>
+      )}
+      {nearby.length > 0 && (
+        <>
+          <p className="muted">Left out, because it seems to be from people nearby:</p>
+          <ul className="speakers">
+            {nearby.map((x) => (
+              <li key={x.seq}>{x.text}</li>
+            ))}
+          </ul>
+        </>
       )}
     </details>
   );

@@ -5,6 +5,7 @@ import {
   hasIndianScript,
   LEAD_LIMITS,
   LEAD_STATUSES,
+  mobileNumbers,
   phoneLabel,
   recognizeMobile,
   type LeadDto,
@@ -14,7 +15,6 @@ import {
   type LeadsSummaryDto,
   type LeadVoiceResult,
   type QuickLeadLinkDto,
-  type QuickLinkSaveResult,
 } from '@kenyx/shared';
 import { and, count, desc, eq, gte, ilike, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -104,7 +104,7 @@ const within = <T>(ms: number, work: Promise<T>): Promise<T | null> =>
  * The name in English letters. One in Gujarati or Devanagari script is transliterated by the same
  * service as transcripts, when it is set up and answers quickly; otherwise it is kept as written.
  */
-async function nameInLatin(ctx: AppContext, tenantId: string, input: string): Promise<string> {
+export async function nameInLatin(ctx: AppContext, tenantId: string, input: string): Promise<string> {
   const name = cleanName(input);
   const latin = ctx.providers.latin;
   if (!name || !hasIndianScript(name) || !latin) return name;
@@ -136,28 +136,42 @@ export interface LeadInput {
   source: LeadSource;
   /** The voice note it was said in, from POST /api/leads/voice */
   noteId?: string | null;
+  /** Heard with a doubt (two numbers, no name, said in parts): somebody should check it */
+  check?: boolean;
 }
 
 /**
  * Saves a lead, or finds the one saved before with the same number: a number is never saved twice
  * in an organization. A lead found again gets the name if it had none.
+ *
+ * The quick page saves by itself and sends a lead again when no answer came: a voice note makes one
+ * lead, however often it arrives.
  */
-async function save(
+export async function save(
   ctx: AppContext,
   tenantId: string,
   who: Saver,
   input: LeadInput,
-): Promise<{ id: string; duplicate: boolean; name: string; number: ReturnType<typeof recognizeMobile> }> {
+): Promise<{
+  id: string;
+  duplicate: boolean;
+  name: string;
+  number: ReturnType<typeof recognizeMobile>;
+  /** The number it was saved with: the other one of two, when the first was known */
+  phone: string | null;
+  check: boolean;
+}> {
   const viaLink = !!who.linkId;
   const number = recognizeMobile(input.phone.slice(0, LEAD_LIMITS.phone * 2));
   if (!number.heard) throw badRequest('Please enter the mobile number.', 'PHONE_REQUIRED');
   const name = await nameInLatin(ctx, tenantId, input.name.slice(0, LEAD_LIMITS.name * 2));
   const event = input.event?.replace(/\s+/g, ' ').trim().slice(0, LEAD_LIMITS.event) || null;
+  const check = number.check || !!input.check;
   return ctx.db.tenant(tenantId, async (tx) => {
     // Only a note this person (or this link) recorded, whose audio is still kept
     const [note] = input.noteId
       ? await tx
-          .select({ id: t.leadVoiceNotes.id })
+          .select({ id: t.leadVoiceNotes.id, heard: t.leadVoiceNotes.heardText })
           .from(t.leadVoiceNotes)
           .where(
             and(
@@ -167,30 +181,53 @@ async function save(
               isNotNull(t.leadVoiceNotes.storageKey),
             ),
           )
+          // The same note sent twice at once: the second waits for the first
+          .for('update')
       : [];
-    const [row] = await tx
-      .insert(t.leads)
-      .values({
-        tenantId,
-        name,
-        phone: number.phone,
-        phoneAsHeard: number.heard.slice(0, LEAD_LIMITS.phone),
-        phoneCheck: number.check,
-        event,
-        source: input.source,
-        createdBy: who.userId,
-        viaLink,
-        voiceNoteId: note?.id ?? null,
-      })
-      .onConflictDoNothing({ target: [t.leads.tenantId, t.leads.phone], where: sql`phone is not null` })
-      .returning({ id: t.leads.id });
+    const known = note ? await savedWith(tx, tenantId, note.id) : undefined;
+    if (known) {
+      // Through the link, only the lead made of this note is its own; one that only took the note is not
+      const own = !viaLink || (await madeOf(tx, tenantId, known.id, note!.id));
+      return { id: known.id, duplicate: !own, name, number, phone: own ? known.phone : number.phone, check };
+    }
+    if (!number.phone && input.source === 'voice') {
+      const again = await sameDigitsToday(tx, tenantId, who, name, number.heard);
+      if (again) return { id: again, duplicate: true, name, number, phone: null, check };
+    }
+    const insert = async (phone: string | null) => {
+      const [row] = await tx
+        .insert(t.leads)
+        .values({
+          tenantId,
+          name,
+          phone,
+          phoneAsHeard: (phone === number.phone ? number.heard : phone!).slice(0, LEAD_LIMITS.phone),
+          phoneCheck: check,
+          event,
+          source: input.source,
+          createdBy: who.userId,
+          viaLink,
+          voiceNoteId: note?.id ?? null,
+        })
+        .onConflictDoNothing({ target: [t.leads.tenantId, t.leads.phone], where: sql`phone is not null` })
+        .returning({ id: t.leads.id, phone: t.leads.phone });
+      return row;
+    };
+    let row = await insert(number.phone);
+    // Two numbers were heard and the first is known: the other one must not be lost
+    if (!row && check && note) {
+      for (const other of mobileNumbers(note.heard)) {
+        if (!row && other !== number.phone) row = await insert(other);
+      }
+    }
     if (row) {
       await audit(tx, tenantId, who.userId, 'lead.created', 'lead', row.id, {
         source: input.source,
-        phoneCheck: number.check,
+        phoneCheck: check,
         ...(viaLink && { viaLink }),
+        ...(note && { note: note.id }),
       });
-      return { id: row.id, duplicate: false, name, number };
+      return { id: row.id, duplicate: false, name, number, phone: row.phone, check };
     }
     const [existing] = await tx
       .select()
@@ -209,8 +246,61 @@ async function save(
       source: input.source,
       ...(viaLink && { viaLink }),
     });
-    return { id: existing.id, duplicate: true, name, number };
+    return { id: existing.id, duplicate: true, name, number, phone: number.phone, check };
   });
+}
+
+/** The lead this voice note was saved with */
+async function savedWith(tx: Tx, tenantId: string, noteId: string) {
+  const [lead] = await tx
+    .select({ id: t.leads.id, phone: t.leads.phone })
+    .from(t.leads)
+    .where(and(eq(t.leads.tenantId, tenantId), eq(t.leads.voiceNoteId, noteId)))
+    .limit(1);
+  return lead;
+}
+
+/** Whether saving this voice note made the lead; otherwise the lead was there before and took the note */
+async function madeOf(tx: Tx, tenantId: string, leadId: string, noteId: string): Promise<boolean> {
+  const a = t.auditLogs;
+  const [made] = await tx
+    .select({ id: a.id })
+    .from(a)
+    .where(
+      and(
+        eq(a.tenantId, tenantId),
+        eq(a.action, 'lead.created'),
+        eq(a.resourceId, leadId),
+        sql`${a.metadata}->>'note' = ${noteId}`,
+      ),
+    )
+    .limit(1);
+  return !!made;
+}
+
+/**
+ * Somebody whose number could not be recognised says the same again: the same digits from the same phone
+ * or link within a day, and not another person's name. There is no number to tell them by otherwise.
+ */
+async function sameDigitsToday(tx: Tx, tenantId: string, who: Saver, name: string, heard: string) {
+  const digits = asciiDigits(heard).replace(/\D/g, '');
+  if (digits.length < 7) return undefined;
+  const [lead] = await tx
+    .select({ id: t.leads.id })
+    .from(t.leads)
+    .where(
+      and(
+        eq(t.leads.tenantId, tenantId),
+        isNull(t.leads.phone),
+        eq(t.leads.source, 'voice'),
+        who.userId ? eq(t.leads.createdBy, who.userId) : isNull(t.leads.createdBy),
+        gte(t.leads.createdAt, new Date(Date.now() - DAY)),
+        sql`regexp_replace(${t.leads.phoneAsHeard}, '[^0-9]', '', 'g') = ${digits}`,
+        or(eq(t.leads.name, ''), sql`lower(${t.leads.name}) = ${name.toLowerCase()}`),
+      ),
+    )
+    .limit(1);
+  return lead?.id;
 }
 
 export async function createLead(ctx: AppContext, actor: Actor, input: LeadInput): Promise<LeadSaveResult> {
@@ -417,24 +507,6 @@ async function withinDailyVoiceLimit(ctx: AppContext, tenantId: string, linkId: 
   }
 }
 
-/**
- * Saves a lead through the link. The answer is only what was sent, tidied: never a lead saved
- * before, not even whether the number was known.
- */
-export async function saveViaLink(
-  ctx: AppContext,
-  saver: Saver,
-  input: LeadInput,
-): Promise<QuickLinkSaveResult> {
-  const { name, number } = await save(ctx, saver.tenantId, saver, input);
-  return {
-    name,
-    phone: number.phone,
-    phoneAsHeard: number.heard.slice(0, LEAD_LIMITS.phone),
-    phoneCheck: number.check,
-  };
-}
-
 export interface LeadFilter {
   status?: LeadStatus;
   search?: string;
@@ -497,15 +569,83 @@ export async function leadsSummary(ctx: AppContext, actor: Actor): Promise<Leads
   });
 }
 
+export interface LeadChange {
+  name?: string;
+  phone?: string;
+}
+
+const numberTaken = () => new AppError(409, 'PHONE_TAKEN', 'This number is already saved with another lead.');
+
+/**
+ * Corrects the name or the number of a lead somebody may change (`find` locks it, or throws). A number
+ * written by a person is a complete mobile number, and takes the mark to check it away. When another lead
+ * has it: 'refuse', or 'mark' to keep it as written, marked, without saying so.
+ */
+export async function editLead(
+  ctx: AppContext,
+  who: Saver,
+  find: (tx: Tx) => Promise<Lead>,
+  change: LeadChange,
+  taken: 'refuse' | 'mark',
+): Promise<string> {
+  const number = change.phone === undefined ? null : recognizeMobile(change.phone);
+  if (number && (!number.phone || number.check)) {
+    throw badRequest('Enter a 10-digit mobile number', 'PHONE_INVALID');
+  }
+  const name =
+    change.name === undefined
+      ? undefined
+      : await nameInLatin(ctx, who.tenantId, change.name.slice(0, LEAD_LIMITS.name * 2));
+  const edit = () =>
+    ctx.db.tenant(who.tenantId, async (tx) => {
+      const lead = await find(tx);
+      const set: Partial<typeof t.leads.$inferInsert> = {};
+      if (name !== undefined && name !== lead.name) set.name = name;
+      if (number && number.phone !== (lead.phone ?? recognizeMobile(lead.phoneAsHeard).phone)) {
+        const [other] = await tx
+          .select({ id: t.leads.id })
+          .from(t.leads)
+          .where(and(eq(t.leads.tenantId, who.tenantId), eq(t.leads.phone, number.phone!)));
+        if (other && taken === 'refuse') throw numberTaken();
+        set.phone = other ? null : number.phone;
+        set.phoneAsHeard = number.heard.slice(0, LEAD_LIMITS.phone);
+        set.phoneCheck = !!other;
+      }
+      if (!Object.keys(set).length) return lead.id;
+      await tx.update(t.leads).set(set).where(eq(t.leads.id, lead.id));
+      await audit(tx, who.tenantId, who.userId, 'lead.edited', 'lead', lead.id, {
+        name: set.name !== undefined,
+        number: set.phoneAsHeard !== undefined,
+        ...(who.linkId && { viaLink: true }),
+      });
+      return lead.id;
+    });
+  try {
+    return await edit();
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    // Somebody saved the number at the same moment: now it is seen
+    return edit();
+  }
+}
+
+const isUniqueViolation = (err: unknown): boolean =>
+  typeof err === 'object' &&
+  err !== null &&
+  ((err as { code?: unknown }).code === '23505' || isUniqueViolation((err as { cause?: unknown }).cause));
+
 export async function updateLead(
   ctx: AppContext,
   actor: Actor,
   id: string,
-  change: { status: LeadStatus },
+  change: LeadChange & { status?: LeadStatus },
 ): Promise<LeadDto> {
+  if (change.name !== undefined || change.phone !== undefined) {
+    await editLead(ctx, actor, (tx) => visibleLead(tx, actor, id), change, 'refuse');
+  }
   return ctx.db.tenant(actor.tenantId, async (tx) => {
     const lead = await visibleLead(tx, actor, id);
-    if (lead.status !== change.status) {
+    if (change.status && lead.status !== change.status) {
       await tx.update(t.leads).set({ status: change.status }).where(eq(t.leads.id, id));
       await audit(tx, actor.tenantId, actor.userId, 'lead.status_changed', 'lead', id, {
         from: lead.status,
@@ -517,9 +657,18 @@ export async function updateLead(
 }
 
 /** Deletes a lead and its voice note, audio included. */
-export async function deleteLead(ctx: AppContext, actor: Actor, id: string): Promise<void> {
-  const key = await ctx.db.tenant(actor.tenantId, async (tx) => {
-    const lead = await visibleLead(tx, actor, id);
+export const deleteLead = (ctx: AppContext, actor: Actor, id: string): Promise<void> =>
+  removeLead(ctx, actor, (tx) => visibleLead(tx, actor, id));
+
+/** The same for a lead somebody may delete: `find` locks it, or throws. */
+export async function removeLead(
+  ctx: AppContext,
+  who: Saver,
+  find: (tx: Tx) => Promise<Lead>,
+): Promise<void> {
+  const key = await ctx.db.tenant(who.tenantId, async (tx) => {
+    const lead = await find(tx);
+    const { id } = lead;
     await tx.delete(t.leads).where(eq(t.leads.id, id));
     let storageKey: string | null = null;
     if (lead.voiceNoteId) {
@@ -529,7 +678,10 @@ export async function deleteLead(ctx: AppContext, actor: Actor, id: string): Pro
         .returning({ key: t.leadVoiceNotes.storageKey });
       storageKey = note?.key ?? null;
     }
-    await audit(tx, actor.tenantId, actor.userId, 'lead.deleted', 'lead', id, { audio: !!storageKey });
+    await audit(tx, who.tenantId, who.userId, 'lead.deleted', 'lead', id, {
+      audio: !!storageKey,
+      ...(who.linkId && { viaLink: true }),
+    });
     return storageKey;
   });
   if (key) await ctx.storage.delete(key);

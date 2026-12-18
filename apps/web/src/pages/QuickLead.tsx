@@ -1,32 +1,25 @@
 import { phoneLabel, type LeadDto, type LeadVoiceResult } from '@kenyx/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Keyboard, Mic, Pencil, RotateCcw, Square, TriangleAlert, UserPlus, X } from 'lucide-react';
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type FormEvent,
-  type InputHTMLAttributes,
-  type KeyboardEvent as KeyEvent,
-  type Ref,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { MobileInput } from '../components/MobileInput.tsx';
+import { inSavedLeads, SavedLeads } from '../components/SavedLeads.tsx';
 import { Dialog } from '../components/ui.tsx';
 import { useMicLevel, VoiceBars } from '../components/VoiceViz.tsx';
-import { api, errorText } from '../lib/api.ts';
-import { clearDraft, useDraft } from '../lib/draft.ts';
+import { api, plainText } from '../lib/api.ts';
+import { DEVICE_LEADS, deviceKeys } from '../lib/deviceLeads.ts';
+import { clearDraft, readDraft, useDraft, writeDraft } from '../lib/draft.ts';
+import { formatMobile, heardDigits, isMobile, MOBILE_INVALID, mobileDigits } from '../lib/mobileMask.ts';
+import { SaveQueue, type Trouble } from '../lib/saveQueue.ts';
 import {
-  caretAfter,
-  formatMobile,
-  heardDigits,
-  isMobile,
-  MOBILE_INVALID,
-  mobileDigits,
-} from '../lib/mobileMask.ts';
-import { VoiceLead, type Heard, type Notice } from '../lib/voiceLead.ts';
+  CLEAR_S,
+  DOUBT_S,
+  doubtful,
+  VoiceLead,
+  type Card,
+  type Heard,
+  type Notice,
+} from '../lib/voiceLead.ts';
 import { recorder } from '../recorder/recorder.ts';
 
 /**
@@ -48,13 +41,13 @@ const forgetEvent = () => {
 const SAVED_MS = 4000;
 
 /** A saved lead as the quick page shows it */
-type Shown = Pick<LeadDto, 'id' | 'name' | 'phone' | 'phoneAsHeard' | 'phoneCheck'>;
+type Shown = Pick<LeadDto, 'name' | 'phone' | 'phoneAsHeard' | 'phoneCheck'>;
 type Saved = { lead: Shown; duplicate: boolean };
 type SaveBody = Parameters<typeof api.saveLead>[0];
 
 /** Where the page sends what it records and saves: the signed-in API, or the Quick lead link */
 interface Backend {
-  /** Voice notes a minute: under the limit of the server (20 signed in, 10 through the link) */
+  /** Voice notes a minute from this page; the server takes 60 from one address, for several phones */
   perMinute: number;
   voice: (audio: Blob, mimeType: string) => Promise<LeadVoiceResult>;
   save: (b: SaveBody) => Promise<Saved>;
@@ -83,9 +76,8 @@ const DOWN_WHY: Partial<Record<Why, string>> = {
   blocked: 'The microphone is blocked. Allow it for this page in the browser.',
   missing: 'No microphone was found, or another app is using it.',
   unsupported: 'This browser cannot use the microphone here.',
-  offline: 'There is no connection to the server.',
 };
-/** After voice failed, it can be tried again this much later */
+/** After voice failed, it is tried again this much later, then after twice as long, … */
 const DOWN_MS = 60_000;
 
 /** Why there is nothing to show, and what to do */
@@ -93,21 +85,27 @@ const NOTICES: Record<Notice['kind'], string> = {
   unclear: 'Nothing clear was heard. Hold the phone closer and say it again.',
   'no-details': 'No name or number was heard. Say the name and the mobile number.',
   talk: 'Please say only your name and mobile number.',
-  'part-number': 'That was not a ten-digit mobile number. Say all ten digits again.',
+  again: 'Say the name and the mobile number again.',
   'no-sound': 'No sound came from the microphone. Check that it is not muted or used by another app.',
   nobody: 'Nobody was heard close to the phone. Tap again and speak near it.',
-  chatter: 'Listening stopped: no name or number in what was heard. Tap to start again.',
-  silence: 'Listening stopped after a few quiet minutes. Tap to start again.',
-  hidden: 'Listening stopped because the page was not in front. Tap to start again.',
-  lost: 'The microphone was taken by another app or call. Tap to start again.',
+  lost: 'The microphone was taken by another app or a call.',
+};
+
+/** Why leads heard are not saved yet; they are kept and sent again */
+const TROUBLES: Record<Trouble, [why: string, when: string]> = {
+  offline: ['No connection.', 'when the connection is back'],
+  busy: ['Many leads just now.', 'in a moment'],
+  // Signed out meanwhile, or the link was replaced
+  refused: ['This page may not save now. Sign in or open the link again.', 'after that'],
+  server: ['The server does not answer properly.', 'as soon as it does'],
 };
 
 /**
  * Quick lead, voice first: when every recorder is busy, the owner (or the team member) says the name
  * and mobile number near the phone. One tap starts listening; the page notices by itself when somebody
- * close speaks and when they are done (src/lib/voiceLead.ts), shows what it understood, large, and one
- * tap saves it; then it listens for the next person. Typing is the fallback, and the only way when voice is
- * not available.
+ * close speaks and when they are done (src/lib/voiceLead.ts), shows what it understood, large, counts down
+ * and saves it, and goes on listening for the next person until somebody ends it. Edit stops the
+ * countdown. Typing is the fallback, and the only way when voice is not available; it is saved by hand.
  *
  * × never leaves the page: it clears what is on it (asking first when something would be lost) and
  * shows the microphone again, ready for the next person. With `link` it is the page of the Quick lead
@@ -127,11 +125,13 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
     () =>
       link
         ? {
-            perMinute: 8,
+            perMinute: 12,
             voice: (audio, mimeType) => api.quickLinkVoice(link.token, audio, mimeType),
             save: async (b) => {
               const r = await api.quickLinkSave(link.token, { ...b, website: trap.current || undefined });
-              return { lead: { ...r, id: `${Date.now()}-${r.phoneAsHeard}` }, duplicate: false };
+              // Only this device has the key to it, to show, change and delete it later
+              deviceKeys.add(r.key);
+              return { lead: r, duplicate: false };
             },
             discard: (noteId) => api.quickLinkDiscard(link.token, noteId),
           }
@@ -146,8 +146,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   const [downWhy, setDownWhy] = useState<string | null>(null);
   /** The voice note kept when voice could not be read: it goes with the lead typed next */
   const [keptNote, setKeptNote] = useState<string | null>(null);
-  const [result, setResult] = useDraft<Heard | null>(`${drafts}:heard`, null);
-  const [toast, setToast] = useState<{ again: boolean; key: number } | null>(null);
+  const [toast, setToast] = useState<{ again: boolean; check: boolean; key: number } | null>(null);
   /** Something typed in the form, not saved yet */
   const [typedSome, setTypedSome] = useState(false);
   /** A new one clears the forms */
@@ -167,21 +166,45 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   const [atMic, setAtMic] = useState(false);
   const typed = typing || (voiceOff && !atMic);
   /** Voice stopped working: the typed form, whatever is on the screen */
+  const downs = useRef(0);
   const down = (why: Why, noteId: string | null) => {
+    downs.current++;
     setKeptNote(noteId);
     setDownWhy(DOWN_WHY[why] ?? null);
     setVoiceDown(true);
     setAtMic(false);
   };
-  // A passing trouble does not end voice for the whole day. The typed form stays, with a way back.
+  const [lead] = useState(() => new VoiceLead());
+  const voice = useSyncExternalStore(lead.subscribe, lead.getView);
+  const { card } = voice;
+  /** Voice again, beginning with what it failed on: that gets a new recording on the server */
+  const voiceAgain = () => {
+    if (keptNote) void discardNotes([keptNote]);
+    setKeptNote(null);
+    setVoiceDown(false);
+    setTyping(false);
+    lead.wake();
+  };
+  // A passing trouble does not end voice for the whole day: listening goes on by itself, unless somebody is
+  // typing. Where it needs a tap (the microphone was refused), the typed form stays, with a way back.
+  const tryAgain = useRef(() => {});
   useEffect(() => {
-    if (!voiceDown) return;
-    const t = window.setTimeout(() => {
+    tryAgain.current = () => {
+      if (lead.suspended && !typedSome) return voiceAgain();
       if (!atMic) setTyping(true);
       setVoiceDown(false);
-    }, DOWN_MS);
+    };
+  });
+  useEffect(() => {
+    if (!voiceDown) return;
+    const ms = DOWN_MS * 2 ** Math.min(Math.max(0, downs.current - 1), 4);
+    const t = window.setTimeout(() => tryAgain.current(), ms);
     return () => window.clearTimeout(t);
-  }, [voiceDown, atMic, setTyping]);
+  }, [voiceDown]);
+  const works = !!card || !!voice.kept;
+  useEffect(() => {
+    if (works) downs.current = 0;
+  }, [works]);
 
   useEffect(forgetEvent, []);
 
@@ -191,48 +214,85 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const [lead] = useState(() => new VoiceLead());
-  const voice = useSyncExternalStore(lead.subscribe, lead.getView);
+  const [queue] = useState(() => new SaveQueue<Saved>(`${drafts}:saving`));
+  const unsent = useSyncExternalStore(queue.subscribe, queue.getView);
+  /** What is on the card, and the changes made to it: gone as soon as it is saved or thrown away */
+  const forgetCard = () => {
+    for (const k of ['heard', 'confirm']) clearDraft(`${drafts}:${k}`);
+  };
   useEffect(() => {
+    queue.send = ({ noteId, name, phone, check }) =>
+      backend.save({ name, phone, source: 'voice', noteId, ...(check && { check }) });
+    queue.saved = (r, { check }) => confirmed(r, check);
     lead.actions = {
       recognise: backend.voice,
       discard: backend.discard,
       perMinute: backend.perMinute,
-      show: setResult,
+      save: ({ noteId, name, phone }, check, waits) => {
+        forgetCard();
+        const digits = heardDigits(phone);
+        queue.add({ noteId, name, phone: isMobile(digits) ? formatMobile(digits) : phone, check }, waits);
+      },
+      settle: (noteId, check) => queue.settle(noteId, check),
+      withdraw: (noteId) => queue.withdraw(noteId),
       down,
     };
   });
+  // A reload (Chrome discarding the tab) shows what was on the card again, and goes on saving the rest.
+  // Leaving the page lets the microphone go; what is shown is saved, unless somebody is changing it.
+  useEffect(() => {
+    queue.start();
+    const kept = readDraft<Heard>(`${drafts}:heard`);
+    if (kept) lead.restore(kept, readDraft(`${drafts}:confirm`) !== undefined);
+    return () => {
+      lead.leave();
+      queue.stop();
+    };
+  }, [lead, queue, drafts]);
+  const shown = card?.heard;
+  useEffect(() => {
+    if (shown) writeDraft(`${drafts}:heard`, shown);
+    else clearDraft(`${drafts}:heard`);
+  }, [shown, drafts]);
+  // Closing the tab would lose what could not be saved yet
+  useEffect(() => {
+    if (!unsent.waiting) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [unsent.waiting]);
   // The next person speaks: the confirmation of the one before goes
   const { speaking } = voice;
   useEffect(() => {
     if (speaking) setToast(null);
   }, [speaking]);
-  // Leaving the page lets the microphone go
-  useEffect(() => () => lead.cancel(), [lead]);
 
   /**
-   * After saving: a small confirmation that it worked — never the name or number, since the phone may be
-   * passed around at an expo — and ready for the next person at once.
+   * After saving: a small confirmation that it worked, without the name or number (those are in the list
+   * of saved leads, which can be hidden), and ready for the next person at once.
    */
+  const confirmed = (r: Saved, check = false) => {
+    setToast({ again: r.duplicate, check, key: Date.now() });
+    if (link) return void queries.invalidateQueries({ queryKey: DEVICE_LEADS });
+    void queries.invalidateQueries({ queryKey: ['leads-summary'] });
+    void queries.invalidateQueries({ queryKey: ['leads'] });
+  };
+  /** The typed form was saved, with the recording that could not be read, if there was one */
   const saved = (r: Saved) => {
-    setToast({ again: r.duplicate, key: Date.now() });
-    clearDraft(`${drafts}:confirm`);
-    setResult(null);
+    confirmed(r);
+    if (keptNote) lead.typed();
     setKeptNote(null);
-    lead.resume();
-    if (!link) {
-      void queries.invalidateQueries({ queryKey: ['leads-summary'] });
-      void queries.invalidateQueries({ queryKey: ['leads'] });
-    }
+    if (lead.suspended && !voiceDown) voiceAgain();
   };
   useEffect(() => {
-    if (!typed && !result && voice.state !== 'reading') mic.current?.focus();
-  }, [typed, result, voice.state, toast]);
+    // Never out of a saved lead somebody is changing
+    if (!typed && !shown && voice.state !== 'reading' && !inSavedLeads()) mic.current?.focus();
+  }, [typed, shown, voice.state, toast]);
 
   const listening = voice.state === 'listening';
   /** The microphone and its waveform: the level meter writes the loudness into it */
   const stage = useRef<HTMLDivElement>(null);
-  useMicLevel(voice.stream, stage);
+  useMicLevel(card ? null : voice.stream, stage);
 
   /** Removes the voice notes not saved with a lead at once; one that fails goes with the daily sweep. */
   const discardNotes = (notes: (string | null | undefined)[]) =>
@@ -242,7 +302,6 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
     lead.cancel();
     forgetForms();
     setToast(null);
-    setResult(null);
     setKeptNote(null);
     setTypedSome(false);
     setTyping(false);
@@ -251,15 +310,15 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   };
   /** The typed and heard forms start empty when drawn again */
   const forgetForms = () => {
-    for (const k of ['typed', 'confirm']) clearDraft(`${drafts}:${k}`);
+    for (const k of ['typed', 'confirm', 'heard']) clearDraft(`${drafts}:${k}`);
   };
   /** Something would be lost: a name or number typed, a recording heard or kept, or words being said. */
-  const unsaved = typedSome || !!result || !!keptNote || !!voice.kept || voice.capturing || voice.recognising;
+  const unsaved = typedSome || !!card || !!keptNote || !!voice.kept || voice.capturing || voice.recognising;
   /**
    * × shows on every screen but the microphone at rest ("Tap and say …"), where there is nothing to
    * close: listening, reading, what was heard, the typed form and anything unsaved keep it.
    */
-  const closable = typed || unsaved || voice.state !== 'idle';
+  const closable = typed || unsaved || voice.state !== 'idle' || voice.interrupted;
   const close = () => {
     if (asking || discarding) return;
     if (unsaved) {
@@ -273,7 +332,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   const discardAll = async () => {
     setDiscarding(true);
     lead.cancel();
-    await discardNotes([result?.noteId, keptNote]);
+    await discardNotes([keptNote]);
     setDiscarding(false);
     setAsking(false);
     clear();
@@ -283,7 +342,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   // at rest) Esc does nothing either: it never does what no button on the screen does.
   const onEscape = useRef<() => void>(() => {});
   useEffect(() => {
-    onEscape.current = listening && !typed && !result ? () => lead.cancel() : closable ? close : () => {};
+    onEscape.current = listening && !typed && !card ? () => lead.cancel() : closable ? close : () => {};
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -305,7 +364,10 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
    */
   const said = toast?.again
     ? { title: 'Already saved', text: 'This number is already in your leads.' }
-    : { title: 'Saved successfully', text: 'Name and number saved.' };
+    : {
+        title: 'Saved successfully',
+        text: toast?.check ? 'Our team will check the details.' : 'Name and number saved.',
+      };
   const savedNote = toast && (
     <div key={toast.key} className={`ql-saved${toast.again ? ' again' : ''}`} aria-hidden>
       <span className="ql-saved-check">
@@ -326,7 +388,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   const keepOn = () => {
     if (discarding) return;
     setAsking(false);
-    if (!result && !typed) lead.resume();
+    if (!typed) lead.resume();
   };
 
   return (
@@ -353,6 +415,14 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
       <div className="ql-main">
         <div className="ql-said" aria-live="polite">
           {toast && <span key={toast.key}>{`${said.title}. ${said.text}`}</span>}
+          {/* Once for each lead, not every second */}
+          {shown && card.seconds !== null && (
+            <span key={shown.noteId}>
+              {`Heard: ${shown.name || 'no name'}, ${shown.phone}. Saved by itself in ${
+                doubtful(shown) ? DOUBT_S : CLEAR_S
+              } seconds.`}
+            </span>
+          )}
         </div>
         {closable && (
           <button
@@ -365,7 +435,25 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
             <X size={22} aria-hidden />
           </button>
         )}
-        {typed ? (
+        {card ? (
+          <Confirm
+            key={card.heard.noteId}
+            draft={`${drafts}:confirm`}
+            card={card}
+            listening={listening && voice.ready}
+            onEdit={() => lead.edit()}
+            onSave={(as) => lead.save(as)}
+            onAgain={() => {
+              forgetCard();
+              lead.discard();
+              void lead.start();
+            }}
+            onDiscard={() => {
+              forgetCard();
+              lead.discard();
+            }}
+          />
+        ) : typed ? (
           <TypedForm
             key={round}
             draft={`${drafts}:typed`}
@@ -381,29 +469,9 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
                 : () => {
                     forgetForms();
                     setTypedSome(false);
-                    setTyping(false);
+                    voiceAgain();
                   }
             }
-          />
-        ) : result ? (
-          <Confirm
-            key={round}
-            draft={`${drafts}:confirm`}
-            heard={result}
-            save={backend.save}
-            onSaved={saved}
-            onAgain={() => {
-              void discardNotes([result.noteId]);
-              forgetForms();
-              setResult(null);
-              void lead.start();
-            }}
-            onDiscard={() => {
-              void discardNotes([result.noteId]);
-              forgetForms();
-              setResult(null);
-              lead.resume();
-            }}
           />
         ) : (
           <section className="ql-card ql-voice" aria-label="Say the name and number">
@@ -454,8 +522,12 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
                       <Check size={16} aria-hidden /> {voice.kept.name || voice.kept.phone}
                     </span>
                   )}
-                  {!voice.ready ? null : voice.waiting ? (
+                  {!voice.ready ? null : voice.waiting === 'talk' ? (
+                    <span className="ql-quiet">Much talk nearby. Listening again in a moment…</span>
+                  ) : voice.waiting ? (
                     <span className="ql-quiet">Many voice notes just now. One moment…</span>
+                  ) : voice.offline ? (
+                    <span className="ql-quiet">No connection. What you say is kept and saved later.</span>
                   ) : voice.hint === 'dead' ? (
                     <span className="ql-quiet">No sound from the microphone. Is it muted?</span>
                   ) : voice.hint === 'closer' ? (
@@ -483,6 +555,11 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
                     <i>.</i>
                   </span>
                 </strong>
+              ) : voice.interrupted ? (
+                <>
+                  <strong>Tap to continue</strong>
+                  <span className="muted">Listening was interrupted. Nothing that was heard is lost.</span>
+                </>
               ) : savedNote ? (
                 <>
                   {savedNote}
@@ -519,11 +596,22 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
                 <Keyboard size={16} aria-hidden /> Type instead
               </button>
             </div>
+            <p className="ql-auto">
+              <Check size={16} aria-hidden /> Saved automatically after you speak
+            </p>
           </section>
         )}
+        {unsent.trouble && (
+          <p className="ql-voice-error ql-unsent" role="status">
+            {TROUBLES[unsent.trouble][0]} {unsent.waiting === 1 ? '1 lead is' : `${unsent.waiting} leads are`}{' '}
+            kept here and saved by itself {TROUBLES[unsent.trouble][1]}.
+          </p>
+        )}
         {/* The typed form: at the top of the card, between its corners (the microphone has it above) */}
-        {typed && savedNote && <div className="ql-saved-slot">{savedNote}</div>}
+        {(typed || card) && savedNote && <div className="ql-saved-slot">{savedNote}</div>}
       </div>
+
+      <SavedLeads link={link} />
 
       <Dialog title="Discard this lead?" open={asking} onClose={keepOn} className="ql-discard-dialog">
         <p>The name, number and recording will not be saved.</p>
@@ -559,7 +647,7 @@ function useSave(send: Backend['save'], onSaved: (r: Saved) => void) {
       onSaved(await send(b));
       return true;
     } catch (err) {
-      setError(errorText(err));
+      setError(plainText(err, 'Could not save. Please try again.'));
       return false;
     } finally {
       busy.current = false;
@@ -589,127 +677,77 @@ function NumberHint({ digits, id }: { digits: string; id: string }) {
   );
 }
 
-type MobileInputProps = Omit<
-  InputHTMLAttributes<HTMLInputElement>,
-  'value' | 'onChange' | 'onPaste' | 'onKeyDown' | 'type' | 'inputMode' | 'autoComplete' | 'maxLength'
-> & { digits: string; onDigits: (digits: string) => void; ref?: Ref<HTMLInputElement> };
-
-/**
- * The mobile number, masked: "+91" in front (shown, not part of the value), digits only, shown as
- * "98765 43210", at most ten. Letters and symbols do nothing; a pasted or filled-in number loses its
- * spaces, dashes, brackets and +91, 91 or 0 in front. Backspace just after the space removes the
- * digit before it.
- */
-function MobileInput({ digits, onDigits, className, ref, ...rest }: MobileInputProps) {
-  /** Shows `next` with the caret after its first `count` digits, then keeps it */
-  const put = (el: HTMLInputElement, next: string, count: number) => {
-    el.value = formatMobile(next);
-    const at = caretAfter(Math.min(count, next.length));
-    el.setSelectionRange(at, at);
-    if (next !== digits) onDigits(next);
-  };
-  const change = (e: ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value;
-    const at = e.target.selectionStart ?? raw.length;
-    put(e.target, mobileDigits(raw), mobileDigits(raw.slice(0, at)).length);
-  };
-  const paste = (e: ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const el = e.currentTarget;
-    const shown = el.value;
-    const before = shown.slice(0, el.selectionStart ?? shown.length).replace(/\D/g, '');
-    const after = shown.slice(el.selectionEnd ?? shown.length).replace(/\D/g, '');
-    const pasted = mobileDigits(e.clipboardData.getData('text'));
-    put(el, (before + pasted + after).slice(0, 10), before.length + pasted.length);
-  };
-  const key = (e: KeyEvent<HTMLInputElement>) => {
-    const el = e.currentTarget;
-    const at = el.selectionStart;
-    if (at === null || at !== el.selectionEnd) return;
-    // Over the space: the digit on its other side goes
-    if (e.key === 'Backspace' && el.value[at - 1] === ' ') {
-      e.preventDefault();
-      put(el, digits.slice(0, 4) + digits.slice(5), 4);
-    } else if (e.key === 'Delete' && el.value[at] === ' ') {
-      e.preventDefault();
-      put(el, digits.slice(0, 5) + digits.slice(6), 5);
-    }
-  };
-  return (
-    <span className={`ql-tel-field${className ? ` ${className}` : ''}`}>
-      <span className="ql-tel-prefix" aria-hidden>
-        +91
-      </span>
-      <input
-        {...rest}
-        ref={ref}
-        value={formatMobile(digits)}
-        onChange={change}
-        onPaste={paste}
-        onKeyDown={key}
-        type="tel"
-        inputMode="numeric"
-        autoComplete="tel-national"
-        placeholder="98765 43210"
-      />
-    </span>
-  );
-}
-
 const DOUBTS: Record<NonNullable<Heard['doubt']>[number], string> = {
-  number: 'Two different numbers were heard. Check the number with the person.',
-  name: 'More than one person was heard. Check the name with the person.',
-  parts: 'The name and the number were said separately. Check that they belong together.',
+  number: 'Two different numbers were heard. Our team will check which one is right.',
+  name: 'More than one person was heard. Our team will check the name.',
+  parts: 'The name and the number were said separately. Our team will check that they belong together.',
 };
 
-/** What the voice note was heard as, large, with one tap to save and a way to fix a field. */
+/**
+ * What the voice note was heard as, large. It is saved by itself when the countdown ends; Edit stops
+ * that, and then Save saves it.
+ */
 function Confirm({
-  heard,
-  save: send,
-  onSaved,
+  card: { heard, seconds },
+  listening,
+  onEdit,
+  onSave,
   onAgain,
   onDiscard,
   draft,
 }: {
   /** Where the corrections are kept for this tab */
   draft: string;
-  heard: Heard;
-  save: Backend['save'];
-  onSaved: (r: Saved) => void;
+  card: Card;
+  /** The next person can speak already */
+  listening: boolean;
+  onEdit: () => void;
+  onSave: (as?: { name: string; phone: string; check: boolean }) => void;
   onAgain: () => void;
   /** Throws away what was heard and its recording, back to the microphone */
   onDiscard: () => void;
 }) {
+  const byHand = seconds === null;
   // What was heard, in the mask: whatever does not fit is left out and the number marked to check
-  const [fixed, setFixed] = useDraft(draft, () => ({ name: heard.name, phone: heardDigits(heard.phone) }));
-  const { name, phone } = fixed;
+  const asHeard = { name: heard.name, phone: heardDigits(heard.phone) };
+  const [fixed, setFixed, forget] = useDraft(draft, asHeard);
+  const { name, phone } = byHand ? fixed : asHeard;
   const setName = (v: string) => setFixed((f) => ({ ...f, name: v }));
   const setPhone = (v: string) => setFixed((f) => ({ ...f, phone: v }));
   const [editName, setEditName] = useState(false);
-  // A number not heard completely opens for typing at once.
-  const [editPhone, setEditPhone] = useState(() => !isMobile(heardDigits(heard.phone)));
-  const { save, saving, error, setError } = useSave(send, onSaved);
+  // Stopped without a complete number (or brought back while it was being typed): open for typing
+  const [editPhone, setEditPhone] = useState(byHand && !isMobile(phone));
+  const [error, setError] = useState<string | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const complete = isMobile(phone);
   useEffect(() => {
-    if (!editName && !editPhone) saveButton.current?.focus();
+    if (!editName && !editPhone && !inSavedLeads()) saveButton.current?.focus();
   }, [editName, editPhone]);
+  const edit = (open: (v: boolean) => void) => {
+    if (!byHand) setFixed(asHeard);
+    open(true);
+    onEdit();
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void save({
+    if (!byHand) return onSave();
+    if (editPhone && !complete) return setError(MOBILE_INVALID);
+    forget();
+    onSave({
       name,
-      phone: formatMobile(phone),
-      source: 'voice',
-      noteId: heard.noteId,
+      phone: complete ? formatMobile(phone) : heard.phone,
+      // Looked at by somebody; only what they did not touch may still need a check
+      check: !name.trim() || !complete || (!editPhone && !!heard.doubt?.includes('number')),
     });
   };
+  const total = doubtful(heard) ? DOUBT_S : CLEAR_S;
   return (
     <form className="ql-card ql-confirm" onSubmit={submit} aria-label="Check and save" noValidate>
       <p className="ql-eyebrow">
         <span className="ql-heard-check" aria-hidden>
           <Check size={14} />
         </span>{' '}
-        Heard — check and save
+        {byHand ? 'Check and save' : 'Heard'}
       </p>
       <div className="ql-heard-field">
         <span className="ql-label">Name</span>
@@ -729,7 +767,7 @@ function Confirm({
             <button
               type="button"
               className="link ql-fix"
-              onClick={() => setEditName(true)}
+              onClick={() => edit(setEditName)}
               aria-label="Edit name"
             >
               <Pencil size={14} aria-hidden /> Edit
@@ -755,24 +793,24 @@ function Confirm({
         ) : (
           <>
             <strong className={`ql-big ql-tel${complete ? '' : ' check'}`}>
-              {complete ? phoneLabel(`+91${phone}`) : formatMobile(phone) || 'Number not heard'}
+              {complete ? phoneLabel(`+91${phone}`) : heard.phone || 'Number not heard'}
             </strong>
             <button
               type="button"
               className="link ql-fix"
-              onClick={() => setEditPhone(true)}
+              onClick={() => edit(setEditPhone)}
               aria-label="Edit mobile number"
             >
               <Pencil size={14} aria-hidden /> Edit
             </button>
           </>
         )}
-        {(editPhone || !complete) && <NumberHint digits={phone} id="ql-heard-number" />}
+        {(editPhone || !complete) && <NumberHint digits={phone || heard.phone} id="ql-heard-number" />}
       </div>
       {heard.heard && <p className="ql-heard">Heard: “{heard.heard}”</p>}
-      {heard.phone.replace(/\D/g, '').length >= 10 && !isMobile(heardDigits(heard.phone)) && (
+      {!!heard.phone && !isMobile(asHeard.phone) && (
         <p className="ql-voice-error ql-doubt">
-          “{heard.phone}” was heard, which is not a ten-digit mobile number. Ask for the number again.
+          “{heard.phone}” was heard, which is not a ten-digit mobile number. Please say the number again.
         </p>
       )}
       {heard.doubt?.map((d) => (
@@ -785,14 +823,27 @@ function Confirm({
           {error}
         </p>
       )}
+      {!byHand && (
+        // Read out once when the card comes (above), not every second
+        <div className="ql-countdown" aria-hidden>
+          <strong>Saving in {seconds}…</strong>
+          <span className="ql-countdown-bar">
+            <i style={{ transform: `scaleX(${seconds / total})` }} />
+          </span>
+          <small>
+            {doubtful(heard) ? 'Saved for our team to check. ' : ''}
+            {listening ? 'The next person can speak now.' : 'Nothing to press.'}
+          </small>
+        </div>
+      )}
       <div className="ql-actions">
-        <button ref={saveButton} type="submit" className="primary big ql-save" disabled={saving}>
-          <UserPlus size={20} aria-hidden /> {saving ? 'Saving…' : 'Save'}
+        <button ref={saveButton} type="submit" className="primary big ql-save">
+          <UserPlus size={20} aria-hidden /> Save
         </button>
-        <button type="button" className="big ql-again" onClick={onAgain} disabled={saving}>
+        <button type="button" className="big ql-again" onClick={onAgain}>
           <RotateCcw size={18} aria-hidden /> Record again
         </button>
-        <button type="button" className="link ql-discard" onClick={onDiscard} disabled={saving}>
+        <button type="button" className="link ql-discard" onClick={onDiscard}>
           Discard
         </button>
       </div>

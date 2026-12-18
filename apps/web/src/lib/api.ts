@@ -14,7 +14,7 @@ import type {
   LeadVoiceResult,
   QuickLeadLinkDto,
   QuickLinkInfoDto,
-  QuickLinkSaveResult,
+  DeviceLeadDto,
   OwnerSection,
   PublishingDto,
   QueueDto,
@@ -52,6 +52,19 @@ export const errorText = (err: unknown): string =>
   err instanceof ApiError ? err.message : 'Something went wrong. Please try again.';
 
 export const isSetup = (err: unknown) => err instanceof ApiError && err.code.endsWith('_NOT_CONFIGURED');
+
+/**
+ * On the quick page, which visitors see: only texts written for people. What the server says about a
+ * request it does not understand (an older server, for example) never is one.
+ */
+const PLAIN: Record<string, string> = {
+  PHONE_REQUIRED: 'Enter a 10-digit mobile number',
+  PHONE_INVALID: 'Enter a 10-digit mobile number',
+  PHONE_TAKEN: 'This number is already saved for another lead.',
+  LEAD_IN_WORK: 'Our team is already working on this one.',
+};
+export const plainText = (err: unknown, otherwise: string): string =>
+  (err instanceof ApiError && PLAIN[err.code]) || otherwise;
 
 /** The same for a screen that guests see: what is missing on the server is not their concern. */
 export const calmText = (err: unknown): string =>
@@ -238,6 +251,8 @@ export const api = {
   // Quick leads: name and number when every recorder is busy
   leads: (f: { status?: LeadStatus; search?: string; event?: string } = {}) =>
     get<LeadDto[]>(`/leads${leadQuery(f)}`),
+  /** The latest leads this person may see, for the quick page */
+  latestLeads: (limit: number) => get<LeadDto[]>(`/leads?limit=${limit}`),
   leadsSummary: () => get<LeadsSummaryDto>('/leads/summary'),
   /** The address of the CSV download of the same leads */
   leadsCsvUrl: (f: { status?: LeadStatus; search?: string; event?: string } = {}) =>
@@ -249,6 +264,8 @@ export const api = {
     source?: 'typed' | 'voice';
     /** The voice note it was said in, kept with the lead */
     noteId?: string | null;
+    /** Heard with a doubt: marked for somebody to check */
+    check?: boolean;
   }) => post<LeadSaveResult>('/leads', b),
   /**
    * A voice note heard as name and number, to fill the form. The audio is kept (noteId) for the lead;
@@ -259,7 +276,8 @@ export const api = {
     post<LeadVoiceResult>(`/leads/voice?mimeType=${encodeURIComponent(mimeType)}`, audio),
   /** Removes a voice note never saved with a lead, audio included (Quick lead closed or Discard). */
   discardLeadVoice: (noteId: string) => del(`/leads/voice/${noteId}`),
-  updateLead: (id: string, b: { status: LeadStatus }) => patch<LeadDto>(`/leads/${id}`, b),
+  updateLead: (id: string, b: { status?: LeadStatus; name?: string; phone?: string }) =>
+    patch<LeadDto>(`/leads/${id}`, b),
   deleteLead: (id: string) => del(`/leads/${id}`),
   /** The organization's Quick lead link (administrators): null when there is none */
   quickLeadLink: () => get<{ link: QuickLeadLinkDto | null }>('/leads/quick-link').then((r) => r.link),
@@ -283,10 +301,17 @@ export const api = {
       event?: string | null;
       source?: 'typed' | 'voice';
       noteId?: string | null;
+      check?: boolean;
       /** Never shown: a person leaves it empty */
       website?: string;
     },
-  ) => post<QuickLinkSaveResult>(`${quickPath(token)}/leads`, b),
+  ) => post<DeviceLeadDto>(`${quickPath(token)}/leads`, b),
+  /** The leads this device saved through the link, by the keys it was given */
+  deviceLeads: (token: string | null, keys: string[]) =>
+    post<{ leads: DeviceLeadDto[] }>(`${quickPath(token)}/saved`, { keys }).then((r) => r.leads),
+  editDeviceLead: (token: string | null, b: { key: string; name?: string; phone?: string }) =>
+    patch<DeviceLeadDto>(`${quickPath(token)}/saved`, b),
+  deleteDeviceLead: (token: string | null, key: string) => post(`${quickPath(token)}/saved/delete`, { key }),
   quickLinkDiscard: (token: string | null, noteId: string) => del(`${quickPath(token)}/voice/${noteId}`),
   startInterview: (id: string) => post<{ meetingId: string }>(`/leads/${id}/interview`),
 

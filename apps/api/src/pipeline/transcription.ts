@@ -1,5 +1,5 @@
 import { joinTurns, suggestSections } from '@kenyx/shared';
-import { and, asc, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type { AudioPiece, Span } from '../audio.ts';
 import { metered } from '../context.ts';
 import * as t from '../db/schema.ts';
@@ -7,8 +7,19 @@ import { AppError, ProviderError } from '../errors.ts';
 import { writeNumbers } from '../providers/numbers.ts';
 import { isMachineTyped, missingDigits, needsLatin, toLatin } from '../providers/latin.ts';
 import { display } from '../providers/typed.ts';
-import { withRetry } from '../retry.ts';
+import { mapLimit, withRetry } from '../retry.ts';
 import { autoSubmit, getSession, latestTranscript, setStatus } from '../services/sessions.ts';
+import {
+  current as currentRows,
+  FRESH_FROM,
+  HEARD_DIFFERENTLY,
+  heardDifferently,
+  MAYBE_NEARBY,
+  mobilesIn,
+  NEARBY,
+  settleNumbers,
+  transcribeAgain,
+} from './fresh.ts';
 import { inTenant, setJobStage, type JobRun, type Outcome } from './job.ts';
 
 // Segment numbers are grouped by piece so a resumed job can skip finished pieces.
@@ -30,8 +41,9 @@ export function uncovered(covered: { fromMs: number; toMs: number }[], durationS
 }
 
 /**
- * Prepares the transcript after the operator pressed Stop. Finished live text is kept as it is and
- * only its gaps are transcribed from the saved recording. Without live text that is all of it.
+ * Prepares the transcript after the operator pressed Stop. The saved recording is transcribed once more
+ * and replaces the live text where it is better (fresh.ts). Where it is not, finished live text stays
+ * and only its gaps are transcribed. Without live text the whole recording is.
  */
 export async function runTranscription(run: JobRun): Promise<Outcome> {
   const { ctx, job } = run;
@@ -43,7 +55,7 @@ export async function runTranscription(run: JobRun): Promise<Outcome> {
   if (sent) return { status: 'COMPLETED', retry: false };
   await setJobStage(run, 'FINISHING_TRANSCRIPT');
   if (!job.recordingId) return finishTypedText(run);
-  const { rec, transcript, donePieces, live } = await inTenant(run, async (tx) => {
+  const { rec, transcript, done, live } = await inTenant(run, async (tx) => {
     const [rec] = await tx.select().from(t.recordings).where(eq(t.recordings.id, job.recordingId!));
     const transcript = await latestTranscript(tx, job.meetingSessionId);
     if (!rec?.storageKey || !transcript) {
@@ -64,20 +76,28 @@ export async function runTranscription(run: JobRun): Promise<Outcome> {
       .where(
         and(eq(t.transcriptSegments.recordingId, rec.id), isNotNull(t.transcriptSegments.coveredFromMs)),
       );
-    return { rec, live, transcript, donePieces: new Set(done.map((d) => Math.floor(d.n / PER_PIECE))) };
+    return { rec, live, transcript, done };
   });
 
   // Live transcription that heard nothing at all is not trusted: the whole recording is checked.
   const streamed = live.some((x) => x.text);
-  const gaps = streamed ? uncovered(live, rec.durationSeconds ?? 0) : undefined;
+  // A repeated job keeps what it has: with other stretches, the numbers of its gaps would change.
+  if (streamed && !done.length) await transcribeAgain(run, rec, transcript, live);
+  const again = streamed ? await freshStretches(run, rec.id) : [];
+  const donePieces = new Set(done.filter((d) => d.n < FRESH_FROM).map((d) => Math.floor(d.n / PER_PIECE)));
+  const gaps = streamed ? uncovered([...live, ...again], rec.durationSeconds ?? 0) : undefined;
   const unfilled = !!gaps?.length && !ctx.providers.stt;
   if (!gaps || (gaps.length && !unfilled)) await transcribeAudio(run, rec, transcript, donePieces, gaps);
-  const unwritten = await writeSegments(run, rec.id);
+  const unwritten = await writeSegments(run, rec.id, again.length > 0);
 
   await inTenant(run, async (tx) => {
     const session = await getSession(tx, { tenantId: job.tenantId }, job.meetingSessionId, true);
-    const segments = await tx
+    const stored = await tx
       .select({
+        recordingId: t.transcriptSegments.recordingId,
+        sequenceNumber: t.transcriptSegments.sequenceNumber,
+        coveredFromMs: t.transcriptSegments.coveredFromMs,
+        label: t.transcriptSegments.speakerLabel,
         text: t.transcriptSegments.text,
         textLatin: t.transcriptSegments.textLatin,
         startMs: t.transcriptSegments.startMs,
@@ -95,6 +115,10 @@ export async function runTranscription(run: JobRun): Promise<Outcome> {
         ),
       )
       .orderBy(asc(t.transcriptSegments.sequenceNumber));
+    const everyone = currentRows(stored);
+    // People nearby stay in the original text only.
+    const segments = everyone.filter((s) => s.label !== NEARBY);
+    const left = everyone.length - segments.length;
     if (!segments.length) {
       throw new AppError(
         422,
@@ -106,11 +130,16 @@ export async function runTranscription(run: JobRun): Promise<Outcome> {
     // What was said stays the original; the text in English letters is what the operator reviews.
     const joined = (parts: { startMs: number; endMs: number; text: string }[]) =>
       streamed ? joinTurns(parts) : parts.map((s) => s.text).join('\n');
-    const said = joined(segments);
+    const said = joined(everyone);
     // Numbers again over the whole text: a phone number read out with pauses spans several turns.
-    const latin = writeNumbers(
-      joined(segments.map((s) => ({ ...s, text: s.textLatin ?? display(ctx.config.LATIN_SCRIPT, s.text) }))),
-    );
+    const inLatin = (rows: typeof stored) =>
+      writeNumbers(
+        joined(rows.map((s) => ({ ...s, text: s.textLatin ?? display(ctx.config.LATIN_SCRIPT, s.text) }))),
+      );
+    const numbers = again.length
+      ? settleNumbers(inLatin(segments), inLatin(stored.filter((s) => s.coveredFromMs !== null)))
+      : { text: inLatin(segments), open: false };
+    const latin = numbers.text;
     const join = (base: string, added: string) => (base.trim() ? `${base.trimEnd()}\n${added}` : added);
     // Text the operator corrected while recording is kept; they can switch to the final text.
     const reviewedText = current.liveEdited ? current.reviewedText : join(current.reviewedText, latin);
@@ -133,10 +162,25 @@ export async function runTranscription(run: JobRun): Promise<Outcome> {
       notes.push(
         'Some passages could not be written carefully in English letters and are shown as typed by machine.',
       );
-    if (segments.some((s) => s.textLatin !== null && missingDigits(s.text, s.textLatin).length)) {
+    if (
+      numbers.open ||
+      segments.some((s) => s.textLatin !== null && missingDigits(s.text, s.textLatin).length)
+    ) {
       notes.push('Please check the numbers: speech recognition may have misheard some of them.');
     }
-    if (streamed && current.liveEdited && segments.some((s) => !s.isInterim)) {
+    if (again.length && mobilesIn(reviewedText).some((x) => heardDifferently(x, stored))) {
+      notes.push(HEARD_DIFFERENTLY);
+    }
+    if (left && !current.liveEdited) {
+      notes.push('Talk of people nearby was left out. It is still in the original text.');
+    }
+    const maybe = segments.filter((s) => s.label === MAYBE_NEARBY).map((s) => s.textLatin ?? s.text);
+    if (maybe.length) {
+      const shown = maybe.map((x) => `“${x.length > 90 ? `${x.slice(0, 87).trimEnd()}…` : x}”`);
+      notes.push(`This may be from people nearby, please check: ${shown.slice(0, 3).join(', ')}.`);
+    }
+    const filled = (s: (typeof segments)[number]) => !s.isInterim && s.sequenceNumber < FRESH_FROM;
+    if (streamed && current.liveEdited && segments.some(filled)) {
       notes.push(
         'Live text was interrupted. The missing passages are in the final transcription, but not in your corrected text.',
       );
@@ -153,6 +197,17 @@ export async function runTranscription(run: JobRun): Promise<Outcome> {
     ctx.log.error({ err: err instanceof Error ? err.name : 'unknown' }, 'automatic submission failed');
   }
   return { status: 'COMPLETED', retry: false };
+}
+
+/** What the second transcription accounts for. */
+function freshStretches(run: JobRun, recordingId: string): Promise<{ fromMs: number; toMs: number }[]> {
+  const s = t.transcriptSegments;
+  return inTenant(run, (tx) =>
+    tx
+      .select({ fromMs: s.startMs, toMs: s.endMs })
+      .from(s)
+      .where(and(eq(s.recordingId, recordingId), gte(s.sequenceNumber, FRESH_FROM))),
+  );
 }
 
 /** Sends the recording, or just its gaps, to the batch provider and stores each piece. */
@@ -241,26 +296,35 @@ async function transcribeAudio(
  * Writes every passage of the recording that is not yet in English letters: the batch text, and
  * live turns that could not be written. Returns how many stay as they were said.
  */
-async function writeSegments(run: JobRun, recordingId: string): Promise<number> {
+async function writeSegments(run: JobRun, recordingId: string, again: boolean): Promise<number> {
   const { ctx, job } = run;
   const writer = ctx.providers.latin;
   if (!writer) return 0;
   const s = t.transcriptSegments;
-  const rows = await inTenant(run, (tx) =>
+  const stored = await inTenant(run, (tx) =>
     tx
-      .select({ id: s.id, text: s.text, textLatin: s.textLatin })
+      .select({
+        id: s.id,
+        text: s.text,
+        textLatin: s.textLatin,
+        recordingId: s.recordingId,
+        sequenceNumber: s.sequenceNumber,
+        coveredFromMs: s.coveredFromMs,
+        startMs: s.startMs,
+        endMs: s.endMs,
+        label: s.speakerLabel,
+      })
       .from(s)
       .where(and(eq(s.recordingId, recordingId), ne(s.text, '')))
       .orderBy(asc(s.startMs)),
   );
+  // Only what is shown: not what people nearby said, nor live text that was replaced.
+  const rows = currentRows(stored).filter((x) => x.label !== NEARBY);
+  const open = [...rows.entries()].filter(([, row]) => row.textLatin === null);
+  if (open.length) await setJobStage(run, 'CONVERTING_SCRIPT');
   let failed = 0;
-  let announced = false;
-  for (const [i, row] of rows.entries()) {
-    if (row.textLatin !== null) continue;
-    if (!announced) {
-      await setJobStage(run, 'CONVERTING_SCRIPT');
-      announced = true;
-    }
+  // After a second transcription the whole meeting is written at once: several passages at a time.
+  await mapLimit(open, again ? 4 : 1, async ([i, row]) => {
     const context = rows.slice(Math.max(0, i - 2), i).map((x) => x.textLatin ?? x.text);
     let latin: string;
     try {
@@ -276,13 +340,13 @@ async function writeSegments(run: JobRun, recordingId: string): Promise<number> 
     } catch {
       // Shown in the instant transliteration; a later run of the job tries again.
       failed++;
-      continue;
+      return;
     }
     // Claude gave up: the instant transliteration was stored, and the review says so.
     if (isMachineTyped(row.text, latin)) failed++;
     row.textLatin = latin;
     await inTenant(run, (tx) => tx.update(s).set({ textLatin: latin }).where(eq(s.id, row.id)));
-  }
+  });
   return failed;
 }
 

@@ -171,4 +171,20 @@ describe('editing owner boundaries', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Load the other text' }));
     await waitFor(() => expect(box(1).value).toBe('Theirs'));
   });
+
+  it('lists what people nearby said under the original text, and the rest without speakers', async () => {
+    const part = { startMs: 0, endMs: 1, isInterim: false };
+    server.transcript!.segments = [
+      { ...part, seq: 1, text: 'My name is Amit.', speaker: null },
+      { ...part, seq: 2, text: 'Lucky draw at the Apex stall.', speaker: 'nearby' },
+      { ...part, seq: 3, text: 'Tea?', speaker: 'maybe_nearby' },
+    ];
+    await open();
+    const original = screen.getByText('Original text, unchanged').closest('details')!;
+    expect(original.textContent).toContain('Left out, because it seems to be from people nearby');
+    expect(within(original).getAllByRole('listitem', { hidden: true })).toHaveLength(1);
+    expect(original.textContent).toContain('Lucky draw at the Apex stall.');
+    expect(original.textContent).not.toContain('Speaker numbers');
+    expect(original.textContent).toContain('My name is Amit.');
+  });
 });
