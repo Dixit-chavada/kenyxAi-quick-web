@@ -18,7 +18,8 @@ test.use({
 test('says how to allow it, on the same screen; allowed, the next tap listens', async ({ page, context }) => {
   await signUp(page, 'Blocked');
   for (const width of [1440, 390]) {
-    // Everything that is not granted is denied
+    // Everything that is not granted is denied. Grants add up, so the one of the width before is taken back
+    await context.clearPermissions();
     await context.grantPermissions(['geolocation']);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/leads/new');

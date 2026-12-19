@@ -44,11 +44,16 @@ async function reads(page: Page, lang: string, where: string) {
   const { text, cut, wide } = await page.evaluate(() => {
     const open = document.querySelector('dialog[open]');
     const root = (open ?? document.body) as HTMLElement;
+    // The light around the microphone key is drawn past its edge on purpose: it is no text that is cut off
+    const noGlow = document.createElement('style');
+    noGlow.textContent = '.mic-face::before { display: none !important; }';
+    document.head.append(noGlow);
     const cut = [...root.querySelectorAll<HTMLElement>('button, .button, h1, h2, label, .ql-voice-text *')]
       .filter((el) => el.offsetParent && !el.closest('.sr, .ql-said, [hidden]') && el.clientWidth > 1)
       .filter((el) => getComputedStyle(el).overflow !== 'visible' || el.matches('button, .button'))
       .filter((el) => el.scrollWidth > el.clientWidth + 1)
       .map((el) => el.outerHTML.slice(0, 160));
+    noGlow.remove();
     const { scrollWidth, clientWidth } = document.documentElement;
     return { text: root.innerText, cut, wide: scrollWidth - clientWidth };
   });

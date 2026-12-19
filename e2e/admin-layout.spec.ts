@@ -323,7 +323,8 @@ test('System, the meeting page, the business page and the preview bar fit every 
 });
 
 // The Leads page with long names, events, a number to check and a voice note, and the quick page
-// in its typed form (this server has no speech-to-text): nothing leaves the window or overlaps.
+// at the microphone and in its typed form: nothing leaves the window or overlaps. The microphone stays
+// also on this server, which has no speech-to-text; typing is a choice.
 test('the Leads page and the quick page fit every width', async ({ page }) => {
   await signUp(page, 'Lina');
   const headers = { 'x-kenyx-request': '1' };
@@ -363,10 +364,19 @@ test('the Leads page and the quick page fit every width', async ({ page }) => {
     await expect(page.getByRole('textbox', { name: 'Event' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'New meeting' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Account' })).toHaveCount(0);
-    await page.getByRole('textbox', { name: 'Mobile number' }).fill('98765 4321');
+    await expect(page.getByRole('button', { name: 'Tell us your name and number' })).toBeVisible();
     await page.waitForTimeout(300);
     await noSideways(page, `quick lead at ${width}`);
     expect(await misplaced(page, 'main'), `quick lead at ${width}`).toEqual([]);
+    await page.getByRole('button', { name: 'Type instead' }).click();
+    await page.getByRole('textbox', { name: 'Mobile number' }).fill('98765 4321');
+    await page.waitForTimeout(300);
+    await noSideways(page, `quick lead typed at ${width}`);
+    expect(await misplaced(page, 'main'), `quick lead typed at ${width}`).toEqual([]);
+    // What is typed is kept for this tab: thrown away, so the next width starts at the microphone
+    await page.getByRole('button', { name: 'Close quick lead' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Mobile number' })).toHaveCount(0);
   }
 });
 
