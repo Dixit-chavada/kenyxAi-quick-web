@@ -3,7 +3,9 @@ import type { SessionDto } from '@kenyx/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
 import { Link, Outlet, useLocation, useMatch } from 'react-router-dom';
+import { LanguageMenu } from '../components/LanguageMenu.tsx';
 import { Aurora, Backdrop, useWorkShown, type Mood } from '../components/Backdrop.tsx';
+import { useT } from '../i18n/index.ts';
 import { WORKING } from '../lib/run.ts';
 import { useUser } from '../lib/session.ts';
 import { recorder } from '../recorder/recorder.ts';
@@ -34,10 +36,11 @@ function useMood(): Mood {
 
 /** The screens business owners see. Everything else is behind the account menu. */
 export function ClientLayout() {
+  const t = useT();
   const { pathname } = useLocation();
   const me = useUser();
   const mood = useMood();
-  /** Quick lead is for saving a lead fast: only the logo (which leads home) in its header */
+  /** Quick lead is for saving a lead fast: only the logo (which leads home) and the language in its header */
   const quick = pathname === '/leads/new';
   return (
     <>
@@ -52,14 +55,15 @@ export function ClientLayout() {
           <RecordingLink />
           {/* useMood follows the recorder, so this updates; hidden while recording, so starting changes nothing here */}
           {pathname !== '/' && !quick && !recorder.busy && (
-            <Link className="button quiet" to="/">
-              <Plus size={18} aria-hidden /> New meeting
+            <Link className="button quiet top-new" to="/" aria-label={t.header.newMeeting}>
+              <Plus size={18} aria-hidden /> <span>{t.header.newMeeting}</span>
             </Link>
           )}
+          <LanguageMenu />
           {/* The account menu (and signing out) is on every other page, one tap away through the logo */}
           {!quick && (
             <>
-              <button className="account" popoverTarget="account" aria-label="Account">
+              <button className="account" popoverTarget="account" aria-label={t.header.account}>
                 {me.name.trim().charAt(0).toUpperCase()}
               </button>
               <div className="account-menu" id="account" popover="auto">
@@ -68,7 +72,7 @@ export function ClientLayout() {
                   <span>{me.organization}</span>
                 </p>
                 <Link className="button quiet" to="/admin">
-                  Admin panel
+                  {t.header.adminPanel}
                 </Link>
                 <SignOut />
               </div>

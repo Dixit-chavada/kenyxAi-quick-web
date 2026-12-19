@@ -59,8 +59,10 @@ describe('a meeting about a business that already exists', () => {
     const site = await admin.ok('GET', `/api/websites/${card.website.id}`);
     // No "how work moves" panel: gears and shafts name no machines, process or stages to show, and
     // generic stages ("Raw material, Processing, Quality check…") are no longer made up for a trade.
+    // A maker of gears and shafts lists at least ten products; the copy had no list, so code added one.
     expect(site.pages[0].sections).toEqual([
       'hero',
+      'catalog',
       'services',
       'about',
       'process',

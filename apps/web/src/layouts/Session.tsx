@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Component, useSyncExternalStore, type ErrorInfo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Notice } from '../components/ui.tsx';
+import { useT } from '../i18n/index.ts';
 import { api } from '../lib/api.ts';
 import { clearPersistedCache } from '../lib/persist.ts';
 import { recorder } from '../recorder/recorder.ts';
@@ -9,6 +10,7 @@ import { recorder } from '../recorder/recorder.ts';
 // What both layouts need: signing out, the way back to a running recording, and a safety net.
 
 export function SignOut() {
+  const t = useT();
   const queries = useQueryClient();
   const rec = useSyncExternalStore(recorder.subscribe, recorder.getState);
   const signOut = async () => {
@@ -21,19 +23,20 @@ export function SignOut() {
   };
   return (
     <button className="quiet" onClick={() => void signOut()} disabled={rec.status === 'RECORDING'}>
-      Sign out
+      {t.header.signOut}
     </button>
   );
 }
 
 /** Leads back to a recording that goes on while another page is open. */
 export function RecordingLink() {
+  const t = useT();
   const { pathname } = useLocation();
   const rec = useSyncExternalStore(recorder.subscribe, recorder.getState);
   if (rec.status !== 'RECORDING' || pathname === `/meetings/${rec.sessionId}`) return null;
   return (
     <Link className="rec-pill" to={`/meetings/${rec.sessionId}`}>
-      <span className="live-dot" /> Recording
+      <span className="live-dot" /> {t.header.recording}
     </Link>
   );
 }
@@ -50,13 +53,15 @@ export class PageBoundary extends Component<{ children: ReactNode }, { failed: b
   }
   override render() {
     if (!this.state.failed) return this.props.children;
-    return (
-      <Notice
-        kind="error"
-        action={<button onClick={() => this.setState({ failed: false })}>Try again</button>}
-      >
-        This page could not be shown. Saved work and a running recording are not affected.
-      </Notice>
-    );
+    return <PageFailed onAgain={() => this.setState({ failed: false })} />;
   }
+}
+
+function PageFailed({ onAgain }: { onAgain: () => void }) {
+  const t = useT();
+  return (
+    <Notice kind="error" action={<button onClick={onAgain}>{t.common.tryAgain}</button>}>
+      {t.common.pageFailed}
+    </Notice>
+  );
 }

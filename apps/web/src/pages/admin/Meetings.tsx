@@ -191,6 +191,14 @@ function Owners({ list, lead }: { list: MeetingBusiness[]; lead: boolean }) {
             <span className="list-business">
               {b.name ?? <span className="list-area">Business name not heard</span>}
               {b.name && b.provisional && <span className="list-tag">name not confirmed</span>}
+              {b.held && (
+                <span
+                  className="list-tag list-check"
+                  title="Something was not heard clearly. Open the meeting to check it."
+                >
+                  waiting for a check
+                </span>
+              )}
             </span>
             {details.length > 0 && (
               <span className="list-who">

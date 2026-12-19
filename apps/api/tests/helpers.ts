@@ -412,19 +412,21 @@ export class FakeText {
     const scripted = () =>
       task === 'owner_extraction'
         ? fakeExtraction(payload<string>(user, 'transcript_section'))
-        : task === 'website_plan'
-          ? fakePlan()
-          : task === 'name_suggestions'
-            ? {
-                suggestions: [
-                  { name: 'Fresh Sip Rajkot', reason: 'Says what it offers and where' },
-                  { name: 'Juice Junction', reason: 'Easy to say' },
-                  { name: 'Campus Smoothies Pvt Ltd', reason: 'For students' },
-                ],
-              }
-            : task === 'demo_app'
-              ? fakeDemo(user)
-              : fakeDraft(user);
+        : task === 'unclear_parts'
+          ? { unclear: [] }
+          : task === 'website_plan'
+            ? fakePlan()
+            : task === 'name_suggestions'
+              ? {
+                  suggestions: [
+                    { name: 'Fresh Sip Rajkot', reason: 'Says what it offers and where' },
+                    { name: 'Juice Junction', reason: 'Easy to say' },
+                    { name: 'Campus Smoothies Pvt Ltd', reason: 'For students' },
+                  ],
+                }
+              : task === 'demo_app'
+                ? fakeDemo(user)
+                : fakeDraft(user);
     return {
       output: schema.parse(replaced ?? scripted()),
       usage: { inputTokens: 10, outputTokens: 5 },

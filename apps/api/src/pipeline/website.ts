@@ -12,7 +12,7 @@ import {
   type WebsiteSpec,
 } from '@kenyx/shared';
 import { chooseDesign, renderSitePage } from '@kenyx/site';
-import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { z } from 'zod';
 import { audit, metered } from '../context.ts';
@@ -26,12 +26,17 @@ import {
   NOT_ENGLISH,
   checkDraft,
   depthProblems,
+  missingPhotos,
   normalizePlan,
   productPictures,
   type CheckContext,
 } from './checks.ts';
-import { assertRenders, demoWarning, generateDemo, wantsDemo, type DemoOutput } from './demo.ts';
+import { completeOffers } from './complete-offers.ts';
+import { assertRenders, demoKept, demoWarning, generateDemo, wantsDemo, type DemoOutput } from './demo.ts';
+import { refreshDetails } from './details.ts';
+import { refreshSoftware } from './software.ts';
 import { NAME_NOT_CONFIRMED, nameNotConfirmed, websiteReadiness } from './extraction.ts';
+import { offerRule } from './offers.ts';
 import { fixDraft, mergeRepair, repairTargets } from './repair.ts';
 import { recentDesigns } from '../services/websites.ts';
 import { inTenant, setJobStage, type JobRun, type Outcome } from './job.ts';
@@ -149,6 +154,16 @@ async function loadInputs(run: JobRun, businessId: string) {
   });
 }
 
+/** The owner's own words behind the facts in use, which say more than the facts do ("we sell only bolts"). */
+const ownerQuotes = (run: JobRun, businessId: string): Promise<string[]> =>
+  inTenant(run, async (tx) => {
+    const rows = await tx
+      .select({ quote: t.businessFacts.sourceQuote })
+      .from(t.businessFacts)
+      .where(and(eq(t.businessFacts.businessId, businessId), isNull(t.businessFacts.supersededAt)));
+    return rows.flatMap((r) => (r.quote ? [r.quote] : []));
+  });
+
 /**
  * Builds one business's website from that business's data alone. Every step stores its result
  * before the next starts, so a retry continues instead of paying for the same work twice.
@@ -254,7 +269,9 @@ export async function generateWebsite(
 
   await stage('GENERATING_WEBSITE_PROMPTS');
   const facts = factsFor(business.structuredData, research.claims);
-  const check: CheckContext = { businessName: name, facts, foreignNames, startup, idea };
+  const quotes = await ownerQuotes(run, businessId);
+  const check: CheckContext = { businessName: name, facts, foreignNames, startup, idea, quotes };
+  const offer = offerRule(check);
   const input = {
     businessName: name,
     facts,
@@ -389,7 +406,7 @@ export async function generateWebsite(
 
     await stage('GENERATING_WEBSITE_CONTENT');
     const draft = await step<WebsiteDraft>('CONTENT', CONTENT_PROMPT_VERSION, async () => {
-      const user = contentUser({ ...input, plan });
+      const user = contentUser({ ...input, plan, onlyNamed: offer?.onlyNamed });
       let output: WebsiteDraft = await generate('website_content', CONTENT_SYSTEM, user, websiteDraftSchema);
       const problems = checkDraft(output, check);
       if (problems.length) {
@@ -448,6 +465,12 @@ export async function generateWebsite(
     // What the AI added is listed to the reviewer from the spec itself (WebsiteDto.suggested).
     const built = buildSpec(draft, plan, check, { phone });
     warnings.push(...built.removed);
+    // Every product once and at least ten of them, whatever the copy still lacks after its repair
+    const offers = completeOffers(built.spec, check);
+    built.spec = offers.spec;
+    warnings.push(...offers.warnings);
+    if (offers.added.length)
+      ctx.log.info({ jobId: job.id, businessId, added: offers.added.length }, 'typical offerings added');
 
     // A photo for each product card, in one style, made once the products are known. Only with an
     // image provider: without one the cards keep their icons and nothing else changes. A failed photo
@@ -456,6 +479,7 @@ export async function generateWebsite(
       const products = productPictures(built.spec, {
         max: ctx.config.PRODUCT_IMAGE_MAX,
         idea,
+        goods: offer?.kind === 'goods',
         taken: plan.images.map((i) => i.asset_key),
       });
       if (products.pictures.length) {
@@ -498,13 +522,14 @@ export async function generateWebsite(
     // The demo software started above. Its failure never fails the website: the reviewer is told, and
     // can ask for the demo again.
     let demo: DemoOutput | null = null;
+    let demoError: string | null = null;
     if (demoRun) {
       const result = await demoRun;
       if (result.ok) demo = result.value;
       else {
         run.assertOwned();
+        demoError = describeError(result.error).safe;
         ctx.log.warn({ err: result.error, jobId: job.id }, 'demo software failed');
-        warnings.push(demoWarning(describeError(result.error).safe));
       }
     }
 
@@ -517,7 +542,8 @@ export async function generateWebsite(
     await inTenant(run, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`website-design:${job.tenantId}`}))`);
       const used = await recentDesigns(tx, job.tenantId, businessId, business.meetingSessionId);
-      const current = (await currentVersion(tx, website.id))?.websiteSpecification.design;
+      const shown = (await currentVersion(tx, website.id))?.websiteSpecification;
+      const current = shown?.design;
       const design = chooseDesign(built.spec.theme.template_key, businessId, used, {
         avoid: current,
         prefer,
@@ -532,9 +558,26 @@ export async function generateWebsite(
         } catch (err) {
           ctx.log.warn({ err, jobId: job.id }, 'demo software could not be drawn');
           demo = null;
-          warnings.push(demoWarning('it could not be drawn.'));
+          demoError = 'it could not be drawn.';
         }
       }
+      if (demoError) {
+        // The software people already have does not go away because a new one could not be made.
+        const kept = shown?.demo_app;
+        if (kept) spec = websiteSpecSchema.parse({ ...spec, demo_app: kept });
+        warnings.push(kept ? demoKept(demoError) : demoWarning(demoError));
+      }
+      ctx.log.info(
+        {
+          jobId: job.id,
+          businessId,
+          need: business.software?.need ?? null,
+          source: business.software?.source ?? null,
+          demo: demo ? 'made' : demoError ? (spec.demo_app ? 'kept' : 'failed') : 'not needed',
+          ...(demoError && { reason: demoError }),
+        },
+        'demo software of the new version',
+      );
       // The repair round asked for a complete site; say so if the checks still left it short.
       const short = depthProblems(spec.pages, idea);
       if (short.length)
@@ -898,9 +941,28 @@ async function loadResearch(run: JobRun, businessId: string) {
   };
 }
 
+/** Whether the website was made from the business data as it is now */
+async function isCurrent(tx: Tx, businessId: string, demo: boolean): Promise<boolean> {
+  const [row] = await tx
+    .select({ website: t.websites.id, data: t.businesses.dataVersion })
+    .from(t.websites)
+    .innerJoin(t.businesses, eq(t.businesses.id, t.websites.businessId))
+    .where(eq(t.websites.businessId, businessId));
+  const version = row && (await currentVersion(tx, row.website));
+  return !!version && version.dataVersion === row.data && (!demo || !!version.websiteSpecification.demo_app);
+}
+
 /** An authorised regeneration of one website. */
 export async function runWebsite(run: JobRun): Promise<Outcome> {
-  await generateWebsite(run, run.job.businessId!, (s) => setJobStage(run, s));
+  const businessId = run.job.businessId!;
+  const refreshed = await refreshDetails(run, businessId);
+  // Corrected words that changed no detail need no new website. After a new text one was asked for.
+  const enough = await inTenant(run, async (tx) => {
+    // A business read before its text asked for software, or before this was understood, gets it now.
+    const software = await refreshSoftware(tx, businessId);
+    return refreshed === 'words' && (await isCurrent(tx, businessId, wantsDemo(software)));
+  });
+  if (!enough) await generateWebsite(run, businessId, (s) => setJobStage(run, s));
   await setJobStage(run, 'AWAITING_REVIEW');
   return { status: 'COMPLETED', retry: false };
 }
@@ -952,13 +1014,13 @@ export async function runImage(run: JobRun): Promise<Outcome> {
 
 /**
  * Makes again every photo of the current version that could not be made (no credit, a busy service),
- * with the prompts they had, and adds one version that uses those that now worked. Nothing else of the
+ * with the prompts they had, makes the photos of products that never got one, and adds one version that uses those that now worked. Nothing else of the
  * website changes; photos that fail again keep their art and their note.
  */
 async function runFailedPhotos(run: JobRun): Promise<Outcome> {
-  const { job } = run;
+  const { ctx, job } = run;
   await setJobStage(run, 'GENERATING_IMAGES');
-  const { website, version, failed } = await inTenant(run, async (tx) => {
+  const { website, version, failed, idea } = await inTenant(run, async (tx) => {
     const [website] = await tx.select().from(t.websites).where(eq(t.websites.businessId, job.businessId!));
     const version = website && (await currentVersion(tx, website.id));
     if (!website || !version) throw notFound('Website');
@@ -969,11 +1031,20 @@ async function runFailedPhotos(run: JobRun): Promise<Outcome> {
           .from(t.generatedAssets)
           .where(and(inArray(t.generatedAssets.id, ids), eq(t.generatedAssets.status, 'FAILED')))
       : [];
-    return { website, version, failed };
+    const [business] = await tx
+      .select({ stage: t.businesses.stage })
+      .from(t.businesses)
+      .where(eq(t.businesses.id, job.businessId!));
+    return { website, version, failed, idea: business?.stage === 'idea' };
   });
-  if (version.jobId !== job.id && failed.length) {
-    const made = await Promise.all(
-      failed.map((previous) =>
+  const never = missingPhotos(version.websiteSpecification, {
+    max: ctx.config.PRODUCT_IMAGE_MAX,
+    idea,
+    taken: Object.keys(version.assets),
+  });
+  if (version.jobId !== job.id && (failed.length || never.pictures.length)) {
+    const made = await Promise.all([
+      ...failed.map((previous) =>
         produceAsset(run, {
           websiteId: website.id,
           businessId: previous.businessId,
@@ -985,17 +1056,32 @@ async function runFailedPhotos(run: JobRun): Promise<Outcome> {
           promptVersion: previous.promptVersion,
         }),
       ),
-    );
+      ...never.pictures.map((p) =>
+        produceAsset(run, {
+          websiteId: website.id,
+          businessId: job.businessId!,
+          assetKey: p.asset_key,
+          prompt: productImagePrompt(p),
+          aspectRatio: '4:3',
+          purpose: `Product: ${p.title}`,
+          altText: p.alt,
+          promptVersion: PRODUCT_IMAGE_PROMPT_VERSION,
+        }),
+      ),
+    ]);
     const ready = made.filter((a) => a.status === 'READY');
     if (!ready.length) {
       const safeError = made[0]?.safeErrorMessage ?? undefined;
       return { status: 'FAILED', retry: false, errorCode: 'IMAGE_FAILED', safeError };
     }
     const keys = new Set(ready.map((a) => a.assetKey));
+    // A new photo that failed is stored too, so that it counts as failed and can be made again
+    const isNew = new Set(never.pictures.map((p) => p.asset_key));
+    const stored = made.filter((a) => a.status === 'READY' || isNew.has(a.assetKey));
     await inTenant(run, async (tx) => {
       await addVersion(tx, website.id, {
-        spec: version.websiteSpecification,
-        assets: { ...version.assets, ...Object.fromEntries(ready.map((a) => [a.assetKey, a.id])) },
+        spec: never.spec,
+        assets: { ...version.assets, ...Object.fromEntries(stored.map((a) => [a.assetKey, a.id])) },
         dataVersion: version.dataVersion,
         warnings: version.warnings.filter((w) => ![...keys].some((k) => w.startsWith(`Image “${k}”`))),
         source: 'IMAGE',

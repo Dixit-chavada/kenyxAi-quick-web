@@ -13,13 +13,14 @@ import {
   type WebsiteSpec,
 } from '@kenyx/shared';
 import { describe, expect, it } from 'vitest';
+import { goodsIn } from '../src/goods.tsx';
 import { bentoCells, bentoSpans, columnsFor, marqueeClass } from '../src/layout.ts';
 import { isDark } from '../src/templates.ts';
 import { LIVE_CSS } from '../src/live.tsx';
 import { MOCKUP_CSS } from '../src/mockups.tsx';
 import { OPS_CSS } from '../src/ops.tsx';
 import { POLISH_CSS } from '../src/polish-styles.ts';
-import { iconsFor, LABEL_STYLES, polishOf } from '../src/polish.tsx';
+import { goodsIcons, iconsFor, LABEL_STYLES, polishOf } from '../src/polish.tsx';
 import { CARD_STYLES, FLOW_STYLES, HEAD_STYLES, lookOf, tradeOf } from '../src/trades.tsx';
 import { SCENE_CSS } from '../src/scene-styles.ts';
 import { SCENE_KEYS, sceneOf, type SceneKey } from '../src/scenes.tsx';
@@ -30,6 +31,7 @@ import {
   PALETTE_COLORS,
   popsOf,
   renderSitePage,
+  SITE_CSS,
   SITE_CSS_VERSION,
   siteCss,
   TEMPLATES,
@@ -540,7 +542,7 @@ describe('grids and dark pages', () => {
       { type: 'cta' as const, heading: 'Start a project', text: 'Tell us what you need.', fact_ids: [] },
     ];
     const html = render(spec({ pages: [{ ...base.pages[0]!, sections }] }));
-    expect(html).toContain('class="sec cta-band"');
+    expect(html).toContain('class="sec cta-band cta-solo"');
     expect(html).toContain('Start a project');
     expect(html).not.toContain('tel:'); // no button without an approved number
     expect(html).toMatch(/<ul class="labels tech copy" aria-hidden="true">/);
@@ -730,6 +732,11 @@ describe('sites made for their business', () => {
       : html.slice(at, html.indexOf('</section>', at) >= 0 ? html.indexOf('</section>', at) : undefined);
   };
 
+  const ctaNames = (band: string) =>
+    [...(band.match(/<ul class="cta-offers.*?<\/ul>/s)?.[0] ?? '').matchAll(/<span>(.*?)<\/span>/g)].map(
+      (m) => m[1],
+    );
+
   it('fills the call-to-action band with a card of the business’s own details, never invented ones', () => {
     const area = { profile: { summary: null, area: 'Mahisagar' } };
     // No number: the area and the owner's own offerings, no call button
@@ -748,11 +755,12 @@ describe('sites made for their business', () => {
     const first = block(html, 'sec cta-band"');
     expect(first).toContain('class="cta-card"');
     expect(first).toContain('<span>Mahisagar</span>');
-    expect(first).toMatch(/<ul class="cta-offers"><li>Fresh curd<\/li><li>Ghee<\/li><li>Paneer<\/li><\/ul>/);
+    expect(ctaNames(first)).toEqual(['Fresh curd', 'Ghee', 'Paneer']);
+    expect(first).toContain('>What we offer</p>');
     expect(first).not.toContain('Butter'); // an AI suggestion is never presented as an offering
     expect(html).not.toContain('tel:');
     // The second band differs: the place, not the same list again
-    const second = block(html, 'sec cta-band cta-alt"');
+    const second = block(html, 'sec cta-band cta-alt');
     expect(second).toContain('<span>Mahisagar</span>');
     expect(second).not.toContain('cta-offers');
     // With an approved number the card carries the call button
@@ -1099,14 +1107,17 @@ describe('products added as typical of the trade', () => {
     expect(own).not.toContain('cat-note');
   });
 
-  it('keeps the contact card to the owner’s own offerings', () => {
+  it('never shows one lonely product in the band: typical ones join it, under words that claim nothing', () => {
     const base = dairy(items);
     const cta = { type: 'cta' as const, heading: 'Order milk today', text: 'Call us.', fact_ids: [] };
     const s = websiteSpecSchema.parse({
       ...base,
       pages: [{ ...base.pages[0]!, sections: [...base.pages[0]!.sections, cta] }],
     });
-    expect(render(s, { assetUrl })).toMatch(/<ul class="cta-offers"><li>Milk<\/li><\/ul>/);
+    const band = render(s, { assetUrl }).match(/<section[^>]*cta-band.*?<\/section>/s)![0];
+    const names = [...band.matchAll(/<li><svg.*?<\/svg><span>(.*?)<\/span>/gs)].map((m) => m[1]);
+    expect(names.length === 0 || names.length >= 3).toBe(true);
+    if (names.length) expect(band).toContain('>Ask us about</p>');
   });
 
   it('never shows a group name such as "Milk products" as an offering, also on older websites', () => {
@@ -1117,9 +1128,125 @@ describe('products added as typical of the trade', () => {
       pages: [{ ...base.pages[0]!, sections: [...base.pages[0]!.sections, cta] }],
     });
     const html = render(s);
-    expect(html).toMatch(/<ul class="cta-offers"><li>Milk<\/li><li>Curd<\/li><\/ul>/);
-    expect(html).toMatch(/<ul class="foot-offers">/);
-    expect(html.match(/<ul class="foot-offers">.*?<\/ul>/s)![0]).not.toContain('Milk products');
+    // Two products are too few for a list that looks finished: the band shows its copy alone
+    expect(html).toContain('cta-solo');
+    expect(html).not.toContain('cta-offers n');
+    expect(html).not.toContain('class="foot-offers"');
+    const three = websiteSpecSchema.parse({
+      ...s,
+      pages: [
+        {
+          ...s.pages[0]!,
+          sections: s.pages[0]!.sections.map((x) =>
+            x.type === 'catalog' ? { ...x, items: [...x.items, product('Ghee')] } : x,
+          ),
+        },
+      ],
+    });
+    const more = render(three);
+    for (const list of [/<ul class="cta-offers.*?<\/ul>/s, /<ul class="foot-offers">.*?<\/ul>/s]) {
+      expect(more.match(list)![0]).toContain('Ghee');
+      expect(more.match(list)![0]).not.toContain('Milk products');
+    }
+  });
+});
+
+describe('the call-to-action band and product cards of older websites', () => {
+  const item = (title: string, extra: object = {}) => ({
+    title,
+    description: `${title} for homes and workshops.`,
+    fact_ids: ['f1'],
+    ...extra,
+  });
+  const typical = (title: string, extra: object = {}) => item(title, { suggested: true, ...extra });
+  const products = [
+    item('Bolts', { icon: 'settings', category: 'Fasteners' }),
+    typical('Washers', { icon: 'settings', category: 'Fasteners' }),
+    typical('Pickaxes', { icon: 'leaf', category: 'Garden' }),
+    typical('Measuring tapes', { category: 'Hand tools' }),
+    typical('Wobblers', { icon: 'leaf', category: 'Hand tools' }),
+  ];
+  const catalog = (items: object[], more?: string) => ({
+    type: 'catalog',
+    heading: 'Fasteners and tools',
+    intro: null,
+    items,
+    fact_ids: ['f1'],
+    ...(more ? { more } : {}),
+  });
+  const band = (text: string) => ({ type: 'cta', heading: 'Ask about a size', text, fact_ids: [] });
+  const shop = (items: object[], text: string, phone: string | null = null) => {
+    const page = (slug: string, sections: object[]) => ({
+      slug,
+      nav_label: slug,
+      seo_title: slug,
+      seo_description: slug,
+      sections,
+    });
+    return websiteSpecSchema.parse({
+      ...spec(),
+      theme: { template_key: 'retail', palette: 'primary', hero_layout: 'split' },
+      contact: { phone },
+      pages: [
+        page('home', [
+          spec().pages[0]!.sections[0]!,
+          catalog(items.slice(0, 1), 'products'),
+          { type: 'industries', heading: 'Who buys', labels: ['Homes'], fact_ids: [] },
+          band(text),
+        ]),
+        page('products', [catalog(items)]),
+      ],
+    });
+  };
+  const ctaOf = (html: string) => /<section[^>]*cta-band.*?<\/section>/s.exec(html)![0];
+
+  it('lists the whole range with a button to it, under words that claim nothing', () => {
+    const html = ctaOf(render(shop(products, 'Browse every category on our products page.')));
+    expect(html).toContain('>Ask us about</p>');
+    for (const name of ['Bolts', 'Washers', 'Pickaxes', 'Measuring tapes'])
+      expect(html).toContain(`<span>${name}</span>`);
+    expect(html).toMatch(/<a class="btn" href="[^"]*products"><span>See all products<\/span>/);
+  });
+
+  it('says "What we offer" only over the owner’s own products', () => {
+    const own = ['Bolts', 'Nuts', 'Screws', 'Hammers'].map((t) => item(t));
+    const html = ctaOf(render(shop([...own, typical('Pickaxes')], 'Visit us.')));
+    expect(html).toContain('>What we offer</p>');
+    expect(html).not.toContain('Pickaxes');
+  });
+
+  it('never shows one or two names: the copy then stands alone, with its button', () => {
+    const html = ctaOf(render(shop([item('Bolts'), item('Nuts')], 'Visit us.')));
+    expect(html).toContain('cta-solo');
+    expect(html).not.toContain('cta-card');
+    expect(html).toContain('See all products');
+  });
+
+  it('names a product once, also when the stored list has it twice', () => {
+    const html = ctaOf(render(shop([typical('Nut bolts'), ...products], 'Visit us.')));
+    expect(html).not.toMatch(/<span>Nut bolts<\/span>.*<span>Bolts<\/span>/s);
+  });
+
+  it('fills a featured row of one product from the whole list', () => {
+    const html = render(shop(products, 'Visit us.'));
+    const row = /<ul class="catalog[^"]*featured.*?<\/ul>/s.exec(html)![0];
+    expect(row.match(/<h3>/g)).toHaveLength(4);
+  });
+
+  it('draws the product a card names, and a neutral box when it knows no drawing', () => {
+    const icons = goodsIcons(products as never, shop(products, 'Visit us.'));
+    expect(icons).toEqual(['bolt', 'washer', 'pickaxe', 'tape_measure', 'package']);
+    expect(goodsIn('Pipe wrench')).toBe('spanner');
+    expect(goodsIn('Door lock')).toBe('lock');
+    expect(goodsIn('Masala dosa')).toBeNull();
+    expect(goodsIn('Rings')).toBe('washer');
+    expect(goodsIn('Rings', true)).toBe('ring');
+  });
+
+  it('keeps the colours of cards without a photo calm: the accent, not the decoration colours', () => {
+    const rule = /\.cat-ico\.art,\.sc-art\.art,\.b-art\.art\{[^}]*\}/.exec(SITE_CSS)![0];
+    expect(rule).toContain('--tone:var(--accent)');
+    expect(rule).not.toContain('--pop');
   });
 });
 

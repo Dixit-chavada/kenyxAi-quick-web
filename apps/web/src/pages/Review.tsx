@@ -4,6 +4,7 @@ import { Audio } from '../components/Audio.tsx';
 import { RecorderPanel, type RecordingTarget } from '../components/RecorderPanel.tsx';
 import { SaveNote, TranscriptEditor, useDraft, type DraftControl } from '../components/TranscriptEditor.tsx';
 import { Dialog, Failure, Notice, useAction } from '../components/ui.tsx';
+import { useT, type Dictionary } from '../i18n/index.ts';
 import { api, ApiError, isSetup } from '../lib/api.ts';
 
 import { duration } from '../lib/labels.ts';
@@ -17,6 +18,7 @@ export function Review({
   transcript: TranscriptDto;
   begin: () => Promise<RecordingTarget>;
 }) {
+  const t = useT();
   const control = useDraft(s.id, transcript);
   const [submitting, setSubmitting] = useState(false);
   const { draft } = control;
@@ -29,24 +31,23 @@ export function Review({
   });
   const recordMore = async () => {
     if (!(await control.flush())) {
-      throw new ApiError(409, 'DRAFT_NOT_SAVED', 'Save the transcript before recording more.');
+      throw new ApiError(409, 'DRAFT_NOT_SAVED', t.review.saveFirst);
     }
     return begin();
   };
   return (
     <>
-      <section className="box" aria-label="Transcript">
-        {s.errorMessage && <Notice kind="warn">{s.errorMessage}</Notice>}
+      <section className="box" aria-label={t.review.label}>
+        {s.errorMessage && <Notice kind="warn">{t.meeting.note?.check ?? s.errorMessage}</Notice>}
         {transcript.liveEdited && (
           <Notice
             action={
               <button disabled={switchToFinal.isPending} onClick={() => switchToFinal.mutate()}>
-                Use the final text
+                {t.review.useFinal}
               </button>
             }
           >
-            This is the live text with your corrections. The final text of the whole recording is at the
-            bottom for comparison.
+            {t.review.liveEdited}
           </Notice>
         )}
         <Failure error={switchToFinal.error} calm />
@@ -57,15 +58,11 @@ export function Review({
           <SaveNote control={control} />
           <div className="handover">
             <p>
-              <strong>
-                {owners} {owners === 1 ? 'owner' : 'owners'}
-              </strong>
-              <small className="muted">
-                {checked} of {draft.sections.length} checked
-              </small>
+              <strong>{t.review.owners(owners)}</strong>
+              <small className="muted">{t.review.checked(checked, draft.sections.length)}</small>
             </p>
             <button className="primary big" disabled={!draft.text.trim()} onClick={() => setSubmitting(true)}>
-              {'Submit & Generate Websites'}
+              {t.review.submit}
             </button>
           </div>
         </div>
@@ -82,21 +79,26 @@ export function Review({
   );
 }
 
+/** "speaker_1", as the server names them */
+const speakerName = (id: string, t: Dictionary) =>
+  id.startsWith('speaker_') ? t.review.speaker(id.slice(8)) : id.replace('_', ' ');
+
 function Original({ transcript }: { transcript: TranscriptDto }) {
+  const t = useT();
   if (!transcript.originalText) return null;
   const nearby = transcript.segments.filter((x) => x.speaker === 'nearby');
   const turns = transcript.segments.filter((x) => !x.isInterim && x.speaker && !x.speaker.endsWith('nearby'));
   return (
     <details>
-      <summary>Original text, unchanged</summary>
+      <summary>{t.review.original}</summary>
       {turns.length ? (
         <>
-          <p className="muted">Speaker numbers are estimated from the sound and may be wrong.</p>
+          <p className="muted">{t.review.speakers}</p>
           <ul className="speakers">
             {turns.map((x, i) => (
               <li key={i}>
                 <small>
-                  {duration(x.startMs / 1000)} {x.speaker?.replace('_', ' ')}
+                  {duration(x.startMs / 1000)} {speakerName(x.speaker!, t)}
                 </small>
                 {x.text}
               </li>
@@ -108,7 +110,7 @@ function Original({ transcript }: { transcript: TranscriptDto }) {
       )}
       {nearby.length > 0 && (
         <>
-          <p className="muted">Left out, because it seems to be from people nearby:</p>
+          <p className="muted">{t.review.nearby}</p>
           <ul className="speakers">
             {nearby.map((x) => (
               <li key={x.seq}>{x.text}</li>
@@ -133,20 +135,17 @@ export function SubmitDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const t = useT();
   const [reviewed, setReviewed] = useState(false);
   const { text, sections } = control.draft;
   const owners = sections.filter((x) => x.kind === 'owner').length;
   const unchecked = sections.filter((x) => !x.confirmed).length;
   const unassigned = sections.length - owners;
-  const name = 'Submit & Generate Websites';
+  const name = t.review.submit;
   const submit = useAction(async () => {
     // If saving fails, the text stays in the editor, which then shows what to do.
     if (!(await control.flush())) {
-      throw new ApiError(
-        409,
-        'DRAFT_NOT_SAVED',
-        'The draft could not be saved. Close this and save it first.',
-      );
+      throw new ApiError(409, 'DRAFT_NOT_SAVED', t.review.saveFailed);
     }
     // One key per transcript version: pressing twice, or retrying, never creates a second job.
     const key = `submit-${s.id}-v${version}`;
@@ -155,34 +154,26 @@ export function SubmitDialog({
   }, onClose);
   return (
     <Dialog title={name} open={open} onClose={onClose}>
-      <p>
-        {`A website is made for ${owners === 1 ? 'one owner' : `${owners} owners`}. The text is sent to an AI text service; image and search services may be used too. Nothing is published: you review each website first. The websites are written in English.`}
-      </p>
-      {unchecked > 0 && (
-        <Notice kind="warn">
-          {`${unchecked} of ${sections.length} parts are not ticked as “Boundary checked”. They will be flagged for review.`}
-        </Notice>
-      )}
-      {unassigned > 0 && (
-        <Notice kind="warn">{`${unassigned} ${unassigned === 1 ? 'passage belongs' : 'passages belong'} to no owner and will not be used.`}</Notice>
-      )}
+      <p>{t.review.about(owners)}</p>
+      {unchecked > 0 && <Notice kind="warn">{t.review.unchecked(unchecked, sections.length)}</Notice>}
+      {unassigned > 0 && <Notice kind="warn">{t.review.unassigned(unassigned)}</Notice>}
       <label className="check">
         <input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
-        <span>I have reviewed the whole transcript.</span>
+        <span>{t.review.confirm}</span>
       </label>
       {isSetup(submit.error) ? (
         <Notice kind="warn">
-          <strong>Nothing was submitted.</strong>
-          <p>Websites cannot be made right now. Your text is saved.</p>
+          <strong>{t.review.nothingSent}</strong>
+          <p>{t.review.notNow}</p>
         </Notice>
       ) : (
         <Failure error={submit.error} calm />
       )}
       <div className="actions">
         <button className="primary" disabled={!reviewed || submit.isPending} onClick={() => submit.mutate()}>
-          {submit.isPending ? 'Submitting…' : name}
+          {submit.isPending ? t.review.submitting : name}
         </button>
-        <button onClick={onClose}>Back to the transcript</button>
+        <button onClick={onClose}>{t.review.back}</button>
       </div>
     </Dialog>
   );

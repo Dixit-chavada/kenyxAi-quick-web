@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { crowd, over, talk } from '../apps/web/tests/voice.ts';
-import { signUp } from './helpers.ts';
+import { signInShared } from './helpers.ts';
 import { hearing } from './mic.ts';
 
 // A meeting recorded where it is as loud as the people talking: only a hint, in the place of the sound
 // display. The recording goes on, whole, and nothing on the page moves. On the server without speech-to-text,
-// which shows that the hint needs none; the other server has no sign-ups left for it.
+// which shows that the hint needs none.
 test.use({
   baseURL: 'http://127.0.0.1:8192',
   launchOptions: {
@@ -17,7 +17,7 @@ test.use({
 
 test('asks to hold the phone closer where it is noisy, and goes on recording', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await signUp(page, 'Noisy');
+  await signInShared(page, 'Quiet');
   await page.getByRole('button', { name: 'Start Recording' }).click();
   const stop = page.getByRole('button', { name: 'Stop Recording' });
   await expect(stop).toBeVisible();

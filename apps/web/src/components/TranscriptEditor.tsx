@@ -8,6 +8,7 @@ import {
   type TranscriptDto,
 } from '@kenyx/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useT } from '../i18n/index.ts';
 import { api, ApiError, errorText } from '../lib/api.ts';
 
 import { Notice } from './ui.tsx';
@@ -113,6 +114,7 @@ export function useDraft(sessionId: string, server: TranscriptDto, delay = 1200)
 export type DraftControl = ReturnType<typeof useDraft>;
 
 export function SaveNote({ control }: { control: DraftControl }) {
+  const t = useT();
   const { state, error, resolve, flush } = control;
   if (state === 'conflict') {
     return (
@@ -120,41 +122,41 @@ export function SaveNote({ control }: { control: DraftControl }) {
         kind="error"
         action={
           <div className="actions">
-            <button onClick={() => void resolve('mine')}>Keep my text</button>
-            <button onClick={() => void resolve('theirs')}>Load the other text</button>
+            <button onClick={() => void resolve('mine')}>{t.editor.mine}</button>
+            <button onClick={() => void resolve('theirs')}>{t.editor.theirs}</button>
           </div>
         }
       >
-        This transcript was also changed in another window.
+        {t.editor.changed}
       </Notice>
     );
   }
   if (state === 'failed') {
     return (
-      <Notice kind="error" action={<button onClick={() => void flush()}>Save again</button>}>
-        {errorText(error)} Your text is still here.
+      <Notice kind="error" action={<button onClick={() => void flush()}>{t.editor.saveAgain}</button>}>
+        {errorText(error, t)} {t.editor.stillHere}
       </Notice>
     );
   }
   return (
     <div className="save">
-      <span role="status">{state === 'saved' ? 'Draft saved' : 'Saving…'}</span>
+      <span role="status">{state === 'saved' ? t.editor.saved : t.editor.saving}</span>
       <button className="quiet" onClick={() => void flush()} disabled={state === 'saved'}>
-        Save draft
+        {t.editor.save}
       </button>
     </div>
   );
 }
 
-const WARNINGS: Record<string, string> = {
-  SHORT_SECTION: 'Very little text. Is this really an owner?',
-  POSSIBLE_BOUNDARY:
-    '“Next Business Owner” also appears inside a sentence here. Split the text if a new owner starts.',
-  UNASSIGNED_TEXT: 'This text does not belong to any owner yet.',
+const WARNINGS: Record<string, 'short' | 'boundary' | 'unassignedText'> = {
+  SHORT_SECTION: 'short',
+  POSSIBLE_BOUNDARY: 'boundary',
+  UNASSIGNED_TEXT: 'unassignedText',
 };
 
 /** Every owner section is its own text box, so it is always visible which words belong to whom. */
 export function TranscriptEditor({ control }: { control: DraftControl }) {
+  const t = useT();
   const { draft, edit } = control;
   const { text } = draft;
   const whole: OwnerSection = {
@@ -223,21 +225,19 @@ export function TranscriptEditor({ control }: { control: DraftControl }) {
               setFind(e.target.value);
               setHit(0);
             }}
-            placeholder="Find in transcript"
-            aria-label="Find in transcript"
+            placeholder={t.editor.find}
+            aria-label={t.editor.find}
           />
-          {needle && <button disabled={!hits.length}>{`Next of ${hits.length}`}</button>}
+          {needle && <button disabled={!hits.length}>{t.editor.next(hits.length)}</button>}
         </form>
         <button className="quiet" onClick={() => setSections(suggestSections(text))}>
-          Suggest owners again
+          {t.editor.suggest}
         </button>
       </div>
-      <p className="muted">
-        {`The split into owners is a suggestion, based on the phrase “Next Business Owner” (heard: ${markers}×). Correct it where needed.`}
-      </p>
+      <p className="muted">{t.editor.split(markers)}</p>
       {sections.map((s, i) => {
         const isOwner = s.kind === 'owner';
-        const title = isOwner ? `${'Owner'} ${++owner}` : 'Not assigned';
+        const title = isOwner ? t.results.owner(++owner) : t.editor.notAssigned;
         const caret = carets[i] ?? 0;
         const value = text.slice(s.start, s.end);
         return (
@@ -255,13 +255,13 @@ export function TranscriptEditor({ control }: { control: DraftControl }) {
                   checked={s.confirmed}
                   onChange={(e) => update(i, { confirmed: e.target.checked })}
                 />
-                <span>Boundary checked</span>
+                <span>{t.editor.boundaryChecked}</span>
               </label>
             </header>
             {s.warnings.map((w) =>
               WARNINGS[w] ? (
                 <p key={w} className="warn-text">
-                  {WARNINGS[w]}
+                  {t.editor[WARNINGS[w]]}
                 </p>
               ) : null,
             )}
@@ -270,7 +270,7 @@ export function TranscriptEditor({ control }: { control: DraftControl }) {
                 boxes.current[i] = el;
               }}
               value={value}
-              aria-label={`${title}: ${'transcript text, editable'}`}
+              aria-label={t.editor.text(title)}
               onChange={(e) => change(i, e.target.value)}
               onSelect={(e) => setCarets({ ...carets, [i]: e.currentTarget.selectionStart })}
               spellCheck={false}
@@ -285,11 +285,11 @@ export function TranscriptEditor({ control }: { control: DraftControl }) {
                   setCarets({});
                 }}
               >
-                Start a new owner at the cursor
+                {t.editor.newOwner}
               </button>
               {i > 0 && (
                 <button className="quiet" onClick={() => setSections(mergeWithPrevious(sections, i))}>
-                  Join with the one above
+                  {t.editor.join}
                 </button>
               )}
               <button
@@ -298,7 +298,7 @@ export function TranscriptEditor({ control }: { control: DraftControl }) {
                   update(i, { kind: isOwner ? 'unassigned' : 'owner', confirmed: true, warnings: [] })
                 }
               >
-                {isOwner ? 'Not an owner' : 'This is an owner'}
+                {isOwner ? t.editor.notOwner : t.editor.isOwner}
               </button>
             </footer>
           </section>

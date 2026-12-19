@@ -1,8 +1,9 @@
 import type { SessionDto } from '@kenyx/shared';
-
+import { useT } from '../i18n/index.ts';
 import { duration } from '../lib/labels.ts';
 
 export function Audio({ session }: { session: SessionDto }) {
+  const t = useT();
   const available = session.recordings.filter((r) => r.audioAvailable);
   if (!available.length) return null;
   return (
@@ -13,7 +14,7 @@ export function Audio({ session }: { session: SessionDto }) {
           controls
           preload="none"
           src={`/api/recordings/${r.id}/audio`}
-          aria-label={`${'Recording'} ${i + 1}, ${duration(r.durationSeconds ?? 0)}`}
+          aria-label={t.review.recording(i + 1, duration(r.durationSeconds ?? 0))}
         />
       ))}
     </div>

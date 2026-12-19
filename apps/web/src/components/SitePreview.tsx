@@ -1,4 +1,5 @@
 import { useCallback, useState, type CSSProperties } from 'react';
+import { useT } from '../i18n/index.ts';
 
 /** A computer screen is drawn at this width and scaled down, so the desktop layout is really shown. */
 const DESKTOP = 1280;
@@ -15,6 +16,7 @@ export function SitePreview({
   page?: string;
   still?: boolean;
 }) {
+  const t = useT();
   const [width, setWidth] = useState(DESKTOP);
   const measure = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
@@ -31,7 +33,7 @@ export function SitePreview({
         {/* Scripts stay disabled. Same-origin lets the preview load its own styles and images. */}
         <iframe
           key={`${version}-${page}`}
-          title="Website preview"
+          title={t.website.preview}
           sandbox="allow-same-origin"
           loading={still ? 'lazy' : undefined}
           src={`/api/websites/${id}/preview/${page}`}

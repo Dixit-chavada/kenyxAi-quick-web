@@ -1,17 +1,24 @@
 import {
+  digitsFromText,
   normalizeSections,
-  ownerExtractionSchema,
   placeOf,
-  stripMarkers,
   suggestSections,
+  type OwnerExtraction,
+  type ReviewFlag,
+  type UnclearAbout,
 } from '@kenyx/shared';
-import { and, eq, inArray, ne } from 'drizzle-orm';
-import { audit, metered } from '../context.ts';
+import { and, asc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { audit } from '../context.ts';
+import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { AppError, describeError, ProviderError } from '../errors.ts';
-import { mapLimit, withRetry } from '../retry.ts';
+import { mapLimit } from '../retry.ts';
 import { getSession, setStatus, sha256 } from '../services/sessions.ts';
-import { validateExtraction, websiteReadiness } from './extraction.ts';
+import { missingDigits } from '../providers/latin.ts';
+import { replaceWords, saveCorrections, sectionText } from './corrections.ts';
+import { readOwner } from './details.ts';
+import { validateExtraction, websiteReadiness, type OwnerRecord } from './extraction.ts';
+import { heardDifferently } from './fresh.ts';
 import { HEARD_NUMBER, HEARD_TEXT, heardConcerns } from './heard.ts';
 import {
   inTenant,
@@ -22,7 +29,20 @@ import {
   type JobRun,
   type Outcome,
 } from './job.ts';
-import { EXTRACTION_SYSTEM, extractionUser } from './prompts.ts';
+import {
+  corrected,
+  correctExtraction,
+  doubtAbout,
+  doubtsOf,
+  findUnclear,
+  heardIn,
+  linesOf,
+  settle,
+  WAITS_FOR_ANSWER,
+  writtenIn,
+  type Doubt,
+  type Heard,
+} from './unclear.ts';
 import { generateWebsite } from './website.ts';
 
 const OWNERS_AT_ONCE = 2;
@@ -80,7 +100,7 @@ export async function runMeeting(run: JobRun): Promise<Outcome> {
   await mapLimit(
     await openItems(run),
     OWNERS_AT_ONCE,
-    guarded((item) => extractOwner(run, item, transcript.reviewedText)),
+    guarded((item) => extractOwner(run, item)),
   );
   await archiveEarlierVersions(run, transcript.id);
 
@@ -192,14 +212,119 @@ async function archiveEarlierVersions(run: JobRun, transcriptId: string): Promis
   });
 }
 
+const sameWords = (a: string, b: string) =>
+  a.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+
+/** Names and numbers a person confirmed for an earlier version of this transcript */
+async function confirmedBefore(tx: Tx, meetingSessionId: string, transcriptId: string) {
+  const before = await tx
+    .select({ b: t.businesses, o: t.businessOwners })
+    .from(t.businesses)
+    .innerJoin(t.businessOwners, eq(t.businessOwners.id, t.businesses.businessOwnerId))
+    .innerJoin(t.ownerSections, eq(t.ownerSections.id, t.businessOwners.ownerSectionId))
+    .where(
+      and(
+        eq(t.businesses.meetingSessionId, meetingSessionId),
+        ne(t.ownerSections.transcriptId, transcriptId),
+      ),
+    );
+  const typed = before.length
+    ? await tx
+        .select({ field: t.businessFacts.fieldKey, value: t.businessFacts.fieldValue })
+        .from(t.businessFacts)
+        .where(
+          and(
+            inArray(
+              t.businessFacts.businessId,
+              before.map((x) => x.b.id),
+            ),
+            isNotNull(t.businessFacts.verifiedByUserId),
+            isNull(t.businessFacts.supersededAt),
+          ),
+        )
+    : [];
+  return [
+    ...typed.flatMap(({ field, value }) =>
+      field === 'owner_name' || field === 'business_name' ? [{ about: field, value }] : [],
+    ),
+    // A number without a warning was heard the same twice, or a person dealt with the warning.
+    ...before.flatMap(({ b, o }) =>
+      o.contactNumberNormalized && !b.flags.some((f) => f.field === 'contact_number')
+        ? [{ about: 'contact_number' as const, value: o.contactNumberNormalized }]
+        : [],
+    ),
+  ];
+}
+
+/** What is doubtful about this owner: found by comparing the texts, or noticed while reading them. */
+function doubtsIn(
+  record: OwnerRecord,
+  raw: OwnerExtraction,
+  found: Awaited<ReturnType<typeof findUnclear>>,
+  text: string,
+  { used, lines, all }: ReturnType<typeof linesOf>,
+  rows: Heard[],
+): Doubt[] {
+  if (!all.length) return []; // typed, or nothing of the recording in this part
+  const { contactOriginal, contactNormalized } = record;
+  const digits = contactOriginal ? digitsFromText(contactOriginal).digits : '';
+  const lost = used.some(
+    (x) =>
+      x.textLatin !== null &&
+      missingDigits(x.text, x.textLatin).length > 0 &&
+      writtenIn(x.textLatin, digits) !== null,
+  );
+  const doubtful = !!digits && (!contactNormalized || lost || heardDifferently(digits, rows));
+  const doubts = doubtsOf(found, doubtful ? digits : null, text, lines, all);
+  // A name recorded with low confidence
+  const names = { owner_name: raw.owner.full_name, business_name: raw.business.name };
+  for (const about of ['owner_name', 'business_name'] as const) {
+    const name = names[about];
+    const low = record.flags.some((f) => f.code === 'LOW_CONFIDENCE' && f.field === about);
+    if (!name || !low || doubts.some((d) => d.about === about)) continue;
+    const quote = text.includes(name.value) ? name.value : name.quote;
+    if (text.includes(quote)) doubts.push(doubtAbout(about, quote, used));
+  }
+  return doubts;
+}
+
+const FIELD_OF = {
+  owner_name: 'owner_name',
+  business_name: 'business_name',
+  contact_number: 'contact_number',
+  business: 'description',
+  passage: undefined,
+} as const;
+const NOT_CLEAR = {
+  owner_name: 'The owner’s name was not heard clearly. Please check it.',
+  business_name: 'The business name was not heard clearly. Please check it.',
+  contact_number: 'The contact number was not heard clearly. Please check it.',
+  business: 'What the business does was not heard clearly. Please check it.',
+  passage: 'A part was not heard clearly. Please check it.',
+} as const;
+
+/** Each question stays with the warning of its field, or brings one of its own. */
+export function withQuestions(flags: ReviewFlag[], asks: NonNullable<ReviewFlag['ask']>[]): ReviewFlag[] {
+  const all = [...flags];
+  for (const ask of asks) {
+    const field = FIELD_OF[ask.about];
+    const at = all.findIndex((f) => !!field && field !== 'description' && f.field === field && !f.ask);
+    if (at >= 0) all[at] = { ...all[at]!, ask };
+    else {
+      const about = ask.about === 'passage' && ask.quote ? ` “${ask.quote.slice(0, 90)}”` : '';
+      all.push({ code: HEARD_TEXT, ...(field && { field }), message: NOT_CLEAR[ask.about] + about, ask });
+    }
+  }
+  return all;
+}
+
 /** Reads one owner's section and stores the owner and business in a single transaction. */
-async function extractOwner(run: JobRun, item: JobItem, fullText: string): Promise<void> {
+async function extractOwner(run: JobRun, item: JobItem): Promise<void> {
   await updateItem(run, item.id, { status: 'RUNNING', errorCode: null, safeErrorMessage: null });
   if (item.businessId) return; // saved by an earlier attempt; only the website is missing
 
   const { ctx, job } = run;
-  const ai = ctx.providers.text;
-  if (!ai) {
+  if (!ctx.providers.text) {
     throw new ProviderError(
       'config',
       'The AI text provider is not set up on the server.',
@@ -208,46 +333,104 @@ async function extractOwner(run: JobRun, item: JobItem, fullText: string): Promi
   }
   await updateItem(run, item.id, { currentStage: 'EXTRACTING_OWNER_DATA' });
   const section = await inTenant(run, async (tx) => {
-    const [s] = await tx.select().from(t.ownerSections).where(eq(t.ownerSections.id, item.ownerSectionId!));
-    return s!;
+    const [row] = await tx
+      .select({ s: t.ownerSections, tr: t.transcripts })
+      .from(t.ownerSections)
+      .innerJoin(t.transcripts, eq(t.transcripts.id, t.ownerSections.transcriptId))
+      .where(eq(t.ownerSections.id, item.ownerSectionId!));
+    const { s, tr } = row!;
+    const owners = await tx
+      .select({ id: t.ownerSections.id, source: t.ownerSections.boundarySource })
+      .from(t.ownerSections)
+      .where(and(eq(t.ownerSections.transcriptId, s.transcriptId), eq(t.ownerSections.kind, 'owner')))
+      .orderBy(asc(t.ownerSections.sequenceNumber));
+    return {
+      ...s,
+      owner: {
+        index: owners.findIndex((x) => x.id === s.id),
+        count: owners.length,
+        automatic: owners.every((x) => x.source === 'automatic'),
+      },
+      text: sectionText(tr.reviewedText, s),
+      machineText: tr.latinText || tr.originalText,
+      rows: await heardIn(tx, job.meetingSessionId),
+      confirmed: await confirmedBefore(tx, job.meetingSessionId, s.transcriptId),
+    };
   });
   // The only transcript text the model ever sees for this owner.
-  const text = stripMarkers(fullText.slice(section.startOffset, section.endOffset)).trim();
+  let text = section.text;
 
-  let raw = section.extraction;
-  if (!raw) {
-    const result = await metered(
-      ctx,
-      ai,
-      { tenantId: job.tenantId, operation: 'extract_owner', jobId: job.id },
-      () =>
-        withRetry(() =>
-          ai.generate({
-            task: 'owner_extraction',
-            system: EXTRACTION_SYSTEM,
-            user: extractionUser(text),
-            schema: ownerExtractionSchema,
-          }),
-        ),
-      (r) => ({ usage: r.usage }),
-    );
-    raw = result.output;
-    const extraction = raw;
+  const extract = async () => keep(await readOwner(run, text));
+  const keep = async (extraction: OwnerExtraction) => {
     await inTenant(run, (tx) =>
       tx
         .update(t.ownerSections)
         .set({ extraction, uncertainStatements: extraction.uncertain_statements })
         .where(eq(t.ownerSections.id, section.id)),
     );
-  }
+    return extraction;
+  };
+  const validate = (extraction: OwnerExtraction) =>
+    validateExtraction(
+      extraction,
+      text,
+      ctx.config.DEFAULT_PHONE_REGION,
+      section.reviewStatus === 'CONFIRMED',
+    );
+
+  // What was probably not understood is looked for at the same time.
+  const heardLines = linesOf(section.rows, text, ctx.config.LATIN_SCRIPT, section.owner);
+  const [first, found] = await Promise.all([
+    section.extraction ?? extract(),
+    findUnclear(run, text, heardLines.lines),
+  ]);
+  let raw = first;
 
   await updateItem(run, item.id, { currentStage: 'VALIDATING_OWNER_DATA' });
-  const record = validateExtraction(
-    raw,
-    text,
-    ctx.config.DEFAULT_PHONE_REGION,
-    section.reviewStatus === 'CONFIRMED',
-  );
+  let record = validate(raw);
+  // Only doubts about what the machine wrote: what a person typed or confirmed is not questioned.
+  const sure = (about: UnclearAbout, value: string | null) =>
+    !!value && section.confirmed.some((x) => x.about === about && sameWords(x.value, value));
+  const doubts = record.sufficient
+    ? doubtsIn(record, raw, found, text, heardLines, section.rows).filter(
+        (d) =>
+          (!d.quote || section.machineText.includes(d.quote)) &&
+          !(d.about === 'contact_number' && sure(d.about, record.contactNormalized)) &&
+          !(d.about === 'owner_name' && sure(d.about, record.ownerName)) &&
+          !(d.about === 'business_name' && sure(d.about, record.businessName)),
+      )
+    : [];
+  const outcomes = await settle(run, text, doubts, section.rows, {
+    contact: record.contactOriginal,
+    owner_name: record.ownerName,
+    business_name: record.nameProvisional ? null : record.businessName,
+  });
+  const changes = outcomes.filter((o) => o.settled && !o.same);
+  const corrections: t.Correction[] = [];
+  let again = false;
+  for (const { about, quote, settled, ask } of changes) {
+    if (!settled) continue;
+    const to = about === 'contact_number' ? settled : corrected(quote ?? '', settled, !ask.heard);
+    if (quote) {
+      corrections.push({ from: quote, to, by: null });
+      text = replaceWords(text, quote, to);
+    }
+    if (about === 'business' || about === 'passage') again = true;
+    else raw = correctExtraction(raw, about, quote, to, settled);
+  }
+  if (changes.length) {
+    // Together, so that a retry never finds the corrected words with the old details.
+    await inTenant(run, async (tx) => {
+      await saveCorrections(tx, section.id, corrections);
+      await tx
+        .update(t.ownerSections)
+        .set({ extraction: again ? null : raw })
+        .where(eq(t.ownerSections.id, section.id));
+    });
+    if (again) raw = await extract();
+    record = validate(raw);
+  }
+  const asks = outcomes.filter((o) => !o.settled).map((o) => o.ask);
   if (!record.sufficient) {
     await inTenant(run, (tx) =>
       tx
@@ -267,10 +450,13 @@ async function extractOwner(run: JobRun, item: JobItem, fullText: string): Promi
     // What recognition may have misheard in this part blocks approval until a person confirms it.
     const heard = await heardConcerns(tx, job.meetingSessionId, text, {
       contact: record.contactOriginal,
+      settled:
+        outcomes.some((o) => o.about === 'contact_number' && o.settled) ||
+        sure('contact_number', record.contactNormalized),
       latinScript: ctx.config.LATIN_SCRIPT,
       writer: !!ctx.providers.latin,
     });
-    const flags = [...record.flags, ...heard];
+    const flags = withQuestions([...record.flags, ...heard], asks);
     const [owner] = await tx
       .insert(t.businessOwners)
       .values({
@@ -323,13 +509,19 @@ async function extractOwner(run: JobRun, item: JobItem, fullText: string): Promi
           record.data,
         );
     // Shown on the item at once; a website is still made, which keeps them (heardWarnings).
-    const warnings = [...(blocked ? [blocked] : []), ...heard.map((f) => f.message)];
+    // What was not heard clearly and the website depends on is asked first (services/unclear.ts).
+    const held = asks.some((a) => a.hold);
+    const warnings = [
+      ...(held ? [WAITS_FOR_ANSWER] : []),
+      ...(blocked ? [blocked] : []),
+      ...heard.map((f) => f.message),
+    ];
     await tx
       .update(t.processingJobItems)
       .set({
         businessId: business!.id,
         ...(warnings.length && { warnings }),
-        ...(blocked && { status: 'COMPLETED_WITH_WARNINGS' as const }),
+        ...((blocked || held) && { status: 'COMPLETED_WITH_WARNINGS' as const }),
       })
       .where(eq(t.processingJobItems.id, item.id));
     await audit(tx, job.tenantId, job.createdByUserId, 'business.created', 'business', business!.id);

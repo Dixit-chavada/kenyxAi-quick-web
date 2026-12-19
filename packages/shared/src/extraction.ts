@@ -160,11 +160,39 @@ export function missingDetails(
   return known ? [] : [{ field: 'description', question: 'What does the business sell or make?' }];
 }
 
+/** What an unclear part is about. `business`: what the business makes, sells or does. */
+export type UnclearAbout = 'owner_name' | 'business_name' | 'contact_number' | 'business' | 'passage';
+
+/**
+ * A part of the recording that was still not understood after it was transcribed again. A person is
+ * asked: they listen to it and correct the text, or leave it as it was heard.
+ */
+export interface UnclearPart {
+  /** Names the part within its business */
+  id: string;
+  about: UnclearAbout;
+  /** What was heard, to correct. Empty when nothing was. */
+  heard: string;
+  /** What else was heard there */
+  choices: string[];
+  /** Where it is in the saved recording */
+  clip: { recordingId: string; startMs: number; endMs: number } | null;
+}
+
 export interface ReviewFlag {
   code: string;
   field?: string;
   message: string;
+  /**
+   * Set while a person is still asked about it (on the meeting screen). With `hold`, the first website
+   * waits for the answer; `quote` is the place in the transcript that an answer corrects.
+   */
+  ask?: UnclearPart & { hold: boolean; quote: string | null };
 }
+
+/** The questions still open among the flags of a business */
+export const openQuestions = (flags: readonly ReviewFlag[] | null | undefined) =>
+  (Array.isArray(flags) ? flags : []).flatMap((f) => (f?.ask ? [f.ask] : []));
 
 /** What the AI returns when asked for names for a business being started. Conflicts are checked separately. */
 export const nameSuggestionsSchema = z.object({

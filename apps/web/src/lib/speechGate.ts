@@ -15,16 +15,14 @@ const frames = (ms: number) => Math.round(ms / FRAME_MS);
 const FLOOR_WINDOW = frames(8000);
 /** A near voice is at least this much louder than the surroundings (dB) */
 const MARGIN = 7;
-/** Quieter than this (dB of full scale) is nobody close to the phone, however silent the room is */
+/** This loud (dB of full scale) is always loud enough, if it is above the surroundings */
 const NEAR_LEVEL = -40;
 /**
- * Some microphones are set low: everybody is "far" on them. When a voice that stands out clearly from
- * the surroundings (CLEAR dB) kept on for this long without being loud enough, this level is enough from
- * then on, until somebody louder is heard.
+ * A laptop's microphone, or one that is set low, gives even the person in front of it much less than that.
+ * Where it is quiet around them, a voice this much above the surroundings is enough, down to the lowest level.
  */
-const LOW_MIC_LEVEL = -52;
-const LOW_MIC_AFTER = frames(6000);
 const CLEAR = 14;
+const LOWEST_LEVEL = -56;
 /** After someone was heard, a voice this much quieter than theirs is someone further away (dB) */
 const FURTHER = 11;
 /** … for this long: the phone may have moved on by then */
@@ -37,6 +35,9 @@ const OPEN_LOUD = 8;
 const OPEN_VOICED = 5;
 /** A pause this long ends a clip: longer than the pauses between the groups of a number */
 export const PAUSE_MS = 1600;
+/** … and this long when something is still missing: a name and ten digits are not said in SHORT */
+export const LONG_PAUSE_MS = 2400;
+const SHORT = frames(4000);
 /** Kept before the first and after the last sound, so no syllable is cut */
 const BEFORE = frames(320);
 const AFTER = frames(280);
@@ -93,9 +94,8 @@ export class SpeechGate {
   } | null = null;
   private heardLevel: { level: number; at: number } | null = null;
   private lastVoice = 0;
-  /** Frames of a voice that was not loud enough, since somebody was heard */
-  private faint = 0;
-  private nearLevel = NEAR_LEVEL;
+  /** Part of a name and number was said: the rest is waited for longer */
+  patient = false;
   private carry = new Float32Array(0);
   private position = 0;
   private pending = new Float32Array(FRAME);
@@ -129,6 +129,8 @@ export class SpeechGate {
     const recent = this.kept.slice(-frames(2500));
     if (recent.length < frames(2500) || this.open) return null;
     if (recent.every((f) => f.level < -95)) return 'dead';
+    // The end of what somebody close just said is not a faint voice
+    if (this.lastVoice && this.silentMs < 3000) return null;
     // A voice is there, but not clearly above the surroundings
     const faint = recent.filter((f) => f.voiced && f.level > Math.max(this.floor + 3, -58)).length;
     return faint >= frames(600) ? 'closer' : null;
@@ -195,7 +197,6 @@ export class SpeechGate {
     }
     if (this.open) this.follow(f);
     else this.listen();
-    if (!this.open && this.isFaint(f) && ++this.faint >= LOW_MIC_AFTER) this.nearLevel = LOW_MIC_LEVEL;
     const oldest = this.open ? this.open.from : this.count - LOOK_BACK - BEFORE;
     if (oldest > this.first) {
       this.kept.splice(0, oldest - this.first);
@@ -203,16 +204,16 @@ export class SpeechGate {
     }
   }
 
-  /** A voice clearly there, but not loud enough to be somebody close */
-  private isFaint(f: Frame): boolean {
-    return f.voiced && f.level > Math.max(this.floor + CLEAR, LOW_MIC_LEVEL);
+  /** The level of somebody close in these surroundings, however loud others were before */
+  private near(floor: number): number {
+    return Math.min(NEAR_LEVEL, Math.max(floor + CLEAR, LOWEST_LEVEL));
   }
 
   /** How loud a near voice must be right now */
   private needed(floor = this.floor): number {
     const before = this.heardLevel;
     const further = before && this.count - before.at < REMEMBER ? before.level - FURTHER : -120;
-    return Math.max(floor + MARGIN, this.nearLevel, further);
+    return Math.max(floor + MARGIN, this.near(floor), further);
   }
 
   private listen(): void {
@@ -245,7 +246,7 @@ export class SpeechGate {
     open.keep = Math.max(
       Math.min(this.floor, open.floor + 6) + 4,
       open.speaker - OWN_RANGE,
-      this.nearLevel - 6,
+      this.near(open.floor) - 6,
     );
     if (f.level >= open.keep) {
       open.near.push(f.level);
@@ -257,7 +258,8 @@ export class SpeechGate {
       }
     }
     const length = this.count - open.from;
-    if ((this.count - open.lastNear) * FRAME_MS >= PAUSE_MS || length * FRAME_MS >= CLIP_MAX_MS) this.close();
+    const pause = this.patient || open.lastNear - open.from < SHORT ? LONG_PAUSE_MS : PAUSE_MS;
+    if ((this.count - open.lastNear) * FRAME_MS >= pause || length * FRAME_MS >= CLIP_MAX_MS) this.close();
   }
 
   private close(): void {
@@ -284,8 +286,6 @@ export class SpeechGate {
     );
     if (voice < LEAST_VOICE || level < this.needed(floor)) return;
     this.heardLevel = { level, at: this.count };
-    this.faint = 0;
-    if (level >= NEAR_LEVEL) this.nearLevel = NEAR_LEVEL;
     this.emit({
       samples: clean(clip, loud),
       startMs: (this.first + from) * FRAME_MS,

@@ -65,7 +65,7 @@ describe('who is speaking close to the phone', () => {
   });
 
   it('someone talking further away does not start a clip, and the hint says to come closer', () => {
-    const { clips, hints } = listen(over(crowd(8, -60), [2, talk(4, -46)]));
+    const { clips, hints } = listen(over(crowd(8, -60), [2, talk(4, -51)]));
     expect(clips).toHaveLength(0);
     expect([...hints]).toEqual(['closer']);
   });
@@ -89,11 +89,25 @@ describe('who is speaking close to the phone', () => {
     holds(spans[0], 2, 5);
   });
 
-  it('on a microphone that is set low, a clear voice is taken after a while', () => {
-    const { clips } = listen(
-      over(crowd(30, -72), [2, talk(10, -46)], [15, talk(6, -46)], [24, talk(3, -46)]),
-    );
-    expect(clips.length).toBeGreaterThan(0);
+  it.each([-42, -46, -50])('on a laptop or a microphone set low (%i dB), from the first word', (level) => {
+    const { spans } = listen(over(crowd(9, -72), [2, talk(4, level)]));
+    expect(spans).toHaveLength(1);
+    holds(spans[0], 2, 6);
+  });
+
+  it('waits longer for the rest after a few words, and while a part is missing', () => {
+    // "Mahesh Chavda" … two seconds … "my number is": one clip
+    const few = over(crowd(12, -58), [1, talk(1.2, NEAR)], [4.2, talk(2, NEAR)]);
+    expect(listen(few).spans).toHaveLength(1);
+    // After somebody said enough for a name and a number, the same pause ends the clip …
+    const long = over(crowd(16, -58), [1, talk(5, NEAR)], [8, talk(5, NEAR)]);
+    expect(listen(long).spans).toHaveLength(2);
+    // … unless part of it is known to be missing
+    const clips: GateClip[] = [];
+    const gate = new SpeechGate(GATE_RATE, (c) => clips.push(c));
+    gate.patient = true;
+    gate.push(long);
+    expect(clips).toHaveLength(1);
   });
 
   it('talk further away neither lengthens a clip nor becomes the next one', () => {

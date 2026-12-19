@@ -113,6 +113,49 @@ export class AudioTools {
   }
 
   /**
+   * Short parts of a recording for transcription, in the order asked for. `speed` below 1 slows the
+   * speech down without changing its pitch.
+   */
+  async cut(data: Buffer, parts: (Span & { speed?: number })[]): Promise<Buffer[]> {
+    return this.withFile(data, async (file, dir) => {
+      const found: Buffer[] = [];
+      for (const [i, p] of parts.entries()) {
+        const out = join(dir, `part-${i}.flac`);
+        const slow = p.speed ? ['-af', `atempo=${p.speed}`] : [];
+        await this.write(file, p, [...slow, '-ac', '1', '-ar', '16000'], out);
+        found.push(await readFile(out));
+      }
+      return found;
+    });
+  }
+
+  /** One part of a recording as MP3, which every browser plays. */
+  async clip(data: Buffer, part: Span): Promise<Buffer> {
+    return this.withFile(data, async (file, dir) => {
+      const out = join(dir, 'clip.mp3');
+      await this.write(file, part, ['-ac', '1', '-c:a', 'libmp3lame', '-b:a', '96k'], out);
+      return readFile(out);
+    });
+  }
+
+  private async write(file: string, part: Span, format: string[], out: string): Promise<void> {
+    const start = Math.max(0, part.start);
+    const { code, stderr } = await run(this.ffmpeg, [
+      '-ss',
+      start.toFixed(3),
+      '-t',
+      (part.end - start).toFixed(3),
+      '-i',
+      file,
+      '-vn',
+      ...format,
+      '-y',
+      out,
+    ]);
+    if (code !== 0) throw new Error(`ffmpeg could not cut the recording: ${stderr.slice(-500)}`);
+  }
+
+  /**
    * Cuts a recording into pieces a provider accepts and hands them over one at a time.
    * Silent pieces are skipped because STT models invent words for them.
    * With `only`, just those stretches are handed over.

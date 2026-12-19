@@ -244,7 +244,7 @@ for (const status of STATUSES) {
               unassigned: [],
             } as unknown as ResultsDto);
             open();
-            await screen.findByText(/Let’s Build Something Bigger Together/);
+            await screen.findByText(/Let’s Grow Your Business, Hand in Hand/);
             await settle();
             await settle();
             expect(failures).toEqual([]);

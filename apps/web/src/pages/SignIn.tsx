@@ -1,6 +1,8 @@
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { LanguageMenu } from '../components/LanguageMenu.tsx';
 import { Failure, Field, useAction } from '../components/ui.tsx';
+import { useT } from '../i18n/index.ts';
 import { api } from '../lib/api.ts';
 
 /**
@@ -9,6 +11,7 @@ import { api } from '../lib/api.ts';
  * old /signup address, kept for bookmarks: a short note with the way back to Sign in.
  */
 export function SignIn({ signup = false }: { signup?: boolean }) {
+  const t = useT();
   const submit = useAction((form: FormData) =>
     api.logIn({ email: String(form.get('email') ?? ''), password: String(form.get('password') ?? '') }),
   );
@@ -20,23 +23,26 @@ export function SignIn({ signup = false }: { signup?: boolean }) {
   return (
     // A plain, still page: no drawing or coloured light before signing in.
     <main className="signin">
+      <div className="signin-language">
+        <LanguageMenu />
+      </div>
       <div className="headline">
         <h1>
           <img src="/icon-192.png" alt="KenyxAI" width={56} height={56} />
-          <span>Sign in</span>
+          <span>{t.signIn.title}</span>
         </h1>
       </div>
       <div className="box">
         <form onSubmit={onSubmit}>
-          <Field label="Email">
+          <Field label={t.signIn.email}>
             <input name="email" type="email" required autoComplete="username" />
           </Field>
-          <Field label="Password">
+          <Field label={t.signIn.password}>
             <input name="password" type="password" required autoComplete="current-password" />
           </Field>
           <Failure error={submit.error} />
           <button className="primary wide" disabled={submit.isPending}>
-            Sign in
+            {t.signIn.title}
           </button>
         </form>
       </div>
@@ -45,18 +51,22 @@ export function SignIn({ signup = false }: { signup?: boolean }) {
 }
 
 function SignupClosed() {
+  const t = useT();
   return (
     <main className="signin">
+      <div className="signin-language">
+        <LanguageMenu />
+      </div>
       <div className="headline">
         <h1>
           <img src="/icon-192.png" alt="KenyxAI" width={56} height={56} />
-          <span>New organization</span>
+          <span>{t.signIn.newOrganization}</span>
         </h1>
       </div>
       <div className="box">
-        <p>New organizations can't be created here. Ask your administrator to add you.</p>
+        <p>{t.signIn.closed}</p>
         <Link className="button primary wide" to="/">
-          Sign in
+          {t.signIn.title}
         </Link>
       </div>
     </main>

@@ -474,15 +474,20 @@ export async function generateDemo(run: JobRun, input: DemoInput): Promise<DemoO
 }
 
 /** A warning for the reviewer when the demo could not be made; the website is kept either way. */
+const NOT_MADE = 'The demo software could not be made';
+/** Whether a version has no demo because making it failed */
+export const demoFailed = (warnings: string[]) => warnings.some((w) => w.startsWith(NOT_MADE));
+export const demoKept = (reason: string) =>
+  `${NOT_MADE} again: ${reason} The one from the version before is kept.`;
 export const demoWarning = (reason: string) =>
-  `The demo software could not be made this time: ${reason} The website is not affected; ask for the demo again from the business page.`;
+  `${NOT_MADE} this time: ${reason} The website is not affected; ask for the demo again from the business page.`;
 
 /**
  * A DEMO job: makes demo software for the current website version and adds a version that has it,
  * keeping the website exactly as it is.
  */
 export async function runDemo(run: JobRun): Promise<Outcome> {
-  const { job } = run;
+  const { ctx, job } = run;
   await setJobStage(run, 'GENERATING_WEBSITE_CONTENT');
   const { business, website, version } = await inTenant(run, async (tx) => {
     const [business] = await tx.select().from(t.businesses).where(eq(t.businesses.id, job.businessId!));
@@ -530,7 +535,7 @@ export async function runDemo(run: JobRun): Promise<Outcome> {
       spec,
       assets: version.assets,
       dataVersion: version.dataVersion,
-      warnings: version.warnings.filter((w) => !w.startsWith('The demo software could not be made')),
+      warnings: version.warnings.filter((w) => !demoFailed([w])),
       source: 'DEMO',
       jobId: job.id,
     });
@@ -545,6 +550,7 @@ export async function runDemo(run: JobRun): Promise<Outcome> {
       outputTokens: demo.tokens.outputTokens,
     });
   });
+  ctx.log.info({ jobId: job.id, businessId: business.id, demo: 'made' }, 'demo software was made');
   await setJobStage(run, 'AWAITING_REVIEW');
   return { status: 'COMPLETED', retry: false };
 }

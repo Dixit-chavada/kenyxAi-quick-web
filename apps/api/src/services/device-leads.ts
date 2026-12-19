@@ -6,7 +6,7 @@ import type { AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { AppError, badRequest, notFound } from '../errors.ts';
-import { editLead, nameInLatin, removeLead, save, type LeadInput, type Saver } from './leads.ts';
+import { editLead, logSaved, nameInLatin, removeLead, save, type LeadInput, type Saver } from './leads.ts';
 
 // The leads a device saved through the Quick lead link, shown on that device without signing in. The
 // answer to a save carries a key to that one lead, which only that device has: it is sealed (AES-GCM,
@@ -108,7 +108,9 @@ export async function saveViaLink(
   input: LeadInput,
   r: string = randomUUID(),
 ): Promise<DeviceLeadDto> {
-  const { id, duplicate, name, number, check, phone } = await save(ctx, saver.tenantId, saver, input);
+  const done = await save(ctx, saver.tenantId, saver, input);
+  const { id, duplicate, name, number, check, phone } = done;
+  logSaved(ctx, input, done);
   const heard = phone && phone !== number.phone ? phone : number.heard;
   const sent = { l: saver.linkId, r, n: name, p: heard.slice(0, LEAD_LIMITS.phone), c: check };
   return duplicate ? ghost(ctx, sent) : shown(ctx, { ...sent, i: id, g: false });

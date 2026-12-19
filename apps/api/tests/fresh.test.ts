@@ -241,8 +241,16 @@ describe('after Stop', () => {
       h.stt.text = again;
       answer([]);
       const { path } = await record(undefined, live);
-      const { cards } = await c.ok('GET', `${path}/results`);
-      const { businessId, website } = cards[0];
+      let { cards } = await c.ok('GET', `${path}/results`);
+      const { businessId, held } = cards[0];
+      if (held) {
+        // The person who ran the meeting is asked first; left as heard, the website is made.
+        expect(cards[0].website).toBeNull();
+        await c.ok('POST', `/api/businesses/${businessId}/unclear`, {});
+        await h.worker().drain();
+        ({ cards } = await c.ok('GET', `${path}/results`));
+      }
+      const { website } = cards[0];
       const business = await c.ok('GET', `/api/businesses/${businessId}`);
       const approve = () => c.raw('POST', `/api/websites/${website.id}/approve`, { version: 1 });
       const confirm = () =>
@@ -251,7 +259,7 @@ describe('after Stop', () => {
           confirmReview: true,
         });
       const flags = business.flags.filter((f: { field?: string }) => f.field === 'contact_number');
-      return { flags, approve, confirm };
+      return { flags, approve, confirm, held: !!held };
     }
     const MARK = [{ code: 'CHECK_HEARD_NUMBER', field: 'contact_number', message: HEARD_DIFFERENTLY }];
     const numbered = (n: string) => OWNER_1.replace('98765 43210', n);
@@ -260,7 +268,8 @@ describe('after Stop', () => {
       ['lacked a digit the second time', numbered('987654210')],
       ['was whole both times but differed', numbered('9876543211')],
     ])('blocks approval until confirmed when it %s', async (_how, again) => {
-      const { flags, approve, confirm } = await generate(numbered('9876543210'), again);
+      const { flags, approve, confirm, held } = await generate(numbered('9876543210'), again);
+      expect(held).toBe(true);
       expect(flags).toEqual(MARK);
       const refused = await approve();
       expect(refused.statusCode).toBe(409);
@@ -270,7 +279,8 @@ describe('after Stop', () => {
     });
 
     it('is not marked when it was heard the same both times', async () => {
-      const { flags, approve } = await generate(numbered('98765 43210'), numbered('9876543210'));
+      const { flags, approve, held } = await generate(numbered('98765 43210'), numbered('9876543210'));
+      expect(held).toBe(false);
       expect(flags).toEqual([]);
       expect((await approve()).statusCode).toBe(200);
     });

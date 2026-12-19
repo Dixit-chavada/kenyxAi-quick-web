@@ -3,7 +3,6 @@
 
 /** Digits a mobile number has: ten, the first from 6 to 9 */
 export const MOBILE_DIGITS = 10;
-export const MOBILE_INVALID = 'Enter a 10-digit mobile number';
 
 /** Devanagari and Gujarati digits, as voice may give them, read as 0–9 */
 const asciiDigits = (s: string) =>
@@ -16,7 +15,8 @@ const asciiDigits = (s: string) =>
 export function mobileDigits(raw: string): string {
   return allDigits(raw).slice(0, MOBILE_DIGITS);
 }
-function allDigits(raw: string): string {
+/** The same without the limit: a number with too many digits stays whole, to be shown as wrong. */
+export function allDigits(raw: string): string {
   const text = asciiDigits(raw).trim();
   let d = text.replace(/\D/g, '');
   if (text.startsWith('+') && d.startsWith('91')) d = d.slice(2);

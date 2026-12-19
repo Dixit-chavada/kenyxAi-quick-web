@@ -52,7 +52,7 @@ const envSchema = z.object({
   IMAGE_MODEL: str,
   IMAGE_MAX_PER_WEBSITE: int(4),
   // Product photos for catalog cards, made after the copy; 0 turns them off. Each is one more image.
-  PRODUCT_IMAGE_MAX: z.preprocess(blank, z.coerce.number().int().min(0).max(16).default(8)),
+  PRODUCT_IMAGE_MAX: z.preprocess(blank, z.coerce.number().int().min(0).max(16).default(16)),
   // Images made at the same time by one worker process, for all websites together (1-8). Fewer are
   // sent for a while after the image provider answers "too many requests".
   IMAGE_CONCURRENCY: z.preprocess(blank, z.coerce.number().int().min(1).max(8).default(4)),

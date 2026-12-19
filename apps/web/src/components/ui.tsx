@@ -2,14 +2,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useT } from '../i18n/index.ts';
 import { calmText, errorText } from '../lib/api.ts';
 import { Mark } from './Mark.tsx';
 
 export function Spinner({ page, label }: { page?: boolean; label?: string }) {
+  const t = useT();
   return (
     <div className={page ? 'spinner center' : 'spinner'} role="status">
       <Mark tone="busy" />
-      {label ?? 'Loading…'}
+      {label ?? t.common.loading}
     </div>
   );
 }
@@ -38,8 +40,11 @@ export function Notice({
 }
 
 /** `calm` is for the screens that guests see. */
-export const Failure = ({ error, calm }: { error: unknown; calm?: boolean }) =>
-  error ? <Notice kind={calm ? 'warn' : 'error'}>{calm ? calmText(error) : errorText(error)}</Notice> : null;
+export function Failure({ error, calm }: { error: unknown; calm?: boolean }) {
+  const t = useT();
+  if (!error) return null;
+  return <Notice kind={calm ? 'warn' : 'error'}>{calm ? calmText(error, t) : errorText(error, t)}</Notice>;
+}
 
 /** Runs one server action at a time, then refreshes everything on screen. */
 export function useAction<A = void>(run: (arg: A) => Promise<unknown>, after?: (arg: A) => void) {
@@ -103,6 +108,7 @@ export function Confirm({
   open: boolean;
   onClose: () => void;
 }) {
+  const t = useT();
   return (
     <Dialog title={title} open={open} onClose={onClose}>
       <p>{text}</p>
@@ -111,7 +117,7 @@ export function Confirm({
         <button className={tone} disabled={action.isPending} onClick={() => action.mutate()}>
           {label}
         </button>
-        <button onClick={onClose}>Cancel</button>
+        <button onClick={onClose}>{t.common.cancel}</button>
       </div>
     </Dialog>
   );

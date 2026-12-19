@@ -33,7 +33,9 @@ import * as auth from './services/auth.ts';
 import * as businesses from './services/businesses.ts';
 import * as jobs from './services/jobs.ts';
 import * as sessions from './services/sessions.ts';
+import * as rewrite from './services/rewrite.ts';
 import * as settings from './services/settings.ts';
+import * as unclear from './services/unclear.ts';
 import * as websites from './services/websites.ts';
 import * as whatsapp from './services/whatsapp.ts';
 import { webhooksEnabled } from './providers/whatsapp.ts';
@@ -380,6 +382,13 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     const audio = await sessions.readAudio(ctx, await actorOf(req), idParams.parse(req.params).id);
     return reply.type(audio.mimeType).header('cache-control', 'private, no-store').send(audio.data);
   });
+  // Only the part that was not heard clearly, to listen to it while correcting its text
+  app.get('/api/recordings/:id/clip', limit(120), async (req, reply) => {
+    const ms = z.coerce.number().int().min(0).max(86_400_000);
+    const part = z.object({ from: ms, to: ms }).parse(req.query);
+    const audio = await sessions.readClip(ctx, await actorOf(req), idParams.parse(req.params).id, part);
+    return reply.type('audio/mpeg').header('cache-control', 'private, no-store').send(audio);
+  });
   app.delete('/api/meeting-sessions/:id/recordings', async (req) => {
     await sessions.deleteAudio(ctx, await actorOf(req, 'ADMIN'), idParams.parse(req.params).id);
     return { ok: true };
@@ -501,9 +510,48 @@ export async function buildServer(ctx: AppContext, options: ServerOptions = {}) 
     const result = await businesses.addDetails(ctx, actor, idParams.parse(req.params).id, body);
     return reply.status(result.jobId ? 202 : 200).send(result);
   });
+  // What was not heard clearly in the recording, corrected or left as heard ("texts" left out) by whoever
+  // ran the meeting. A website that waited for it is then made.
+  app.post('/api/businesses/:id/unclear', limit(20), async (req, reply) => {
+    const body = z
+      .strictObject({ texts: z.record(z.string().max(40), z.string().max(1000)).optional() })
+      .parse(req.body);
+    const result = await unclear.answerUnclear(ctx, await actorOf(req), idParams.parse(req.params).id, body);
+    return reply.status(result.jobId ? 202 : 200).send(result);
+  });
+  // The recognised text of one owner and the details, corrected on the results screen; a new version of
+  // the website is made from them.
+  app.post('/api/businesses/:id/rewrite', limit(10), async (req, reply) => {
+    const line = (max: number) => z.string().max(max).optional();
+    const body = z
+      .strictObject({
+        dataVersion: z.number().int(),
+        text: transcriptEdit.shape.text.optional(),
+        name: line(160),
+        ownerName: line(160),
+        contactNumber: line(40),
+        description: line(2000),
+        products: z.array(z.string().max(200)).max(100).optional(),
+        software: z.enum(['website', 'both']).optional(),
+      })
+      .parse(req.body);
+    const result = await rewrite.rewriteBusiness(
+      ctx,
+      await actorOf(req),
+      idParams.parse(req.params).id,
+      body,
+    );
+    return reply.status(202).send(result);
+  });
   app.post('/api/businesses/:id/demo', limit(10), async (req, reply) => {
     const actor = await actorOf(req, 'ADMIN', 'REVIEWER');
     const jobId = await websites.requestDemo(ctx, actor, idParams.parse(req.params).id);
+    return reply.status(202).send({ jobId });
+  });
+  // Only the demo software, asked for on the results screen when the owner needs it and the website has
+  // none: anyone who may see the business.
+  app.post('/api/businesses/:id/make-demo', limit(10), async (req, reply) => {
+    const jobId = await websites.requestDemo(ctx, await actorOf(req), idParams.parse(req.params).id);
     return reply.status(202).send({ jobId });
   });
   app.delete('/api/businesses/:id', async (req) =>

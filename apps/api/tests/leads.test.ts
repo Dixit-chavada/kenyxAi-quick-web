@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ProviderError } from '../src/errors.ts';
 import type { TransliterationProvider } from '../src/providers/types.ts';
 import { eq } from 'drizzle-orm';
 import { deviceCookie, leadFromVoice, nameByPattern, sweepVoiceNotes } from '../src/services/leads.ts';
+import { loudness } from '../src/services/wav-level.ts';
 import { auditLogs, leadVoiceNotes, quickLeadLinks, users } from '../src/db/schema.ts';
 import { Client, harness, webmAudio, type Harness } from './helpers.ts';
 
@@ -288,6 +289,45 @@ describe('voice note', () => {
     expect(result.heard).toContain('Suresh');
     expect((await operator.ok('GET', '/api/leads/summary')).counts.all).toBe(before);
     expect(h.text.requests.at(-1)!.task).toBe('lead_name');
+  });
+
+  it('logs what became of each voice note, without the name, the number or a word of it', async () => {
+    const lines: string[] = [];
+    const info = vi.spyOn(h.ctx.log, 'info').mockImplementation(((data: unknown, text?: string) => {
+      lines.push(JSON.stringify([data, text]));
+    }) as never);
+    try {
+      h.stt.text = 'Maru naam Suresh Patel chhe, number 98250 12345';
+      h.text.intercept = (task) => (task === 'lead_name' ? { name: 'Suresh Patel' } : undefined);
+      const heard = await operator.ok('POST', url, audio);
+      await operator.ok('DELETE', `/api/leads/voice/${heard.noteId}?why=joined`);
+    } finally {
+      info.mockRestore();
+      h.text.intercept = () => undefined;
+    }
+    const about = lines.filter((l) => l.includes('voice note'));
+    expect(about.join('\n')).toContain('quick lead: voice note');
+    expect(about.join('\n')).toContain('joined');
+    expect(about.join('\n')).not.toMatch(/Suresh|Patel|98250|12345|naam/);
+  });
+
+  it('measures how loud a WAV is, and leaves other files alone', () => {
+    const wav = (level: number) => {
+      const b = Buffer.alloc(44 + 3200);
+      b.write('RIFF', 0);
+      b.write('WAVEfmt ', 8);
+      b.writeUInt32LE(16, 16);
+      b.writeUInt16LE(1, 20);
+      b.writeUInt16LE(1, 22);
+      b.writeUInt32LE(16_000, 24);
+      b.writeUInt16LE(16, 34);
+      b.write('data', 36);
+      b.writeUInt32LE(3200, 40);
+      for (let i = 0; i < 1600; i++) b.writeInt16LE(i % 2 ? level : -level, 44 + i * 2);
+      return b;
+    };
+    expect(loudness(wav(3277))).toMatchObject({ level: -20, peak: -20 });
+    expect(loudness(audio)).toBeNull();
   });
 
   // What people say at the stall, read without the model (the name by its pattern).

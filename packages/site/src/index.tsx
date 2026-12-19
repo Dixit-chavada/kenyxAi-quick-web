@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto';
 import type { WebsiteSpec } from '@kenyx/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Icon } from './icons.tsx';
+import { fullOffers, shownOffers } from './offers.ts';
 import { polishClass } from './polish.tsx';
 import {
   Accented,
   Backdrop,
   visibleSections,
-  offerTitles,
   PhoneIcon,
   REGISTRY,
   sceneSection,
@@ -19,6 +19,7 @@ import { isDark, PALETTE_COLORS, TEMPLATES } from './templates.ts';
 
 export { siteCss } from './styles.ts';
 export { REGISTRY } from './sections.tsx';
+export { goodsIn } from './goods.tsx';
 export { TEMPLATES, PALETTE_COLORS, popsOf } from './templates.ts';
 export {
   chooseDesign,
@@ -108,8 +109,9 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
   const page = spec.pages.find((p) => p.slug === slug);
   if (!page) throw new Error(`Unknown page "${slug}"`);
   const href = (s: string) => (s === 'home' ? basePath || '/' : `${basePath}/${s}`);
-  const site: SiteContext = { spec, assetUrl, href };
+  const site: SiteContext = { spec, assetUrl, href, page: slug };
   const sections = visibleSections(page.sections, site);
+  site.sections = sections;
   site.scene = sceneSection(sections, site);
   const single = spec.pages.length === 1;
   const allLinks = single
@@ -128,19 +130,16 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
   const ogImage = hero?.type === 'hero' && hero.image_key ? assetUrl(hero.image_key) : null;
   const { phone } = spec.contact;
   // The footer's right column: how to reach the business, where it is, or what it offers. Nothing in
-  // it is written for the business: the number, the area and its own offerings only.
-  const offers = offerTitles(site, 4);
+  // it is written for the business: the number, the area and its offerings only, typical ones the AI
+  // added under "Ask us about". One or two names would look like something is missing, so none are shown.
+  const whole = fullOffers(spec);
+  const offers = shownOffers(whole, 4);
   const offersHref = (() => {
-    for (const p of spec.pages) {
-      const visible = visibleSections(p.sections, site);
-      const at = visible.findIndex(
-        (s) => (s.type === 'services' || s.type === 'products' || s.type === 'catalog') && s.items.length,
-      );
-      if (at >= 0) return `${p.slug === slug ? '' : href(p.slug)}#s${at}`;
-    }
-    return null;
+    const from = whole && spec.pages.find((p) => p.slug === whole.page);
+    const at = from ? visibleSections(from.sections, site).indexOf(whole.section) : -1;
+    return at < 0 ? null : `${from!.slug === slug ? '' : href(from!.slug)}#s${at}`;
   })();
-  const reach = !!(phone || area || offers.length);
+  const reach = !!(phone || area || offers);
   // The footer's left column: a line long enough to say what the business is, and the way in.
   // A very short summary ("A dairy") keeps its place and is followed by the hero's longer line.
   const footMore =
@@ -287,7 +286,7 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
               )}
               {reach && (
                 <div className="foot-contact">
-                  <h2 className="foot-h">{phone ? 'Contact' : area ? 'Find us' : 'What we offer'}</h2>
+                  <h2 className="foot-h">{phone ? 'Contact' : area ? 'Find us' : offers!.label}</h2>
                   {phone && (
                     <a className="foot-call" href={`tel:${phone}`}>
                       <PhoneIcon />
@@ -301,12 +300,12 @@ export function renderSitePage({ spec, page: slug, basePath, assetUrl, publicOri
                     </p>
                   )}
                   {/* Without a number there is no way to call: the column names what the business offers */}
-                  {!phone && offers.length > 0 && (
+                  {!phone && offers && (
                     <>
-                      {area && <h2 className="foot-h foot-h-next">What we offer</h2>}
+                      {area && <h2 className="foot-h foot-h-next">{offers.label}</h2>}
                       <ul className="foot-offers">
-                        {offers.map((o) => (
-                          <li key={o}>{offersHref ? <a href={offersHref}>{o}</a> : o}</li>
+                        {offers.items.map(({ title }) => (
+                          <li key={title}>{offersHref ? <a href={offersHref}>{title}</a> : title}</li>
                         ))}
                       </ul>
                     </>

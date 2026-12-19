@@ -181,7 +181,11 @@ describe('asking the person who ran the meeting', () => {
     const job = await admin.ok('GET', `/api/processing-jobs/${jobId}`);
     expect(job.status).toBe('COMPLETED');
     expect(job.items[0].status).toBe('COMPLETED_WITH_WARNINGS');
-    expect(job.items[0].warnings[0]).toMatch(/What does the business sell or make\?/);
+    expect(job.items[0].warnings.join(' ')).toMatch(/What does the business sell or make\?/);
+
+    // The number was not heard whole either, which is asked first. Left as heard, the rest is still asked.
+    expect(card).toMatchObject({ held: true, unclear: [{ about: 'contact_number', heard: '9361023 1' }] });
+    expect(await admin.ok('POST', `/api/businesses/${card.businessId}/unclear`, {})).toEqual({ jobId: null });
 
     // Closing the question changes nothing: the results still ask, and nothing was made.
     const again = await admin.ok('GET', `/api/meeting-sessions/${id}/results`);
@@ -233,10 +237,14 @@ describe('asking the person who ran the meeting', () => {
   it('an operator answers for their own meeting', async () => {
     const operator = await admin.addUser('OPERATOR', 'op@example.com');
     const { results } = await operator.meeting(FAMILY);
-    const res = await operator.raw('POST', `/api/businesses/${results.cards[0].businessId}/details`, {
+    const { businessId } = results.cards[0];
+    const res = await operator.raw('POST', `/api/businesses/${businessId}/details`, {
       description: 'Ice cream',
     });
-    expect(res.statusCode).toBe(202);
+    // Saved, but the number that was not heard whole is still to be checked; that makes the website.
+    expect(res.json()).toEqual({ jobId: null });
+    const { jobId } = await operator.ok('POST', `/api/businesses/${businessId}/unclear`, {});
+    expect(jobId).toBeTruthy();
     await h.worker().drain();
     const done = await operator.ok('GET', `/api/meeting-sessions/${results.sessionId}/results`);
     expect(done.cards[0]).toMatchObject({ businessName: 'Ice Cream', website: { version: 1 } });

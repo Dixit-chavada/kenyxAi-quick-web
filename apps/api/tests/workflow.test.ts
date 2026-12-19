@@ -274,7 +274,8 @@ describe('owners and businesses', () => {
       const two = /ABC Industries|Amit|valves/.test(prompt);
       expect(one && two).toBe(false);
     }
-    const websitePrompts = h.text.requests.filter((r) => r.task !== 'owner_extraction');
+    const reading = ['owner_extraction', 'unclear_parts'];
+    const websitePrompts = h.text.requests.filter((r) => !reading.includes(r.task));
     expect(websitePrompts.some((r) => /98765|Rahul/.test(r.user))).toBe(false);
     const slugs = results.cards.map((c: { website: { slug: string } }) => c.website.slug);
     expect(new Set(slugs).size).toBe(2);
@@ -406,13 +407,14 @@ describe('failures, retries and restarts', () => {
 
     h.text.intercept = () => undefined;
     const before = h.text.requests.length;
-    const images = h.image.prompts.length;
+    const scenes = () => h.image.prompts.filter((p) => p.includes('illustrative scene')).length;
+    const images = scenes();
     await admin.ok('POST', `/api/processing-jobs/${jobId}/retry`);
     await h.worker().drain();
     const after = await admin.ok('GET', `/api/meeting-sessions/${id}/results`);
     expect(after.status).toBe('COMPLETED');
     expect(h.text.requests.length - before).toBe(1); // only the missing content call
-    expect(h.image.prompts.length).toBe(images);
+    expect(scenes()).toBe(images); // only the product photos, which the new content names
     expect(await db().select().from(t.businesses)).toHaveLength(2);
   }, 30_000);
 
@@ -658,8 +660,8 @@ describe('truthful content', () => {
   it('marks every image prompt as illustrative and free of logos', async () => {
     await admin.meeting(OWNER_1);
     for (const p of h.image.prompts) {
-      expect(p).toMatch(/generic illustrative scene/);
-      expect(p).toMatch(/No text, letters, numbers, logos/);
+      expect(p).toMatch(/generic illustrative scene|generic illustration of the kind of product/);
+      expect(p).toMatch(/No text, letters, numbers, (?:labels, )?logos/);
     }
   });
 });

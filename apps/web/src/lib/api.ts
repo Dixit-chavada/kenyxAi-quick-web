@@ -11,6 +11,7 @@ import type {
   LeadSaveResult,
   LeadsSummaryDto,
   LeadStatus,
+  LeadDiscardReason,
   LeadVoiceResult,
   QuickLeadLinkDto,
   QuickLinkInfoDto,
@@ -32,6 +33,7 @@ import type {
   WhatsAppMessageDto,
   WhatsAppSettingsDto,
 } from '@kenyx/shared';
+import type { Dictionary } from '../i18n/index.ts';
 
 export class ApiError extends Error {
   constructor(
@@ -48,8 +50,24 @@ export class ApiError extends Error {
   }
 }
 
-export const errorText = (err: unknown): string =>
-  err instanceof ApiError ? err.message : 'Something went wrong. Please try again.';
+/** What went wrong, in the language of the page: by the code of the error, in English as the server says it. */
+export const errorText = (err: unknown, t: Dictionary): string => {
+  if (!(err instanceof ApiError)) return t.common.failed;
+  if (!t.errors) return err.message;
+  return (t.errors as Partial<Record<string, string>>)[err.code] ?? t.common.failed;
+};
+
+/** Only what was changed on the screen */
+export interface Rewrite {
+  dataVersion: number;
+  text?: string;
+  name?: string;
+  ownerName?: string;
+  contactNumber?: string;
+  description?: string;
+  products?: string[];
+  software?: 'website' | 'both';
+}
 
 export const isSetup = (err: unknown) => err instanceof ApiError && err.code.endsWith('_NOT_CONFIGURED');
 
@@ -57,18 +75,20 @@ export const isSetup = (err: unknown) => err instanceof ApiError && err.code.end
  * On the quick page, which visitors see: only texts written for people. What the server says about a
  * request it does not understand (an older server, for example) never is one.
  */
-const PLAIN: Record<string, string> = {
-  PHONE_REQUIRED: 'Enter a 10-digit mobile number',
-  PHONE_INVALID: 'Enter a 10-digit mobile number',
-  PHONE_TAKEN: 'This number is already saved for another lead.',
-  LEAD_IN_WORK: 'Our team is already working on this one.',
+const PLAIN: Record<string, 'numberInvalid' | 'taken' | 'inWork'> = {
+  PHONE_REQUIRED: 'numberInvalid',
+  PHONE_INVALID: 'numberInvalid',
+  PHONE_TAKEN: 'taken',
+  LEAD_IN_WORK: 'inWork',
 };
-export const plainText = (err: unknown, otherwise: string): string =>
-  (err instanceof ApiError && PLAIN[err.code]) || otherwise;
+export const plainText = (err: unknown, otherwise: string, t: Dictionary): string => {
+  const known = err instanceof ApiError && PLAIN[err.code];
+  return known ? t.lead[known] : otherwise;
+};
 
 /** The same for a screen that guests see: what is missing on the server is not their concern. */
-export const calmText = (err: unknown): string =>
-  isSetup(err) ? 'This is not possible right now. Nothing is lost.' : errorText(err);
+export const calmText = (err: unknown, t: Dictionary): string =>
+  isSetup(err) ? t.common.notPossible : errorText(err, t);
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
@@ -219,6 +239,20 @@ export const api = {
   /** Answers to the details the website needs that were not said; the website is then made. */
   addDetails: (businessId: string, values: { description?: string }) =>
     post<{ jobId: string | null }>(`/businesses/${businessId}/details`, values),
+  /**
+   * What was not heard clearly: the corrected text of each part, or nothing to leave all as heard. A
+   * website that waited for it is then made.
+   */
+  answerUnclear: (businessId: string, texts?: Record<string, string>) =>
+    post<{ jobId: string | null }>(`/businesses/${businessId}/unclear`, texts ? { texts } : {}),
+  /** The corrected text of one owner and details; a new version of the website is made from them. */
+  rewrite: (businessId: string, edit: Rewrite) =>
+    post<{ jobId: string }>(`/businesses/${businessId}/rewrite`, edit),
+  /** Plays only this part of a recording */
+  clipUrl: (clip: { recordingId: string; startMs: number; endMs: number }) =>
+    `/api/recordings/${clip.recordingId}/clip?from=${clip.startMs}&to=${clip.endMs}`,
+  /** Only the demo software, for a website that has none */
+  makeDemo: (businessId: string) => post<{ jobId: string }>(`/businesses/${businessId}/make-demo`),
   generate: (businessId: string, assetKey: string | null = null) =>
     post<{ jobId: string }>(`/businesses/${businessId}/website/generate`, { assetKey }),
   /** Makes again only the photos of the website that could not be made; the content stays. */
@@ -275,7 +309,7 @@ export const api = {
   leadVoice: (audio: Blob, mimeType: string) =>
     post<LeadVoiceResult>(`/leads/voice?mimeType=${encodeURIComponent(mimeType)}`, audio),
   /** Removes a voice note never saved with a lead, audio included (Quick lead closed or Discard). */
-  discardLeadVoice: (noteId: string) => del(`/leads/voice/${noteId}`),
+  discardLeadVoice: (noteId: string, why: LeadDiscardReason) => del(`/leads/voice/${noteId}?why=${why}`),
   updateLead: (id: string, b: { status?: LeadStatus; name?: string; phone?: string }) =>
     patch<LeadDto>(`/leads/${id}`, b),
   deleteLead: (id: string) => del(`/leads/${id}`),
@@ -312,7 +346,8 @@ export const api = {
   editDeviceLead: (token: string | null, b: { key: string; name?: string; phone?: string }) =>
     patch<DeviceLeadDto>(`${quickPath(token)}/saved`, b),
   deleteDeviceLead: (token: string | null, key: string) => post(`${quickPath(token)}/saved/delete`, { key }),
-  quickLinkDiscard: (token: string | null, noteId: string) => del(`${quickPath(token)}/voice/${noteId}`),
+  quickLinkDiscard: (token: string | null, noteId: string, why: LeadDiscardReason) =>
+    del(`${quickPath(token)}/voice/${noteId}?why=${why}`),
   startInterview: (id: string) => post<{ meetingId: string }>(`/leads/${id}/interview`),
 
   // Settings > AI accounts (administrators)

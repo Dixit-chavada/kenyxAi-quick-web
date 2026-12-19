@@ -3,13 +3,14 @@ import {
   LIST_FIELDS,
   missingDetails,
   normalizePhone,
+  openQuestions,
   placeOf,
   SINGLE_FIELDS,
   softwareInfoOf,
   softwareUnclear,
-  stripMarkers,
   type BusinessData,
   type BusinessDto,
+  type BusinessStage,
   type MissingDetail,
   type ReviewFlag,
   type SoftwareInfo,
@@ -20,6 +21,7 @@ import { audit, type Actor, type AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
+import { sectionText } from '../pipeline/corrections.ts';
 import { nameNotConfirmed, provisionalName, tradeName, websiteReadiness } from '../pipeline/extraction.ts';
 import { addVersion, currentVersion } from '../pipeline/website.ts';
 import { websiteSummary } from './jobs.ts';
@@ -52,7 +54,7 @@ export async function businessDetail(ctx: AppContext, actor: Actor, id: string):
       .from(t.ownerSections)
       .innerJoin(t.transcripts, eq(t.transcripts.id, t.ownerSections.transcriptId))
       .where(eq(t.ownerSections.id, o.ownerSectionId));
-    const text = source && stripMarkers(source.text.slice(source.s.startOffset, source.s.endOffset)).trim();
+    const text = source && sectionText(source.text, source.s);
     const [meeting] = await tx
       .select({ title: t.meetingSessions.title })
       .from(t.meetingSessions)
@@ -204,14 +206,11 @@ export async function addDetails(
       changed.push(field);
       await recordEdit(tx, actor, id, field, [value]);
     }
-    let name = b.name;
-    let flags = b.flags.filter((f) => !f.field || !changed.includes(f.field));
-    if (!name && b.stage === 'existing') {
-      name = provisionalName(o.fullName, data) ?? tradeName(data);
-      if (name) {
-        flags = [...flags.filter((f) => f.field !== 'business_name'), nameNotConfirmed(name)];
-      }
-    }
+    const { name, flags } = nameWhenNone(
+      { name: b.name, stage: b.stage, owner: o.fullName },
+      data,
+      b.flags.filter((f) => !f.field || !changed.includes(f.field)),
+    );
     await tx
       .update(t.businesses)
       .set({
@@ -227,11 +226,24 @@ export async function addDetails(
     await audit(tx, actor.tenantId, actor.userId, 'business.details_added', 'business', id, {
       fields: changed.join(','),
     });
-    return !websiteReadiness(name ?? (b.stage !== 'existing' ? 'New business' : null), data);
+    // Something else may still be asked first (services/unclear.ts); its answer makes the website.
+    const held = openQuestions(flags).some((q) => q.hold);
+    return !held && !websiteReadiness(name ?? (b.stage !== 'existing' ? 'New business' : null), data);
   });
   // Without a text provider the details stay saved and the website can be made later.
   if (!ready || !ctx.providers.text) return { jobId: null };
   return { jobId: await requestGeneration(ctx, actor, id, null) };
+}
+
+/** A running business without a name gets one made of its facts, flagged until a person confirms it. */
+export function nameWhenNone(
+  b: { name: string | null; stage: BusinessStage; owner: string | null },
+  data: BusinessData,
+  flags: ReviewFlag[],
+): { name: string | null; flags: ReviewFlag[] } {
+  const name = b.name || b.stage !== 'existing' ? null : (provisionalName(b.owner, data) ?? tradeName(data));
+  if (!name) return { name: b.name, flags };
+  return { name, flags: [...flags.filter((f) => f.field !== 'business_name'), nameNotConfirmed(name)] };
 }
 
 export interface BusinessPatch {
@@ -243,7 +255,7 @@ export interface BusinessPatch {
 }
 
 /** Replaces the recorded facts of one field with what a person entered. */
-async function recordEdit(tx: Tx, actor: Actor, businessId: string, field: string, values: string[]) {
+export async function recordEdit(tx: Tx, actor: Actor, businessId: string, field: string, values: string[]) {
   const f = t.businessFacts;
   await tx
     .update(f)
@@ -376,64 +388,70 @@ export async function updateOwner(
   ownerId: string,
   patch: OwnerPatch,
 ): Promise<void> {
-  await ctx.db.tenant(actor.tenantId, async (tx) => {
-    const { b, o, w } = await loadByOwner(tx, actor, ownerId);
-    const changed: string[] = [];
-    let { contactNumberOriginal, contactNumberNormalized } = o;
-    if (patch.contactNumber !== undefined) {
-      const typed = patch.contactNumber?.trim() || null;
-      const normalized = typed ? normalizePhone(typed, ctx.config.DEFAULT_PHONE_REGION) : null;
-      if (typed && !normalized) {
-        throw badRequest(
-          'This is not a valid phone number. Leave it blank if there is none.',
-          'INVALID_PHONE',
-        );
-      }
-      if (normalized !== contactNumberNormalized || typed === null) {
-        contactNumberOriginal = typed;
-        contactNumberNormalized = normalized;
-      }
-      changed.push('contact_number');
+  await ctx.db.tenant(actor.tenantId, (tx) => changeOwner(ctx, tx, actor, ownerId, patch));
+}
+
+/** The same within a transaction of the caller */
+export async function changeOwner(
+  ctx: AppContext,
+  tx: Tx,
+  actor: Actor,
+  ownerId: string,
+  patch: OwnerPatch,
+): Promise<void> {
+  const { b, o, w } = await loadByOwner(tx, actor, ownerId);
+  const changed: string[] = [];
+  let { contactNumberOriginal, contactNumberNormalized } = o;
+  if (patch.contactNumber !== undefined) {
+    const typed = patch.contactNumber?.trim() || null;
+    const normalized = typed ? normalizePhone(typed, ctx.config.DEFAULT_PHONE_REGION) : null;
+    if (typed && !normalized) {
+      throw badRequest('This is not a valid phone number. Leave it blank if there is none.', 'INVALID_PHONE');
     }
-    const contactPublic = (patch.contactPublic ?? o.contactPublic) && !!contactNumberNormalized;
-    if (patch.contactPublic && !contactNumberNormalized) {
-      throw badRequest('There is no valid contact number to show on the website.', 'NO_CONTACT');
+    if (normalized !== contactNumberNormalized || typed === null) {
+      contactNumberOriginal = typed;
+      contactNumberNormalized = normalized;
     }
-    const fullName = patch.fullName === undefined ? o.fullName : patch.fullName?.trim() || null;
-    if (fullName !== o.fullName) {
-      changed.push('owner_name');
-      await recordEdit(tx, actor, b.id, 'owner_name', fullName ? [fullName] : []);
-    }
+    changed.push('contact_number');
+  }
+  const contactPublic = (patch.contactPublic ?? o.contactPublic) && !!contactNumberNormalized;
+  if (patch.contactPublic && !contactNumberNormalized) {
+    throw badRequest('There is no valid contact number to show on the website.', 'NO_CONTACT');
+  }
+  const fullName = patch.fullName === undefined ? o.fullName : patch.fullName?.trim() || null;
+  if (fullName !== o.fullName) {
+    changed.push('owner_name');
+    await recordEdit(tx, actor, b.id, 'owner_name', fullName ? [fullName] : []);
+  }
+  await tx
+    .update(t.businessOwners)
+    .set({ fullName, contactNumberOriginal, contactNumberNormalized, contactPublic })
+    .where(eq(t.businessOwners.id, ownerId));
+
+  const flags = b.flags.filter((f) => !f.field || !changed.includes(f.field));
+  if (flags.length !== b.flags.length) {
     await tx
-      .update(t.businessOwners)
-      .set({ fullName, contactNumberOriginal, contactNumberNormalized, contactPublic })
-      .where(eq(t.businessOwners.id, ownerId));
+      .update(t.businesses)
+      .set({ flags, reviewRequired: flags.length > 0 })
+      .where(eq(t.businesses.id, b.id));
+  }
 
-    const flags = b.flags.filter((f) => !f.field || !changed.includes(f.field));
-    if (flags.length !== b.flags.length) {
-      await tx
-        .update(t.businesses)
-        .set({ flags, reviewRequired: flags.length > 0 })
-        .where(eq(t.businesses.id, b.id));
-    }
-
-    // Contact details are placed by the server, so changing them needs a new version but no AI.
-    const phone = contactPublic ? contactNumberNormalized : null;
-    const version = w && (await currentVersion(tx, w.id));
-    if (w && version && version.websiteSpecification.contact.phone !== phone) {
-      await addVersion(tx, w.id, {
-        spec: { ...version.websiteSpecification, contact: { phone } },
-        assets: version.assets,
-        dataVersion: version.dataVersion,
-        warnings: version.warnings,
-        source: 'CONTACT',
-        jobId: null,
-      });
-    }
-    await audit(tx, actor.tenantId, actor.userId, 'owner.updated', 'business_owner', ownerId, {
-      fields: changed.join(','),
-      contactPublic,
+  // Contact details are placed by the server, so changing them needs a new version but no AI.
+  const phone = contactPublic ? contactNumberNormalized : null;
+  const version = w && (await currentVersion(tx, w.id));
+  if (w && version && version.websiteSpecification.contact.phone !== phone) {
+    await addVersion(tx, w.id, {
+      spec: { ...version.websiteSpecification, contact: { phone } },
+      assets: version.assets,
+      dataVersion: version.dataVersion,
+      warnings: version.warnings,
+      source: 'CONTACT',
+      jobId: null,
     });
+  }
+  await audit(tx, actor.tenantId, actor.userId, 'owner.updated', 'business_owner', ownerId, {
+    fields: changed.join(','),
+    contactPublic,
   });
 }
 

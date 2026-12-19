@@ -8,6 +8,7 @@ import {
   mobileNumbers,
   phoneLabel,
   recognizeMobile,
+  type LeadDiscardReason,
   type LeadDto,
   type LeadSaveResult,
   type LeadSource,
@@ -25,6 +26,7 @@ import { AppError, badRequest, conflict, notFound } from '../errors.ts';
 import { toLatin } from '../providers/latin.ts';
 import { typed } from '../providers/typed.ts';
 import { withRetry } from '../retry.ts';
+import { loudness } from './wav-level.ts';
 
 // Quick lead capture: a business owner's name and mobile number, saved in seconds when every
 // recorder is busy. Audit entries never contain the name or the number.
@@ -303,8 +305,19 @@ async function sameDigitsToday(tx: Tx, tenantId: string, who: Saver, name: strin
   return lead?.id;
 }
 
+/** One line for each lead made of a voice note, and for each note (below): never a name, digits or words. */
+export function logSaved(ctx: AppContext, input: LeadInput, r: { duplicate: boolean; check: boolean }) {
+  if (!input.noteId) return;
+  ctx.log.info(
+    { note: input.noteId, outcome: r.duplicate ? 'saved before' : 'saved', check: r.check },
+    'quick lead: voice note saved',
+  );
+}
+
 export async function createLead(ctx: AppContext, actor: Actor, input: LeadInput): Promise<LeadSaveResult> {
-  const { id, duplicate } = await save(ctx, actor.tenantId, actor, input);
+  const r = await save(ctx, actor.tenantId, actor, input);
+  const { id, duplicate } = r;
+  logSaved(ctx, input, r);
   const lead = await ctx.db.tenant(actor.tenantId, (tx) => loadDto(tx, id));
   return { lead, duplicate };
 }
@@ -691,7 +704,12 @@ export async function removeLead(
  * Discards a voice note that was never saved with a lead, audio included: the person closed Quick
  * lead or pressed Discard. Only the person who recorded it may; a note kept with a lead stays.
  */
-export async function discardVoiceNote(ctx: AppContext, actor: Saver, noteId: string): Promise<void> {
+export async function discardVoiceNote(
+  ctx: AppContext,
+  actor: Saver,
+  noteId: string,
+  why?: LeadDiscardReason,
+): Promise<void> {
   const n = t.leadVoiceNotes;
   const key = await ctx.db.tenant(actor.tenantId, async (tx) => {
     const [note] = await tx
@@ -715,10 +733,12 @@ export async function discardVoiceNote(ctx: AppContext, actor: Saver, noteId: st
     await tx.delete(n).where(eq(n.id, noteId));
     await audit(tx, actor.tenantId, actor.userId, 'lead.voice_discarded', 'lead_voice_note', noteId, {
       audio: !!note.key,
+      ...(why && { why }),
       ...(actor.linkId && { viaLink: true }),
     });
     return note.key;
   });
+  ctx.log.info({ note: noteId, why: why ?? 'not said' }, 'quick lead: voice note deleted, not saved');
   if (key) await ctx.storage.delete(key);
 }
 
@@ -988,8 +1008,16 @@ export async function leadFromVoice(
     );
   });
 
+  const about = {
+    note: noteId,
+    seconds: Math.round(seconds * 10) / 10,
+    ...(audio.mimeType.startsWith('audio/wav') && loudness(audio.data)),
+  };
   const stt = ctx.providers.stt;
-  if (!stt) throw VOICE_UNAVAILABLE(noteId);
+  if (!stt) {
+    ctx.log.info({ ...about, outcome: 'no speech-to-text set up' }, 'quick lead: voice note');
+    throw VOICE_UNAVAILABLE(noteId);
+  }
   const kind = audio.mimeType.split(';')[0]!;
   let transcript: string;
   try {
@@ -1014,6 +1042,7 @@ export async function leadFromVoice(
     transcript = isEcho(result.text) ? '' : result.text.trim();
   } catch (err) {
     ctx.log.warn({ err }, 'voice lead could not be transcribed');
+    ctx.log.info({ ...about, outcome: 'speech-to-text failed' }, 'quick lead: voice note');
     throw VOICE_UNAVAILABLE(noteId);
   }
   const latin = typed(transcript);
@@ -1056,6 +1085,28 @@ export async function leadFromVoice(
   const heard = latin.slice(0, 300);
   await ctx.db.tenant(actor.tenantId, (tx) =>
     tx.update(t.leadVoiceNotes).set({ heardText: heard }).where(eq(t.leadVoiceNotes.id, noteId)),
+  );
+  ctx.log.info(
+    {
+      ...about,
+      characters: transcript.length,
+      digits: best.digits.length,
+      name: !!name,
+      outcome: !transcript
+        ? 'nothing heard'
+        : best.phone
+          ? name
+            ? 'name and number'
+            : 'number, waiting for the name'
+          : best.digits.length > 1
+            ? 'some digits, waiting for the rest'
+            : name
+              ? 'name, waiting for the number'
+              : seconds >= 8
+                ? 'talk'
+                : 'no name or number',
+    },
+    'quick lead: voice note',
   );
   return {
     noteId,

@@ -22,9 +22,10 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { Link } from 'react-router-dom';
+import { useT, type Dictionary } from '../i18n/index.ts';
 import { api, ApiError, plainText } from '../lib/api.ts';
 import { DEVICE_LEADS, deviceKeys, SAVED_SHOWN } from '../lib/deviceLeads.ts';
-import { formatMobile, heardDigits, isMobile, MOBILE_INVALID } from '../lib/mobileMask.ts';
+import { formatMobile, heardDigits, isMobile } from '../lib/mobileMask.ts';
 import { initialsOf } from './BusinessRows.tsx';
 import { MobileInput } from './MobileInput.tsx';
 
@@ -68,9 +69,10 @@ export const inSavedLeads = () => !!document.activeElement?.closest('.ql-list');
  * Quick lead link only those this device saved, which the server checks by their keys.
  */
 export function SavedLeads({ link }: { link?: { token: string | null } }) {
+  const t = useT();
   const queries = useQueryClient();
   const [hidden, setHidden] = useState(wasHidden);
-  const [said, setSaid] = useState('');
+  const [said, setSaid] = useState<'updated' | 'deleted' | null>(null);
   /** Rows being changed: they stay in the list, whatever arrives */
   const [open, setOpen] = useState<Row | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -113,7 +115,7 @@ export function SavedLeads({ link }: { link?: { token: string | null } }) {
     await queries.cancelQueries({ queryKey });
     if (row.key && next.key) deviceKeys.replace(row.key, next.key);
     queries.setQueryData<Row[]>(queryKey, (all) => all?.map((r) => (r.id === row.id ? next : r)));
-    setSaid('Lead updated.');
+    setSaid('updated');
     refresh();
   };
   const remove = async (row: Row, gone: () => Promise<void>) => {
@@ -124,7 +126,7 @@ export function SavedLeads({ link }: { link?: { token: string | null } }) {
     if (row.key) deviceKeys.remove(row.key);
     queries.setQueryData<Row[]>(queryKey, (all) => all?.filter((r) => r.id !== row.id));
     setOpen(null);
-    setSaid('Lead deleted.');
+    setSaid('deleted');
     title.current?.focus();
     refresh();
   };
@@ -132,14 +134,14 @@ export function SavedLeads({ link }: { link?: { token: string | null } }) {
     rememberHidden(!hidden);
     setHidden(!hidden);
     setOpen(null);
-    setSaid('');
+    setSaid(null);
   };
 
   return (
-    <section className={`ql-list${hidden ? ' closed' : ''}`} aria-label="Saved leads">
+    <section className={`ql-list${hidden ? ' closed' : ''}`} aria-label={t.list.title}>
       <header className="ql-list-head">
         <h2 ref={title} tabIndex={-1}>
-          Saved leads
+          {t.list.title}
         </h2>
         {!hidden && rows.length > 0 && (
           <span className="ql-list-count">
@@ -152,14 +154,14 @@ export function SavedLeads({ link }: { link?: { token: string | null } }) {
           className="ql-icon"
           onClick={toggle}
           aria-expanded={!hidden}
-          aria-label={hidden ? 'Show saved leads' : 'Hide saved leads'}
-          title={hidden ? 'Show' : 'Hide'}
+          aria-label={hidden ? t.list.showLabel : t.list.hideLabel}
+          title={hidden ? t.list.show : t.list.hide}
         >
           {hidden ? <Eye size={18} aria-hidden /> : <EyeOff size={18} aria-hidden />}
         </button>
       </header>
       <span className="ql-said" role="status">
-        {said}
+        {said && t.list[said]}
       </span>
       {!hidden && (
         <>
@@ -181,20 +183,20 @@ export function SavedLeads({ link }: { link?: { token: string | null } }) {
               <span className="lead-avatar" aria-hidden>
                 <UserPlus size={20} />
               </span>
-              <p>{list.isPending ? 'Loading…' : 'No leads yet. Each one saved appears here.'}</p>
+              <p>{list.isPending ? t.common.loading : t.list.empty}</p>
             </div>
           )}
           {list.error && (
             <div className="ql-list-empty" role="status">
-              <p>The list cannot be loaded right now.</p>
+              <p>{t.list.failed}</p>
               <button type="button" onClick={() => void list.refetch()}>
-                Try again
+                {t.common.tryAgain}
               </button>
             </div>
           )}
           {!link && (
             <Link className="ql-list-all" to="/admin/leads">
-              All leads <ArrowRight size={16} aria-hidden />
+              {t.list.all} <ArrowRight size={16} aria-hidden />
             </Link>
           )}
         </>
@@ -234,12 +236,13 @@ function SavedRow({
   /** `gone` is awaited between deleting the lead and taking the row away */
   remove: (gone: () => Promise<void>) => Promise<void>;
 }) {
+  const t = useT();
   const [slides] = useState(fresh);
   const [mode, setMode] = useState<'show' | 'edit' | 'delete'>('show');
   const [name, setName] = useState('');
   const [digits, setDigits] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ text: string; number: boolean } | null>(null);
+  const [error, setError] = useState<{ text: (t: Dictionary) => string; number: boolean } | null>(null);
   const item = useRef<HTMLLIElement>(null);
   const pencil = useRef<HTMLButtonElement>(null);
   const bin = useRef<HTMLButtonElement>(null);
@@ -275,7 +278,7 @@ function SavedRow({
     back.current = button;
     to('show');
   };
-  const run = async (work: () => Promise<void>, failed: string) => {
+  const run = async (work: () => Promise<void>, failed: 'notUpdated' | 'notDeleted') => {
     if (busy) return false;
     setBusy(true);
     setError(null);
@@ -284,7 +287,7 @@ function SavedRow({
       return true;
     } catch (err) {
       const about = err instanceof ApiError && err.code.startsWith('PHONE_');
-      setError({ text: plainText(err, failed), number: about });
+      setError({ text: (t) => plainText(err, t.list[failed], t), number: about });
       if (about) phone.current?.focus();
       return false;
     } finally {
@@ -298,12 +301,11 @@ function SavedRow({
       ...(digits !== before && { phone: formatMobile(digits) }),
     };
     if (change.phone !== undefined && !isMobile(digits)) {
-      setError({ text: MOBILE_INVALID, number: true });
+      setError({ text: (t) => t.lead.numberInvalid, number: true });
       phone.current?.focus();
       return;
     }
-    if (!Object.keys(change).length || (await run(() => save(change), 'Could not update. Please try again.')))
-      close(pencil);
+    if (!Object.keys(change).length || (await run(() => save(change), 'notUpdated'))) close(pencil);
   };
   // Esc closes this row only: the quick page goes on listening
   const onKeyDown = (e: KeyboardEvent) => {
@@ -320,13 +322,18 @@ function SavedRow({
       onKeyDown={onKeyDown}
     >
       {mode === 'edit' ? (
-        <form className="ql-row-edit" onSubmit={(e) => void submit(e)} noValidate aria-label={`Edit ${who}`}>
+        <form
+          className="ql-row-edit"
+          onSubmit={(e) => void submit(e)}
+          noValidate
+          aria-label={t.list.editWho(who)}
+        >
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={80}
-            placeholder="Name"
-            aria-label="Name"
+            placeholder={t.lead.name}
+            aria-label={t.lead.name}
             autoComplete="off"
             autoCapitalize="words"
             readOnly={busy}
@@ -339,9 +346,10 @@ function SavedRow({
               setDigits(d);
               setError(null);
             }}
+            onTooMany={() => setError({ text: (t) => t.common.tenDigits, number: true })}
             readOnly={busy}
             enterKeyHint="done"
-            aria-label="Mobile number"
+            aria-label={t.lead.number}
             aria-invalid={error?.number || undefined}
             aria-describedby={error?.number ? errorId : undefined}
           />
@@ -349,8 +357,8 @@ function SavedRow({
             type="submit"
             className={`ql-square primary${busy ? ' busy' : ''}`}
             aria-disabled={busy || undefined}
-            aria-label={busy ? 'Saving' : 'Save changes'}
-            title="Save"
+            aria-label={busy ? t.list.saving : t.list.saveChanges}
+            title={t.lead.save}
           >
             {busy ? (
               <LoaderCircle size={20} aria-hidden />
@@ -363,8 +371,8 @@ function SavedRow({
             className="ql-square"
             disabled={busy}
             onClick={() => close(pencil)}
-            aria-label="Cancel changes"
-            title="Cancel"
+            aria-label={t.list.cancelChanges}
+            title={t.common.cancel}
           >
             <X size={20} aria-hidden />
           </button>
@@ -376,16 +384,16 @@ function SavedRow({
           </span>
           <span className="ql-row-who">
             <strong className={row.name ? undefined : 'empty'} title={row.name || undefined}>
-              {row.name || 'No name'}
+              {row.name || t.list.noName}
             </strong>
             {mode === 'delete' ? (
-              <span className="ql-row-ask">Delete this lead?</span>
+              <span className="ql-row-ask">{t.list.deleteAsk}</span>
             ) : (
               <span className="ql-row-number">
                 <span title={row.phone ? undefined : number}>{number}</span>
                 {row.phoneCheck && (
-                  <span className="list-tag list-check" title="Please check the name and number">
-                    Check
+                  <span className="list-tag list-check" title={t.list.checkHint}>
+                    {t.list.check}
                   </span>
                 )}
               </span>
@@ -402,8 +410,8 @@ function SavedRow({
                   setDigits(before);
                   to('edit');
                 }}
-                aria-label={`Edit ${who}`}
-                title="Edit"
+                aria-label={t.list.editWho(who)}
+                title={t.list.edit}
               >
                 <Pencil size={18} aria-hidden />
               </button>
@@ -412,25 +420,25 @@ function SavedRow({
                 type="button"
                 className="ql-icon bad"
                 onClick={() => to('delete')}
-                aria-label={`Delete ${who}`}
-                title="Delete"
+                aria-label={t.list.deleteWho(who)}
+                title={t.list.delete}
               >
                 <Trash2 size={18} aria-hidden />
               </button>
             </span>
           ) : (
             // Its own buttons, not the pencil and bin again: the cursor goes to Keep
-            <span key="ask" className="ql-row-actions" role="group" aria-label={`Delete ${who}?`}>
+            <span key="ask" className="ql-row-actions" role="group" aria-label={t.list.deleteAskWho(who)}>
               <button type="button" autoFocus disabled={busy} onClick={() => close(bin)}>
-                Keep
+                {t.list.keep}
               </button>
               <button
                 type="button"
                 className="danger"
                 disabled={busy}
-                onClick={() => void run(() => remove(gone), 'Could not delete. Please try again.')}
+                onClick={() => void run(() => remove(gone), 'notDeleted')}
               >
-                Delete
+                {t.list.delete}
               </button>
             </span>
           )}
@@ -438,7 +446,7 @@ function SavedRow({
       )}
       {error && (
         <p className="ql-row-error" id={errorId} role="alert">
-          <TriangleAlert size={16} aria-hidden /> {error.text}
+          <TriangleAlert size={16} aria-hidden /> {error.text(t)}
         </p>
       )}
     </li>

@@ -9,6 +9,7 @@ import { NameBlocker } from '../components/NameBlocker.tsx';
 import { PhotosNotice } from '../components/PhotosNotice.tsx';
 import { ShareButton } from '../components/ShareButton.tsx';
 import { Dialog, Failure, Field, Notice, Spinner, useAction } from '../components/ui.tsx';
+import { useT } from '../i18n/index.ts';
 import { api } from '../lib/api.ts';
 import { useBack } from '../lib/back.ts';
 import { useDraft } from '../lib/draft.ts';
@@ -52,11 +53,12 @@ function useEscapeTo(to: string) {
 
 /** The website filling the window. Scripts stay disabled; same-origin lets it load its own styles and images. */
 function Frame({ site, page }: { site: WebsiteDto; page?: string }) {
+  const t = useT();
   return (
     <div className="full-frame">
       <iframe
         key={`${site.version}-${page}`}
-        title="Website preview"
+        title={t.website.preview}
         sandbox="allow-same-origin"
         src={`/api/websites/${site.id}/preview/${page ?? 'home'}`}
       />
@@ -72,6 +74,7 @@ export const demoUrl = (id: string) => `/api/websites/${id}/preview/app/dashboar
  * Its state, checks and decisions are in the admin panel.
  */
 export function Website() {
+  const t = useT();
   const loaded = useSite();
   // No visible control: Escape, or the browser's Back, returns to the meeting.
   useEscapeTo(loaded.site ? `/meetings/${loaded.site.sessionId}` : '/');
@@ -79,12 +82,12 @@ export function Website() {
   const { site } = loaded;
   return (
     <main id="main" className="full" tabIndex={-1}>
-      <h1 className="sr">{site.businessName ?? 'Website'}</h1>
+      <h1 className="sr">{site.businessName ?? t.website.title}</h1>
       {/* Its own navigation moves between its pages inside the frame. */}
       <Frame site={site} />
       {site.demo && (
         <Link className="demo-switch" to={`/websites/${site.id}/app`}>
-          View demo software
+          {t.results.demo}
         </Link>
       )}
     </main>
@@ -93,6 +96,7 @@ export function Website() {
 
 /** For the business owner: the demo software made with the website, with sample data only. */
 export function WebsiteApp() {
+  const t = useT();
   const loaded = useSite();
   useEscapeTo(loaded.site ? `/websites/${loaded.site.id}` : '/');
   if (!loaded.site) return loaded.view;
@@ -100,12 +104,17 @@ export function WebsiteApp() {
   if (!site.demo) return <Navigate to={`/websites/${site.id}`} replace />;
   return (
     <main id="main" className="full" tabIndex={-1}>
-      <h1 className="sr">{`${site.businessName ?? 'Website'}: demo software`}</h1>
+      <h1 className="sr">{t.website.demoOf(site.businessName ?? t.website.title)}</h1>
       <div className="full-frame">
-        <iframe key={site.version} title="Demo software" sandbox="allow-same-origin" src={demoUrl(site.id)} />
+        <iframe
+          key={site.version}
+          title={t.website.demo}
+          sandbox="allow-same-origin"
+          src={demoUrl(site.id)}
+        />
       </div>
       <Link className="demo-switch" to={`/websites/${site.id}`}>
-        Back to the website
+        {t.website.back}
       </Link>
     </main>
   );
@@ -217,6 +226,17 @@ function Decide({
             {site.blockers.length === 1 ? '1 thing to check' : `${site.blockers.length} things to check`}
           </button>
         )
+      )}
+      {!site.activeJobId && site.photos && (
+        <button
+          className="quiet warn-text"
+          onClick={onDetails}
+          title={[site.photos.reason, site.photos.action].filter(Boolean).join(' ')}
+        >
+          {site.photos.failed
+            ? `${site.photos.failed} photo${site.photos.failed === 1 ? '' : 's'} failed`
+            : `${site.photos.missing ?? 0} without a photo`}
+        </button>
       )}
       <NameBlocker businessId={site.businessId} />
       {error !== null && <Failure error={error} calm />}

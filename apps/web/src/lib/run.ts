@@ -8,6 +8,7 @@ import {
   type SessionStatus,
 } from '@kenyx/shared';
 import { useQuery } from '@tanstack/react-query';
+import type { Dictionary } from '../i18n/index.ts';
 import { api } from './api.ts';
 import { sessionLabel, type Tone } from './labels.ts';
 
@@ -62,7 +63,7 @@ export interface Now {
 
 export const hasSite = (c: ResultCard) => !!c.website && c.website.version > 0;
 
-/** Where a meeting stands. Only states reported by the server or the recorder are shown. */
+/** Where a meeting stands, in the language of `t`. Only states reported by the server or the recorder are shown. */
 export function nowOf(
   status: SessionStatus,
   {
@@ -76,88 +77,95 @@ export function nowOf(
     cards?: ResultCard[];
     /** From typed text, not a recording */ typed?: boolean;
   },
+  { now: t }: Dictionary,
 ): Now {
   const ready = cards.filter(hasSite).length;
   switch (status) {
     case 'IDLE':
-      return { tone: 'wait', text: 'Ready to listen' };
+      return { tone: 'wait', text: t.ready };
     case 'CANCELLED':
-      return { tone: 'plain', text: 'This recording was discarded' };
+      return { tone: 'plain', text: t.discarded };
     case 'RECORDING':
-      return { tone: 'busy', text: 'Listening', detail: 'You can correct the text while people talk.' };
+      return { tone: 'busy', text: t.listening, detail: t.listeningMore };
     case 'FINALIZING_AUDIO':
-      return { tone: 'busy', text: 'Saving the recording' };
+      return { tone: 'busy', text: t.saving };
     case 'RECORDING_FAILED':
       return {
         tone: 'wait',
-        text: 'The recording stopped',
-        detail: 'You can start again when you are ready.',
+        text: t.stopped,
+        detail: t.stoppedMore,
       };
     case 'AUDIO_UPLOAD_FAILED':
-      return { tone: 'wait', text: 'Part of the recording is not saved yet' };
+      return { tone: 'wait', text: t.notSaved };
     case 'TRANSCRIPTION_FINALIZATION':
       return {
         tone: 'busy',
-        text: 'Writing down what was said',
-        detail: 'Your recording is safe. You can check the text as soon as it is ready.',
+        text: t.writing,
+        detail: t.writingMore,
       };
     case 'TRANSCRIPTION_FAILED':
       return audio
-        ? { tone: 'wait', text: 'Your recording is safe', detail: 'The text is not ready yet.' }
+        ? { tone: 'wait', text: t.safe, detail: t.textNotReadyMore }
         : {
             tone: 'wait',
-            text: 'The text is not ready yet',
-            detail: 'The recording is no longer available.',
+            text: t.textNotReady,
+            detail: t.audioGone,
           };
     case 'REVIEW_READY':
       return {
         tone: 'wait',
-        text: 'Review the transcript',
-        detail:
-          'Correct names, numbers and words, and check where each owner begins. No website is made before you submit.',
+        text: t.review,
+        detail: t.reviewMore,
       };
     case 'SUBMITTED':
     case 'PROCESSING': {
       const owners = job?.items.filter((i) => i.status !== 'SKIPPED').length;
-      const count = owners ? `${ready} of ${owners} ready. ` : '';
+      const count = owners ? `${t.readyOf(ready, owners)} ` : '';
       return {
         tone: 'busy',
-        text: 'Creating your websites',
-        detail: `${count}You can close the page and come back.`,
+        text: t.creating,
+        detail: `${count}${t.comeBack}`,
       };
     }
     case 'PROCESSING_FAILED':
-      return { tone: 'wait', text: 'Your websites are not ready yet', detail: 'What was said is saved.' };
+      return { tone: 'wait', text: t.notReady, detail: t.savedMore };
     case 'PARTIALLY_COMPLETED':
       return {
         tone: 'wait',
-        text: ready ? 'Some websites are ready' : 'Your websites are not ready yet',
-        detail: 'What was said is saved, and the others can be tried again.',
+        text: ready ? t.some : t.notReady,
+        detail: t.someMore,
       };
     case 'COMPLETED': {
       // Every owner was passed over: nothing in the recording described a business.
       if (!ready && job?.items.length && job.items.every((i) => i.status === 'SKIPPED')) {
         return {
           tone: 'wait',
-          text: typed
-            ? 'We could not make a website from this.'
-            : 'We could not make a website from this recording.',
-          detail: typed
-            ? 'We did not hear what the business does. Edit the text and tell us more about it.'
-            : 'We did not hear what the business does. Edit the text, or record more about the business.',
+          text: typed ? t.nothingTyped : t.nothing,
+          detail: typed ? t.nothingTypedMore : t.nothingMore,
         };
       }
       // A website is being made after details were added on this screen.
       if (cards.some((c) => c.generating && !hasSite(c))) {
-        return { tone: 'busy', text: 'Making your website', detail: 'You can close the page and come back.' };
+        return { tone: 'busy', text: t.making, detail: t.comeBack };
+      }
+      // What was not heard clearly is asked below; the website is made once it is checked.
+      if (!ready && cards.some((c) => c.held)) {
+        return {
+          tone: 'wait',
+          text: t.unclear,
+          detail: t.unclearMore,
+        };
+      }
+      if (!ready && cards.some((c) => c.canMake)) {
+        return { tone: 'wait', text: t.notMade, detail: t.notMadeMore };
       }
       // A few details nobody said are asked below; the website is made once they are added.
       if (!ready && cards.some((c) => c.missing?.length)) {
-        return { tone: 'wait', text: 'A few details are missing', detail: 'Add them to make the website.' };
+        return { tone: 'wait', text: t.details, detail: t.detailsMore };
       }
-      if (cards.length && !ready) return { tone: 'wait', text: 'No website could be made yet' };
+      if (cards.length && !ready) return { tone: 'wait', text: t.none };
       // The business owner sees the websites only; reviewing them is the team's work in the admin panel.
-      return { tone: 'ok', text: 'Websites ready', detail: 'Open one to see it as its visitors will.' };
+      return { tone: 'ok', text: t.done, detail: t.doneMore };
     }
   }
 }
@@ -232,7 +240,5 @@ export function tasksOf(items: JobItemDto[], cards: ResultCard[], running: boole
   return tasks;
 }
 
-export const ownerName = ({ item, card, number }: Task) =>
-  card
-    ? (card.businessName ?? 'Business name missing')
-    : (item?.businessName ?? item?.ownerName ?? `Owner ${number}`);
+export const ownerName = ({ item, card, number }: Task, { results: t }: Dictionary) =>
+  card ? (card.businessName ?? t.noName) : (item?.businessName ?? item?.ownerName ?? t.owner(number));

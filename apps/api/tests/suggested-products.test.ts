@@ -80,7 +80,7 @@ const build = (d: WebsiteDraft) => buildSpec(d, fakePlan(), ctx, { phone: null }
 describe('typical products added when the owner names few', () => {
   it('asks for real products in tidy categories, the owner’s first, never a group as a product', () => {
     expect(CONTENT_SYSTEM).toMatch(/is not a product: never make it an item of its own/);
-    expect(CONTENT_SYSTEM).toMatch(/eight to twelve products in all/);
+    expect(CONTENT_SYSTEM).toMatch(/ten to twelve different products in all; never fewer than ten/);
     expect(CONTENT_SYSTEM).toMatch(/shrikhand, basundi, peda/);
     expect(CONTENT_SYSTEM).toMatch(/The owner's own products come first/);
     expect(CONTENT_SYSTEM).toMatch(/ten or more products, add none/);
@@ -316,17 +316,42 @@ describe('product pictures in a generated website', () => {
     const site = (await admin.ok('GET', `/api/websites/${id}`)) as WebsiteDto;
     expect(site.status).toBe('AWAITING_REVIEW');
     const product = h.image.prompts.filter((p) => p.startsWith('A realistic product photograph'));
-    expect(product).toHaveLength(6);
-    expect(site.assets.filter((a) => a.key.startsWith('product_'))).toHaveLength(6);
+    // The six of the copy, and four typical ones that complete the list
+    expect(product).toHaveLength(10);
+    expect(site.assets.filter((a) => a.key.startsWith('product_'))).toHaveLength(10);
     expect(site.warnings.join()).toMatch(/Image “product_\d+” uses a neutral design placeholder/);
     // The AI's products are listed for the reviewer
     expect(site.suggested.map((s) => s.title)).toEqual(
       expect.arrayContaining(['Bushes', 'Couplings', 'Pulleys', 'Spacers']),
     );
     const html = (await admin.raw('GET', `/api/websites/${id}/preview`)).body;
-    expect(html.match(/class="pic cat-pic"/g)).toHaveLength(5);
+    expect(html.match(/class="pic cat-pic"/g)).toHaveLength(9);
     expect(html).toMatch(/ cat-ico cat-pic" aria-hidden="true">/);
     expect(html).toContain('Ask us which of these are available.');
+  }, 60_000);
+
+  it('makes the photos an older website never got, without writing anything again', async () => {
+    // Made when a website got at most three product photos
+    h = await harness({ PRODUCT_IMAGE_MAX: '3' });
+    const admin = await Client.signUp(h, 'A');
+    h.text.intercept = withCatalog;
+    const { results } = await admin.meeting(OWNER_1);
+    const { businessId, website } = results.cards[0];
+    const read = async () => (await admin.ok('GET', `/api/websites/${website.id}`)) as WebsiteDto;
+    expect((await read()).photos).toBeNull();
+    h.ctx.config.PRODUCT_IMAGE_MAX = 16;
+    expect((await read()).photos).toMatchObject({ failed: 0, missing: 7 });
+    const before = { images: h.image.prompts.length, text: h.text.requests.length };
+    await admin.ok('POST', `/api/businesses/${businessId}/website/photos`);
+    await h.worker().drain();
+    const site = await read();
+    expect(site.version).toBe(2);
+    expect(site.photos).toBeNull();
+    expect(h.image.prompts.length - before.images).toBe(7);
+    expect(h.text.requests.length).toBe(before.text);
+    expect(site.assets.filter((a) => a.key.startsWith('product_') && a.status === 'READY')).toHaveLength(10);
+    const html = (await admin.raw('GET', `/api/websites/${website.id}/preview`)).body;
+    expect(html.match(/class="pic cat-pic"/g)).toHaveLength(10);
   }, 60_000);
 
   it('makes no product photo and no new warning without an image provider', async () => {

@@ -1,10 +1,8 @@
 import { JOB_STAGES, type JobDto, type JobStage, type SessionStatus } from '@kenyx/shared';
 import { Check } from 'lucide-react';
+import { useT, type Dictionary } from '../i18n/index.ts';
 import { useShowsWork } from './Backdrop.tsx';
 import { Mark } from './Mark.tsx';
-
-/** The three steps the business owner sees while the AI works, from real states only. */
-const CHIPS = ['Listening', 'Analyzing', 'Building your website'] as const;
 
 /** Stages in which the owners are read, before anything of the websites is made. */
 const READING: readonly JobStage[] = [
@@ -23,35 +21,36 @@ export function furthestStage(job?: JobDto): JobStage | null {
   return stages.at(-1) ?? null;
 }
 
-/** Which chip is at work, and what happens now in plain words. */
+/** Which of the three steps is at work, and what happens now in plain words. From real states only. */
 export function progressOf({
+  t: { progress: t },
   saving,
   status,
   stage,
   research,
 }: {
+  t: Dictionary;
   saving: boolean;
   status: SessionStatus;
   stage: JobStage | null;
   research: boolean;
 }): { chip: number; now: string } {
-  if (saving) return { chip: 0, now: 'Receiving what you said' };
-  if (status !== 'SUBMITTED' && status !== 'PROCESSING')
-    return { chip: 1, now: 'Understanding your business' };
-  if (!stage || READING.includes(stage)) return { chip: 1, now: 'Understanding your business' };
+  if (saving) return { chip: 0, now: t.receiving };
+  if (status !== 'SUBMITTED' && status !== 'PROCESSING') return { chip: 1, now: t.understanding };
+  if (!stage || READING.includes(stage)) return { chip: 1, now: t.understanding };
   switch (stage) {
     case 'RESEARCHING_BUSINESSES':
       // The stage is passed even when looking up is switched off; say so only when it really happens.
-      return { chip: 2, now: research ? 'Looking up your business online' : 'Designing your website' };
+      return { chip: 2, now: research ? t.lookingUp : t.designing };
     case 'GENERATING_WEBSITE_PROMPTS':
     case 'PLANNING_IMAGES':
-      return { chip: 2, now: 'Designing your website' };
+      return { chip: 2, now: t.designing };
     case 'GENERATING_IMAGES':
-      return { chip: 2, now: 'Creating images' };
+      return { chip: 2, now: t.images };
     case 'GENERATING_WEBSITE_CONTENT':
-      return { chip: 2, now: 'Writing your pages' };
+      return { chip: 2, now: t.writing };
     default:
-      return { chip: 2, now: 'Final checks' };
+      return { chip: 2, now: t.checks };
   }
 }
 
@@ -61,8 +60,10 @@ export function progressOf({
  */
 export function Orb({ chip, now, note }: { chip: number; now: string; note?: string | null }) {
   useShowsWork();
+  const t = useT();
+  const steps = t.progress.steps;
   return (
-    <section className="orb-stage" aria-label="Meeting">
+    <section className="orb-stage" aria-label={t.meeting.label}>
       <div className="orb">
         <span className="orb-glow" aria-hidden />
         <span className="orb-orbit" aria-hidden>
@@ -72,7 +73,7 @@ export function Orb({ chip, now, note }: { chip: number; now: string; note?: str
         <div className="orb-body">
           <Mark tone="busy" />
           <h2 className="orb-title">
-            Generating
+            {t.progress.generating}
             <span className="orb-dots" aria-hidden>
               <i />
               <i />
@@ -84,8 +85,8 @@ export function Orb({ chip, now, note }: { chip: number; now: string; note?: str
           </p>
         </div>
       </div>
-      <ol className="chips" aria-label="Progress">
-        {CHIPS.map((text, i) => (
+      <ol className="chips" aria-label={t.progress.label}>
+        {steps.map((text, i) => (
           <li
             key={text}
             className={i < chip ? 'chip done' : i === chip ? 'chip now' : 'chip next'}
@@ -105,7 +106,7 @@ export function Orb({ chip, now, note }: { chip: number; now: string; note?: str
       {note && <p className="lost">{note}</p>}
       {/* Read out when a step changes */}
       <p className="sr" aria-live="polite">
-        {CHIPS[chip]}
+        {steps[chip]}
       </p>
     </section>
   );

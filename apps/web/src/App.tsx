@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 import { Notice, Spinner } from './components/ui.tsx';
 import { AdminLayout, AdministratorsOnly } from './layouts/AdminLayout.tsx';
 import { ClientLayout } from './layouts/ClientLayout.tsx';
+import { AlwaysEnglish, usePageLanguage, useT } from './i18n/index.ts';
 import { api, ApiError, errorText } from './lib/api.ts';
 import { checkOwner, clearPersistedCache, isKept, persistCache } from './lib/persist.ts';
 import { useScrollMemory, wasDiscarded } from './lib/restore.ts';
@@ -27,18 +28,22 @@ import { recorder } from './recorder/recorder.ts';
 export function App() {
   const { pathname } = useLocation();
   // The Quick lead link works without signing in, and shows nothing of the application.
-  if (pathname.startsWith('/q/')) {
-    return (
-      <Routes>
-        <Route path="/q/:token" element={<QuickLeadLink />} />
-        <Route path="*" element={<QuickLeadLink />} />
-      </Routes>
-    );
-  }
+  if (pathname.startsWith('/q/')) return <LinkApp />;
   return <SignedInApp />;
 }
 
+function LinkApp() {
+  usePageLanguage();
+  return (
+    <Routes>
+      <Route path="/q/:token" element={<QuickLeadLink />} />
+      <Route path="*" element={<QuickLeadLink />} />
+    </Routes>
+  );
+}
+
 function SignedInApp() {
+  const t = useT();
   const queries = useQueryClient();
   const me = useQuery({
     queryKey: ['me'],
@@ -50,6 +55,8 @@ function SignedInApp() {
     },
   });
   const { pathname } = useLocation();
+  const admin = pathname.startsWith('/admin');
+  usePageLanguage(admin && !!me.data);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => recorder.busy && e.preventDefault();
     window.addEventListener('beforeunload', warn);
@@ -83,47 +90,56 @@ function SignedInApp() {
     }
     return (
       <main className="page">
-        <Notice kind="error">{errorText(me.error)}</Notice>
+        <Notice kind="error">{errorText(me.error, t)}</Notice>
       </main>
     );
   }
   return (
     <UserContext value={me.data}>
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
-      <Routes>
-        <Route element={<ClientLayout />}>
-          <Route path="/" element={<NewMeeting />} />
-          <Route path="/meetings/:id" element={<MeetingPage />} />
-          <Route path="/leads/new" element={<QuickLead />} />
-        </Route>
-        {/* The website fills the window, as for its visitors */}
-        <Route path="/websites/:id" element={<Website />} />
-        <Route path="/websites/:id/app" element={<WebsiteApp />} />
-        {/* The same, for the team: state, checks and decisions in a bar above it */}
-        <Route path="/admin/websites/:id" element={<WebsiteReview />} />
-        <Route path="/admin" element={<AdminLayout />}>
-          <Route index element={<Overview />} />
-          <Route path="meetings" element={<Meetings />} />
-          <Route path="meetings/:id" element={<MeetingEntry />} />
-          <Route path="businesses/:id" element={<Business />} />
-          <Route path="publishing" element={<Publishing />} />
-          <Route path="leads" element={<Leads />} />
-          <Route element={<AdministratorsOnly />}>
-            <Route path="team" element={<Team />} />
-            <Route path="system" element={<System />} />
-            <Route path="settings" element={<Settings />} />
+      {/* The admin panel stays in English */}
+      <AlwaysEnglish value={admin}>
+        <SkipLink />
+        <Routes>
+          <Route element={<ClientLayout />}>
+            <Route path="/" element={<NewMeeting />} />
+            <Route path="/meetings/:id" element={<MeetingPage />} />
+            <Route path="/leads/new" element={<QuickLead />} />
           </Route>
-          <Route path="*" element={<Navigate to="/admin" replace />} />
-        </Route>
-        {/* Addresses from before the admin panel had its own */}
-        <Route path="/meetings" element={<Navigate to="/admin/meetings" replace />} />
-        <Route path="/publishing" element={<Navigate to="/admin/publishing" replace />} />
-        <Route path="/businesses/:id" element={<OldBusiness />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          {/* The website fills the window, as for its visitors */}
+          <Route path="/websites/:id" element={<Website />} />
+          <Route path="/websites/:id/app" element={<WebsiteApp />} />
+          {/* The same, for the team: state, checks and decisions in a bar above it */}
+          <Route path="/admin/websites/:id" element={<WebsiteReview />} />
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<Overview />} />
+            <Route path="meetings" element={<Meetings />} />
+            <Route path="meetings/:id" element={<MeetingEntry />} />
+            <Route path="businesses/:id" element={<Business />} />
+            <Route path="publishing" element={<Publishing />} />
+            <Route path="leads" element={<Leads />} />
+            <Route element={<AdministratorsOnly />}>
+              <Route path="team" element={<Team />} />
+              <Route path="system" element={<System />} />
+              <Route path="settings" element={<Settings />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/admin" replace />} />
+          </Route>
+          {/* Addresses from before the admin panel had its own */}
+          <Route path="/meetings" element={<Navigate to="/admin/meetings" replace />} />
+          <Route path="/publishing" element={<Navigate to="/admin/publishing" replace />} />
+          <Route path="/businesses/:id" element={<OldBusiness />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AlwaysEnglish>
     </UserContext>
+  );
+}
+
+function SkipLink() {
+  return (
+    <a className="skip" href="#main">
+      {useT().common.skip}
+    </a>
   );
 }
 

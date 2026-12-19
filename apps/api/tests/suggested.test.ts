@@ -87,8 +87,10 @@ describe('suggested items', () => {
         item('New and old laptops', 'We buy and sell new and old laptops.', { icon: 'refresh' }),
       ]),
     ]);
-    // This draft is deliberately small; only the depth rule may object to it.
-    expect(checkDraft(d, ctx).filter((p) => !p.startsWith('site depth'))).toEqual([]);
+    // This draft is deliberately small; only the rules about its size may object to it.
+    expect(
+      checkDraft(d, ctx).filter((p) => !p.startsWith('site depth') && !/only 2 different products/.test(p)),
+    ).toEqual([]);
     const { spec, suggested } = buildSpec(d, plan, ctx, { phone: null });
     const section = spec.pages[0]!.sections[1]!;
     expect(section.type).toBe('catalog');

@@ -1,3 +1,4 @@
+import { refusal } from './micPermission.ts';
 import { SpeechGate, type GateClip, type GateHint } from './speechGate.ts';
 
 /** No samples from the microphone for this long: it is not working (a call came in, it was taken) */
@@ -23,7 +24,12 @@ export const MIC_WISHES = {
 
 /** Why the microphone is gone, without anybody having stopped it */
 export type MicEnd = 'hidden' | 'lost';
-export type MicFailure = 'blocked' | 'missing' | 'unsupported';
+/**
+ * Why the microphone cannot be opened. unsupported: never in this browser; the others a person can put
+ * right: blocked or dismissed in the browser, refused by the system, or no microphone (or one in use)
+ */
+export type MicProblem = 'blocked' | 'dismissed' | 'system' | 'missing';
+export type MicFailure = MicProblem | 'unsupported';
 
 export class MicError extends Error {
   constructor(readonly reason: MicFailure) {
@@ -44,16 +50,19 @@ type WakeLock = { release(): Promise<void>; addEventListener?(type: 'release', l
 
 async function openStream(): Promise<MediaStream> {
   const { mediaDevices } = navigator;
+  const asked = performance.now();
+  const refused = (err: unknown) =>
+    ['NotAllowedError', 'SecurityError'].includes((err as { name?: string }).name ?? '');
+  const why = async (err: unknown) => new MicError(await refusal(err, performance.now() - asked));
   try {
     return await mediaDevices.getUserMedia({ audio: MIC_WISHES });
   } catch (err) {
-    const name = (err as { name?: string }).name;
-    if (name === 'NotAllowedError' || name === 'SecurityError') throw new MicError('blocked');
+    if (refused(err)) throw await why(err);
     // A browser that does not take the wishes: any microphone, as it is
     try {
       return await mediaDevices.getUserMedia({ audio: true });
     } catch (again) {
-      throw new MicError((again as { name?: string }).name === 'NotAllowedError' ? 'blocked' : 'missing');
+      throw refused(again) ? await why(again) : new MicError('missing');
     }
   }
 }
@@ -143,6 +152,10 @@ export class Microphone {
       await new Promise((r) => window.setTimeout(r, 100));
     }
     return false;
+  }
+  /** Part of a name and number was said: the rest is waited for longer. */
+  patient(on: boolean): void {
+    if (this.gate) this.gate.patient = on;
   }
   /** What was said so far becomes a clip now. */
   finish(): void {

@@ -194,7 +194,7 @@ test('starting a recording changes only the inside of the box, and Stop leads on
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signUp(page, 'Kavya');
-  const heading = page.getByRole('heading', { level: 1, name: 'Let’s Build Something Bigger Together.' });
+  const heading = page.getByRole('heading', { level: 1, name: 'Let’s Grow Your Business, Hand in Hand.' });
   const box = page.getByRole('region', { name: 'Recording' });
   const top = page.getByRole('banner');
   const before = { heading: await heading.boundingBox(), box: await box.boundingBox() };

@@ -80,7 +80,7 @@ afterEach(() => {
 // The background reads what the page loaded; it must not take part in the page's requests.
 it('keeps a meeting loading after it is asked for again', async () => {
   open('/meetings/m1');
-  await screen.findByRole('heading', { level: 1, name: 'Let’s Build Something Bigger Together.' });
+  await screen.findByRole('heading', { level: 1, name: 'Let’s Grow Your Business, Hand in Hand.' });
   await act(() => client.invalidateQueries({ queryKey: ['meeting', 'm1'] }));
   expect(api.meeting).toHaveBeenCalledTimes(2);
   expect(client.getQueryState(['meeting', 'm1'])?.status).toBe('success');
@@ -127,7 +127,7 @@ it('shows New meeting and the account menu on client pages, but not on Quick lea
   cleanup();
 
   open('/leads/new');
-  await screen.findByRole('heading', { level: 1, name: 'Get a Call Back' });
+  await screen.findByRole('heading', { level: 1, name: 'We’re Just a Call Away' });
   expect(screen.queryByRole('link', { name: 'New meeting' })).toBeNull();
   expect(screen.getByRole('img', { name: 'KenyxAI' }).closest('a')!.getAttribute('href')).toBe('/');
   expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();

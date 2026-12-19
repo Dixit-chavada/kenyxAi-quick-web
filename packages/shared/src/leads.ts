@@ -99,6 +99,25 @@ export interface LeadVoiceResult {
   several?: ('name' | 'number')[];
 }
 
+/** Why the page has no more use for a voice note it did not save; for the server's log only */
+export const LEAD_DISCARD_REASONS = [
+  /** No words could be recognised */
+  'unclear',
+  /** Words without a name or number, and the same for longer talk */
+  'no-details',
+  'talk',
+  /** What was in it went into another note's lead */
+  'joined',
+  /** A name or a few digits, and the rest was never said */
+  'half',
+  /** Voice failed on it, and it is sent again as a new note */
+  'failed',
+  /** Listening was ended, or Discard pressed, before it was saved */
+  'cancelled',
+  'discarded',
+] as const;
+export type LeadDiscardReason = (typeof LEAD_DISCARD_REASONS)[number];
+
 /** The organization's Quick lead link, for administrators: the quick page without signing in */
 export interface QuickLeadLinkDto {
   /** `<APP_BASE_URL>/q/<token>` */

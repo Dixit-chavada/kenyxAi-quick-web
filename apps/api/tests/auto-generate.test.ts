@@ -248,7 +248,16 @@ describe('websites right after Stop', () => {
     h.stt.text = said;
     const id = await recordWithStt();
     const results = await admin.ok('GET', `/api/meeting-sessions/${id}/results`);
-    const { businessId, website } = results.cards[0];
+    const { businessId, unclear, website: none } = results.cards[0];
+    // Two whole numbers that differ: the person who ran the meeting is asked, with the other as a choice.
+    expect(none).toBeNull();
+    expect(unclear).toMatchObject([{ about: 'contact_number', choices: ['9876543210'] }]);
+    const job = await admin.ok('GET', `/api/processing-jobs/${(await meetingJobs(id))[0]!.id}`);
+    expect(job.items[0].warnings.join(' ')).toMatch(/misheard a number/);
+    expect(job.items[0].status).toBe('COMPLETED_WITH_WARNINGS');
+    await admin.ok('POST', `/api/businesses/${businessId}/unclear`, {});
+    await h.worker().drain();
+    const { website } = (await admin.ok('GET', `/api/meeting-sessions/${id}/results`)).cards[0];
 
     const business = await admin.ok('GET', `/api/businesses/${businessId}`);
     const heard = business.flags.filter((f: { code: string }) => f.code === 'CHECK_HEARD_NUMBER');
@@ -256,11 +265,6 @@ describe('websites right after Stop', () => {
     expect(heard[0]).toMatchObject({ field: 'contact_number' });
     expect(heard[0].message).toMatch(/misheard a number.*contact number/);
     expect(business.reviewRequired).toBe(true);
-
-    // The job item shows it as well.
-    const job = await admin.ok('GET', `/api/processing-jobs/${(await meetingJobs(id))[0]!.id}`);
-    expect(job.items[0].warnings.join(' ')).toMatch(/misheard a number/);
-    expect(job.items[0].status).toBe('COMPLETED_WITH_WARNINGS');
 
     const approve = () => admin.raw('POST', `/api/websites/${website.id}/approve`, { version: 1 });
     const refused = await approve();

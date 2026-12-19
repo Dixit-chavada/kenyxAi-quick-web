@@ -17,6 +17,8 @@ import {
   type WebsitePlan,
   type WebsiteSpec,
 } from '@kenyx/shared';
+import { goodsIn } from '@kenyx/site';
+import { offerProblems } from './offers.ts';
 import type { Fact } from './prompts.ts';
 
 export interface CheckContext {
@@ -28,6 +30,8 @@ export interface CheckContext {
   idea?: boolean;
   /** Names of other owners and businesses from the same meeting. They must never appear here. */
   foreignNames: string[];
+  /** The owner's words the facts came from, read only to see whether they sell nothing else (offers.ts) */
+  quotes?: string[];
 }
 
 /**
@@ -284,7 +288,10 @@ export function suggestionProblems(text: string, ctx: CheckContext): string[] {
   if (ctx.startup && TRACK_RECORD.test(text)) problems.push('a new business cannot claim a track record');
   if (ctx.idea && unsaid(AUDIENCE))
     problems.push('a product that has not launched cannot claim users, downloads, rankings or partners');
-  const names = [...text.matchAll(BRANDS), ...text.matchAll(PRODUCT_NAME)].map((m) => m[0]);
+  // "Hinges for doors and windows" and "apple juice" name no brand
+  const names = [...text.matchAll(BRANDS), ...text.matchAll(PRODUCT_NAME)]
+    .map((m) => m[0])
+    .filter((n) => n !== 'windows' && n !== 'apple');
   for (const m of new Set(names))
     if (!supported.includes(m.toLowerCase()))
       problems.push(`a suggested item names "${m}", which the owner did not mention`);
@@ -631,6 +638,7 @@ export function checkDraft(draft: WebsiteDraft, ctx: CheckContext): string[] {
   problems.push(...varietyProblems(draft.pages));
   problems.push(...designProblems(draft.pages, ctx));
   problems.push(...depthProblems(draft.pages, ctx.idea));
+  problems.push(...offerProblems(draft.pages, ctx));
   return [...new Set(problems)];
 }
 
@@ -812,6 +820,8 @@ export function buildSpec(
   const suggested: string[] = [];
   /** The suggested items that are products in a list of goods; they have a budget of their own. */
   const suggestedProducts = new Set<string>();
+  /** The other suggested offerings; added sections are counted on their own. */
+  const suggestedServices = new Set<string>();
   const words = FALLBACK;
   const lead = ctx.facts.find((f) => !NOT_ENGLISH.test(f.value));
   const factIds = new Set(ctx.facts.map((f) => f.id));
@@ -979,7 +989,7 @@ export function buildSpec(
                     : !again &&
                         (goods
                           ? suggestedProducts.size >= MAX_SUGGESTED_PRODUCTS
-                          : suggested.length - suggestedProducts.size >= MAX_SUGGESTED)
+                          : suggestedServices.size >= MAX_SUGGESTED)
                       ? ['too many suggestions']
                       : [
                           ...[i.title, i.description].flatMap((t) => suggestionProblems(t, ctx)),
@@ -996,7 +1006,7 @@ export function buildSpec(
               addedHere++;
               if (!again) {
                 suggested.push(clip(i.title, 120));
-                if (goods) suggestedProducts.add(clip(i.title, 120));
+                (goods ? suggestedProducts : suggestedServices).add(clip(i.title, 120));
               }
               return [
                 {
@@ -1166,7 +1176,9 @@ export const FEATURED_ITEMS = 4;
 /**
  * Products listed in full on a page of their own also appear on the home page, as a featured row that
  * links to that page: the home page's own short catalog when its items come from the full one, else a
- * few items of the full catalog under its heading, placed early on the page.
+ * few items of the full catalog under its heading, placed early on the page. The owner's own products
+ * come first; typical ones the AI added fill the row (its note then asks visitors to check), so that it
+ * never shows one or two lonely cards.
  */
 export function featureCatalog(pages: { slug: string; sections: unknown[] }[]) {
   const home = pages[0]!.sections as Built[];
@@ -1181,13 +1193,13 @@ export function featureCatalog(pages: { slug: string; sections: unknown[] }[]) {
         mine.more = page.slug;
       return;
     }
-    // Only the owner's own items are featured, never a catalog or an item the AI added
-    const own = (full.items as { title: string; suggested?: true; image_key?: string }[]).filter(
-      (i) => !i.suggested,
+    // Never a catalog the AI added whole, nor one without a product of the owner's
+    const items = full.items as { title: string; suggested?: true; image_key?: string }[];
+    if (full.suggested || items.every((i) => i.suggested) || !ensureRoom(home)) return;
+    // The owner's own, then those with a picture
+    const ranked = [...items].sort(
+      (a, b) => Number(!!a.suggested) - Number(!!b.suggested) || Number(!a.image_key) - Number(!b.image_key),
     );
-    if (full.suggested || own.length < 2 || !ensureRoom(home)) return;
-    // Those with a picture first
-    const ranked = [...own].sort((a, b) => Number(!a.image_key) - Number(!b.image_key));
     const row: Built = { ...full, intro: null, items: ranked.slice(0, FEATURED_ITEMS), more: page.slug };
     // Right after the hero and the about section that introduces the business
     const at = home.findIndex((s, i) => i > 0 && s.type !== 'about');
@@ -1478,7 +1490,7 @@ export function normalizePlan(plan: WebsitePlan, maxImages: number, ctx: CheckCo
 }
 
 /** Most product pictures made for one website; more products keep the image or icon they have. */
-export const PRODUCT_PICTURES_DEFAULT = 8;
+export const PRODUCT_PICTURES_DEFAULT = 16;
 /** Trades whose catalog lists goods that a photograph of the product itself shows well. */
 const PICTURED = new Set<TemplateKey>([
   'manufacturing',
@@ -1502,19 +1514,33 @@ export interface ProductPicture {
  * Gives the products in the website's catalogs a picture each, in one style, made in code after the
  * copy is checked. A product listed twice (a featured row and the full catalog) shares one picture.
  * Only the first `max` different products get one, in the order a visitor meets them. Services firms
- * and product ideas get none: a studio photograph does not show a service.
+ * and product ideas get none: a studio photograph does not show a service. `goods` says the business
+ * sells or makes goods whatever its template is (a hardware shop may look like a builder's website).
  */
 export function productPictures(
   spec: WebsiteSpec,
-  options: { max: number; idea: boolean; taken: Iterable<string> },
+  options: {
+    max: number;
+    idea: boolean;
+    taken: Iterable<string>;
+    goods?: boolean;
+    /** Products that have a photo keep it; only the others get one. For websites made before. */
+    keep?: boolean;
+  },
 ): { spec: WebsiteSpec; pictures: ProductPicture[] } {
-  if (options.idea || options.max <= 0 || !PICTURED.has(spec.theme.template_key))
+  if (options.idea || options.max <= 0 || !(options.goods || PICTURED.has(spec.theme.template_key)))
     return { spec, pictures: [] };
   const next = structuredClone(spec);
   const taken = new Set([...options.taken, ...Object.keys(next.images)]);
   const byTitle = new Map<string, string>();
   const pictures: ProductPicture[] = [];
   let n = 0;
+  if (options.keep)
+    for (const page of next.pages)
+      for (const s of page.sections)
+        if (s.type === 'catalog')
+          for (const i of s.items) if (i.image_key) byTitle.set(i.title.trim().toLowerCase(), i.image_key);
+  const kept = new Set(byTitle.values()).size;
   for (const page of next.pages)
     for (const s of page.sections) {
       if (s.type !== 'catalog') continue;
@@ -1522,7 +1548,7 @@ export function productPictures(
         const title = item.title.trim().toLowerCase();
         let key = byTitle.get(title);
         if (!key) {
-          if (pictures.length >= options.max) continue;
+          if (kept + pictures.length >= options.max) continue;
           do key = `product_${++n}`;
           while (taken.has(key));
           taken.add(key);
@@ -1541,4 +1567,17 @@ export function productPictures(
       }
     }
   return { spec: pictures.length ? websiteSpecSchema.parse(next) : spec, pictures };
+}
+
+/**
+ * The products of a stored website that never got a photo: it was made when fewer were allowed, or
+ * before the image provider was set up. Photos that were tried and failed are not among them.
+ */
+export function missingPhotos(
+  spec: WebsiteSpec,
+  options: { max: number; idea: boolean; taken: Iterable<string> },
+): { spec: WebsiteSpec; pictures: ProductPicture[] } {
+  const items = spec.pages.flatMap((p) => p.sections.flatMap((s) => (s.type === 'catalog' ? s.items : [])));
+  const goods = items.length > 0 && items.filter((i) => goodsIn(i.title)).length * 2 > items.length;
+  return productPictures(spec, { ...options, goods, keep: true });
 }

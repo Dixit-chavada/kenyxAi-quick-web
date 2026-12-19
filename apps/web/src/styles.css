@@ -52,7 +52,7 @@
   --plain-soft: #eff2f9;
 
   /* Type */
-  --font: 'Anek Latin Variable', 'Anek Gujarati Variable', system-ui, sans-serif;
+  --font: 'Anek Latin Variable', 'Anek Gujarati Variable', 'Anek Devanagari Variable', system-ui, sans-serif;
   --t-sm: 0.875rem;
   --t-md: 1rem;
   --t-lg: 1.1875rem;
@@ -132,6 +132,17 @@ html {
   background: var(--paper);
   accent-color: var(--blue);
   -webkit-text-size-adjust: 100%;
+}
+/* Gujarati and Hindi have signs above and below the letters: more room between lines, and never letters
+   pushed apart, which breaks their joins */
+html:is(:lang(gu), :lang(hi)) {
+  line-height: 1.6;
+}
+:is(:lang(gu), :lang(hi)) * {
+  letter-spacing: normal !important;
+}
+:is(:lang(gu), :lang(hi)) :is(h1, h2, .ql-big) {
+  line-height: 1.35;
 }
 body,
 h1,
@@ -782,6 +793,60 @@ dialog::backdrop {
   color: inherit;
   box-shadow: var(--shadow-high);
 }
+/* The language: a quiet pill, as high as the account circle; on phones the globe and its short code */
+.language {
+  gap: 6px;
+  padding-inline: var(--s3);
+  border-color: transparent;
+  border-radius: var(--r-full);
+  background: var(--plain-soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.language svg {
+  flex: none;
+  color: var(--muted);
+}
+.language-code {
+  display: none;
+  text-transform: uppercase;
+}
+.language-menu {
+  position: fixed;
+  inset: 64px var(--gutter) auto auto;
+  margin: 0;
+  width: 184px;
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  color: inherit;
+  box-shadow: var(--shadow-high);
+}
+.language-menu > button {
+  width: 100%;
+  justify-content: space-between;
+  border-color: transparent;
+  background: none;
+  font-weight: 500;
+}
+.language-menu > button:hover {
+  background: var(--plain-soft);
+}
+.language-menu > button[aria-checked='true'] {
+  background: var(--busy-soft);
+  color: var(--blue-deep);
+  font-weight: 600;
+}
+@media (max-width: 560px) {
+  .language-name,
+  .top-new > span {
+    display: none;
+  }
+  .language-code {
+    display: inline;
+  }
+}
 .account-menu > * {
   width: 100%;
   justify-content: flex-start;
@@ -819,7 +884,13 @@ dialog::backdrop {
   background: #fff;
 }
 
+.signin-language {
+  position: absolute;
+  top: var(--s4);
+  right: var(--gutter);
+}
 .signin {
+  position: relative;
   min-height: 100dvh;
   background: var(--tint);
   display: grid;
@@ -1414,6 +1485,215 @@ dialog.ask-software {
   accent-color: var(--blue);
 }
 /* The owner's own words above the questions about details nobody said */
+/* What was not heard clearly: a text to correct for each part, and only that part to listen to */
+dialog.ask-unclear {
+  width: min(540px, calc(100vw - var(--s4)));
+}
+.ask-unclear:focus {
+  outline: none;
+}
+.ask-unclear > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.ask-close {
+  flex: none;
+  width: var(--tap);
+  padding: 0;
+  border-color: transparent;
+}
+.ask-unclear > .muted {
+  margin: 0;
+}
+.ask-parts {
+  display: grid;
+  gap: var(--s5);
+}
+.ask-part {
+  display: grid;
+  gap: var(--s2);
+}
+.ask-part label {
+  font-weight: 600;
+}
+.ask-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.ask-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.ask-play {
+  flex: none;
+  min-width: 92px;
+}
+.ask-play[aria-pressed='true'] {
+  color: var(--blue-deep);
+  border-color: var(--blue);
+  background: var(--busy-soft);
+}
+.ask-part [aria-invalid='true'] {
+  border-color: var(--bad);
+}
+.ask-error {
+  margin: 0;
+  color: var(--bad);
+  font-size: var(--t-sm);
+}
+.ask-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-sm);
+}
+.ask-choices button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font-weight: 500;
+}
+.ask-unclear .actions {
+  position: sticky;
+  bottom: calc(-1 * var(--s5));
+  margin-bottom: calc(-1 * var(--s5));
+  padding-block: var(--s3) var(--s5);
+  background: var(--paper);
+}
+/* Correcting the recognised text of one business and its details, side by side on a wide screen */
+.task header > .edit-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  white-space: nowrap;
+}
+dialog.edit-text {
+  width: min(960px, calc(100vw - var(--s6)));
+  overflow: hidden;
+  padding: 0;
+}
+dialog.edit-text[open] {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+}
+.edit-text:focus {
+  outline: none;
+}
+.edit-text > * {
+  padding-inline: var(--s5);
+}
+.edit-text > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding-block: var(--s4) var(--s3);
+}
+.edit-text > header p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.edit-text > :not(header, form) {
+  padding-block: var(--s4);
+}
+.edit-text form {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  padding: 0;
+}
+.edit-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--s5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s1) var(--s5) var(--s5);
+}
+.edit-fields fieldset {
+  display: grid;
+  align-content: start;
+  gap: var(--s3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.edit-fields legend {
+  margin-bottom: var(--s2);
+  padding: 0;
+  font-weight: 700;
+}
+/* Two short choices, below each other where they do not fit side by side */
+.edit-make {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+.edit-make .ask-option {
+  min-height: var(--tap);
+  padding: var(--s2) var(--s3);
+}
+label.edit-said {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.edit-said > span {
+  font-weight: 700;
+}
+.edit-said textarea {
+  min-height: 220px;
+}
+.edit-text .field > label {
+  font-weight: 600;
+}
+.edit-gone {
+  align-self: start;
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-md);
+  background: var(--wait-soft);
+}
+.edit-text footer {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s3) var(--s5) calc(var(--s4) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.edit-text footer p {
+  margin: 0;
+}
+.edit-leave {
+  display: grid;
+  gap: var(--s3);
+}
+.edit-text footer .actions {
+  justify-content: flex-end;
+}
+@media (max-width: 719px) {
+  dialog.edit-text {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+  .edit-text > header {
+    padding-inline: var(--s4);
+  }
+  .edit-fields {
+    padding-inline: var(--s4);
+  }
+  .edit-text footer {
+    padding-inline: var(--s4);
+  }
+  .edit-text footer .actions > button {
+    flex: 1 1 auto;
+  }
+}
 .ask-details .heard {
   margin: 0;
   padding: var(--s2) var(--s3);
@@ -4985,9 +5265,9 @@ dialog.team-dialog {
 
 /* ---------- 17. Quick leads: the voice-first quick form and the Leads page ---------- */
 
-/* The way to the quick form from the start page: small, under the box */
+/* The way to the quick form from the start page: small, under the box, at its right edge */
 .quick-lead-link {
-  justify-self: center;
+  justify-self: end;
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
@@ -5112,6 +5392,12 @@ dialog.team-dialog {
   background: var(--wait-soft);
   color: var(--wait);
   font-weight: 600;
+}
+/* Said, but nothing to save in it: a quiet line, not a warning */
+.ql-no-use {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-sm);
 }
 .ql-error {
   background: var(--bad-soft);
@@ -5477,7 +5763,7 @@ dialog.team-dialog {
 }
 /* The page of the Quick lead link: no navigation around it, a plain light background */
 .page.ql-public {
-  padding-top: var(--s7);
+  padding-top: var(--s4);
 }
 /* The leads saved last. Under the microphone card; beside it where there is room, out of the flow, so the
    card never moves when leads arrive */
@@ -6055,6 +6341,47 @@ dialog.team-dialog {
   max-width: 40ch;
   /* Room for the most it says (at rest), so the page does not move between states */
   min-height: 7.5rem;
+}
+/* The microphone does not open: what to do, in the place of what it says otherwise */
+.ql-mic-help {
+  display: grid;
+  gap: var(--s4);
+  width: min(100%, 25rem);
+  padding: var(--s4);
+  border-radius: var(--r-md);
+  background: var(--wait-soft);
+  color: var(--ink);
+  text-align: left;
+}
+.ql-mic-help > [role='alert'] {
+  display: grid;
+  gap: var(--s2);
+}
+.ql-mic-help strong {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--wait);
+  font-size: 1.0625rem;
+  line-height: 1.3;
+}
+.ql-mic-help strong svg {
+  flex: none;
+}
+.ql-mic-help ol {
+  display: grid;
+  gap: var(--s1);
+  padding-left: 1.4em;
+  list-style: decimal;
+}
+.ql-mic-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.ql-mic-help-actions > button {
+  flex: 1 1 9rem;
+  border-radius: 12px;
 }
 .ql-voice-actions {
   display: flex;

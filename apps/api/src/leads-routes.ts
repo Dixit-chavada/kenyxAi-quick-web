@@ -1,4 +1,11 @@
-import { LEAD_LIMITS, LEAD_SOURCES, LEAD_STATUSES, type QuickLinkInfoDto, type Role } from '@kenyx/shared';
+import {
+  LEAD_DISCARD_REASONS,
+  LEAD_LIMITS,
+  LEAD_SOURCES,
+  LEAD_STATUSES,
+  type QuickLinkInfoDto,
+  type Role,
+} from '@kenyx/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Actor, AppContext } from './context.ts';
@@ -61,6 +68,8 @@ const voiceQuery = z.object({
     .max(100)
     .regex(/^audio\/(webm|ogg|mp4|wav)(;\s*codecs="?[\w.,-]+"?)?$/, 'This audio format is not supported'),
 });
+/** Why a note is thrown away: for the log only, so anything else is ignored */
+const discardQuery = z.object({ why: z.enum(LEAD_DISCARD_REASONS).optional().catch(undefined) });
 /** The audio of a voice note, checked before anything is kept */
 function voiceAudio(body: unknown): Buffer {
   if (!Buffer.isBuffer(body) || body.length < 100) {
@@ -134,7 +143,7 @@ export function leadRoutes(
   // A voice note left unsaved (Quick lead closed or Discard): removed at once, audio included.
   app.delete('/api/leads/voice/:noteId', limit(120), async (req) => {
     const { noteId } = z.object({ noteId: uuid }).parse(req.params);
-    await leads.discardVoiceNote(ctx, await actorOf(req), noteId);
+    await leads.discardVoiceNote(ctx, await actorOf(req), noteId, discardQuery.parse(req.query).why);
     return { ok: true };
   });
   // The voice note of a lead: the same access as the lead, never cached.
@@ -280,7 +289,7 @@ export function leadRoutes(
       perAddress.discard.take(req.ip);
       const { saver } = await open(req, reply);
       const { noteId } = z.object({ noteId: uuid }).parse(req.params);
-      await leads.discardVoiceNote(ctx, saver, noteId);
+      await leads.discardVoiceNote(ctx, saver, noteId, discardQuery.parse(req.query).why);
       reply.headers(noStore);
       return { ok: true };
     });

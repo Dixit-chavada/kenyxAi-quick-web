@@ -2,22 +2,29 @@ import {
   businessDataOf,
   JOB_STAGES,
   missingDetails,
+  openQuestions,
   softwareInfoOf,
   softwareUnclear,
   stageProgress,
-  stripMarkers,
   type JobDto,
   type JobStage,
   type QueueDto,
+  type ResultCard,
   type ResultsDto,
+  type SessionStatus,
   type WebsiteSummary,
 } from '@kenyx/shared';
-import { and, asc, count, desc, eq, inArray, min } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, min, sql } from 'drizzle-orm';
 import { audit, type Actor, type AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { conflict, notFound } from '../errors.ts';
 import { explainFailure, failureText } from '../failures.ts';
+import { sectionText } from '../pipeline/corrections.ts';
+import { demoFailed, wantsDemo } from '../pipeline/demo.ts';
+import { websiteReadiness } from '../pipeline/extraction.ts';
+import { softwareOf } from '../pipeline/software.ts';
+import { currentVersion } from '../pipeline/website.ts';
 import { getSession, latestTranscript, setStatus } from './sessions.ts';
 
 /** The first `max` characters of a text, cut after a whole word. */
@@ -161,7 +168,7 @@ export async function sessionResults(ctx: AppContext, actor: Actor, sessionId: s
         .orderBy(asc(t.ownerSections.sequenceNumber));
       for (const s of sections) {
         if (s.kind === 'unassigned' || s.reviewStatus === 'INSUFFICIENT') {
-          const text = stripMarkers(transcript?.text.slice(s.startOffset, s.endOffset) ?? '').trim();
+          const text = sectionText(transcript?.text ?? '', s);
           const reason =
             s.kind === 'unassigned' ? 'Not assigned to an owner' : 'No usable business information';
           if (text) unassigned.push({ text, reason });
@@ -178,14 +185,16 @@ export async function sessionResults(ctx: AppContext, actor: Actor, sessionId: s
         .select({ text: t.transcripts.reviewedText })
         .from(t.transcripts)
         .where(eq(t.transcripts.id, s.transcriptId));
-      const said = stripMarkers(tr?.text.slice(s.startOffset, s.endOffset) ?? '')
-        .replace(/\s+/g, ' ')
-        .trim();
+      const said = sectionText(tr?.text ?? '', s).replace(/\s+/g, ' ');
       if (said) words.set(b.id, clipWords(said, 220));
     }
-    const making = rows.length
+    const ownJobs = rows.length
       ? await tx
-          .select({ businessId: t.processingJobs.businessId })
+          .select({
+            businessId: t.processingJobs.businessId,
+            status: t.processingJobs.status,
+            kind: t.processingJobs.kind,
+          })
           .from(t.processingJobs)
           .where(
             and(
@@ -193,11 +202,34 @@ export async function sessionResults(ctx: AppContext, actor: Actor, sessionId: s
                 t.processingJobs.businessId,
                 rows.map((r) => r.b.id),
               ),
-              eq(t.processingJobs.kind, 'WEBSITE'),
-              inArray(t.processingJobs.status, ['QUEUED', 'RUNNING']),
+              inArray(t.processingJobs.kind, ['WEBSITE', 'DEMO']),
             ),
           )
+          .orderBy(desc(t.processingJobs.createdAt))
       : [];
+    const siteJobs = ownJobs.filter((x) => x.kind === 'WEBSITE');
+    const demoJobs = ownJobs.filter((x) => x.kind === 'DEMO');
+    const active = (x: { status: string }) => x.status === 'QUEUED' || x.status === 'RUNNING';
+    const making = siteJobs.filter(active);
+    const soft = new Map<string, Pick<ResultCard, 'withSoftware' | 'demoMaking' | 'demoMissing'>>();
+    for (const { b, w } of rows) {
+      const { software } = await softwareOf(tx, b);
+      if (!wantsDemo(software)) continue;
+      const jobs = demoJobs.filter((x) => x.businessId === b.id);
+      const missing = !!w && w.contentVersion > 0 && !w.demo;
+      const now = missing ? await currentVersion(tx, w.id) : undefined;
+      soft.set(b.id, {
+        withSoftware: true,
+        ...(jobs.some(active) && { demoMaking: true }),
+        ...(missing && {
+          demoMissing: jobs[0]?.status === 'FAILED' || demoFailed(now?.warnings ?? []) ? 'failed' : 'new',
+        }),
+      });
+    }
+    /** The last attempt at a new version did not work; the website before it is still there. */
+    const failed = (id: string) => siteJobs.find((x) => x.businessId === id)?.status === 'FAILED';
+    const unclear = await unclearParts(tx, rows);
+    const stopped = await finishedWithout(tx, job?.id, session.status);
     return {
       sessionId,
       title: session.title,
@@ -221,10 +253,67 @@ export async function sessionResults(ctx: AppContext, actor: Actor, sessionId: s
           ...(words.has(b.id) && { heard: words.get(b.id) }),
         }),
         ...(making.some((m) => m.businessId === b.id) && { generating: true }),
+        ...(!!w && w.contentVersion > 0 && failed(b.id) && { updateFailed: true }),
+        ...soft.get(b.id),
+        ...unclear(b, !!w && w.contentVersion > 0),
+        ...(stopped.has(b.id) &&
+          !(w && w.contentVersion > 0) &&
+          !making.some((m) => m.businessId === b.id) &&
+          !openQuestions(b.flags).some((q) => q.hold) &&
+          !websiteReadiness(
+            b.name ?? (b.stage !== 'existing' ? 'New business' : null),
+            businessDataOf(b.structuredData),
+          ) && { canMake: true }),
       })),
       unassigned,
     };
   });
+}
+
+/** The questions still open about each business; without its part of the recording once that is gone. */
+async function unclearParts(tx: Tx, rows: { b: typeof t.businesses.$inferSelect }[]) {
+  const ids = new Set(
+    rows.flatMap(({ b }) => openQuestions(b.flags).flatMap((q) => q.clip?.recordingId ?? [])),
+  );
+  const r = t.recordings;
+  const stored = ids.size
+    ? await tx
+        .select({ id: r.id })
+        .from(r)
+        .where(
+          and(
+            inArray(r.id, [...ids]),
+            isNotNull(r.storageKey),
+            sql`(${r.retentionExpiresAt} is null or ${r.retentionExpiresAt} > now())`,
+          ),
+        )
+    : [];
+  return (b: typeof t.businesses.$inferSelect, made: boolean): Pick<ResultCard, 'unclear' | 'held'> => {
+    const open = openQuestions(b.flags);
+    if (!open.length) return {};
+    const unclear = open.map(({ id, about, heard, choices, clip }) => ({
+      id,
+      about,
+      heard,
+      choices,
+      clip: clip && stored.some((x) => x.id === clip.recordingId) ? clip : null,
+    }));
+    return { unclear, ...(!made && open.some((q) => q.hold) && { held: true }) };
+  };
+}
+
+/**
+ * Businesses the meeting's job passed over because something had to be asked first. Once that is
+ * answered and no website came of it, the meeting screen offers to make it.
+ */
+async function finishedWithout(tx: Tx, jobId: string | undefined, status: SessionStatus) {
+  if (!jobId || (status !== 'COMPLETED' && status !== 'PARTIALLY_COMPLETED')) return new Set<string>();
+  const i = t.processingJobItems;
+  const items = await tx
+    .select({ id: i.businessId })
+    .from(i)
+    .where(and(eq(i.jobId, jobId), eq(i.status, 'COMPLETED_WITH_WARNINGS')));
+  return new Set(items.flatMap((x) => x.id ?? []));
 }
 
 /** Queue state of this organization, for administrators. */

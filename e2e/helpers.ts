@@ -6,19 +6,37 @@ import { expect, type Page } from '@playwright/test';
  * request context shares the browser's cookies, so the page is signed in afterwards.
  */
 export async function signUp(page: Page, name: string) {
-  const res = await page.request.post('/api/auth/signup', {
-    headers: { 'x-kenyx-request': '1' },
-    data: {
-      organization: `${name} Org`,
-      name,
-      email: `${name.toLowerCase()}@example.com`,
-      password: 'correct horse battery',
-    },
+  await account(page, name);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Let’s Grow Your Business, Hand in Hand.' })).toBeVisible();
+  await expect(
+    page.getByText('Share your business story with us. We’d love to hear it.', { exact: true }),
+  ).toBeVisible();
+}
+
+const headers = { 'x-kenyx-request': '1' };
+const password = 'correct horse battery';
+const emailOf = (name: string) => `${name.toLowerCase()}@example.com`;
+
+async function account(page: Page, name: string, server = '') {
+  const res = await page.request.post(`${server}/api/auth/signup`, {
+    headers,
+    data: { organization: `${name} Org`, name, email: emailOf(name), password },
   });
   expect(res.status(), await res.text()).toBe(200);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Let’s Build Something Bigger Together.' })).toBeVisible();
-  await expect(page.getByText('Tell us about your business.', { exact: true })).toBeVisible();
+}
+
+/**
+ * Signed in to an organization that an earlier test may have made already. A server takes ten sign-ups an
+ * hour, so a test that does not need an empty organization shares one.
+ */
+export async function signInShared(page: Page, name: string, server = '') {
+  const res = await page.request.post(`${server}/api/auth/login`, {
+    headers,
+    data: { email: emailOf(name), password },
+  });
+  if (!res.ok()) await account(page, name, server);
+  await page.goto(`${server}/`);
 }
 
 /** From a client-facing page, the admin panel is reached through the account menu only. */

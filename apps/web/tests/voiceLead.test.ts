@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { corrects, follows } from '../src/lib/follows.ts';
-import { decide, type Said } from '../src/lib/voiceLead.ts';
+import { decide, joinDigits, type Said } from '../src/lib/voiceLead.ts';
 
 // Putting together what was said in parts, without ever mixing two people.
 
@@ -41,11 +41,40 @@ describe('what to do with what was just said', () => {
     expect(decide(said('a', 'Ramesh', '', 0), now)).toEqual({ keep: now, drop: ['a'] });
   });
 
-  it('digits are never joined: part of a number is shown as it is, with the name before it', () => {
-    const name = said('a', 'Ramesh', '', 0);
-    const d = decide(name, said('b', '', '98765 43', 4000));
-    expect(d.show).toMatchObject({ name: 'Ramesh', phone: '98765 43', doubt: ['parts'] });
-    expect(decide(null, said('c', '', '43210', 8000)).keep).toBeUndefined();
+  it('a number said in groups is put together, whatever else was said with them', () => {
+    const name = said('a', 'Ramesh', '98', 0);
+    const d = decide(name, said('b', '', '76543', 4000));
+    expect(d).toMatchObject({ drop: ['a'], keep: { name: 'Ramesh', phone: '98765 43', doubt: ['parts'] } });
+    // The groups alone wait for the rest, and for the name
+    const first = said('a', '', '9879', 0);
+    expect(decide(null, first)).toEqual({ keep: first, drop: [] });
+    const two = decide(first, said('b', '', '012', 5000));
+    expect(two).toMatchObject({ drop: ['b'], keep: { noteId: 'a', phone: '98790 12' } });
+    const all = decide(two.keep!, said('c', '', '554', 10_000));
+    expect(all.keep).toMatchObject({ phone: '+91 98790 12554', doubt: ['parts'] });
+    const named = decide(said('a', '', '98765', 0), said('b', 'Ramesh', '43210', 5000));
+    expect(named.show).toMatchObject({ name: 'Ramesh', phone: FULL });
+  });
+
+  it('groups are not put together when they cannot be one number, or are another person’s', () => {
+    // Too many digits: what was nearly a number is saved to be checked
+    const before = said('a', 'Ramesh', '98765 432', 0);
+    const now = said('b', '', '98250', 4000);
+    expect(decide(before, now)).toEqual({ keep: now, save: before, drop: [] });
+    const other = said('b', 'Kiran', '43210', 4000);
+    expect(decide(said('a', 'Ramesh', '98765', 0), other)).toMatchObject({ keep: other });
+    expect(decide(said('a', '', '98765', 0), said('b', '', '43210', 40_000)).keep?.phone).toBe('43210');
+    // One digit in a sentence is nothing
+    expect(decide(null, said('b', '', '3', 0)).useless).toBe('no-details');
+  });
+
+  it('digits begun again, said twice, or with +91 or 0 in front', () => {
+    expect(joinDigits('98765', '9876543210')).toBe('9876543210');
+    expect(joinDigits('987654', '543210')).toBe('9876543210');
+    expect(joinDigits('9198765', '43210')).toBe('9876543210');
+    expect(joinDigits('098765', '43210')).toBe('9876543210');
+    expect(joinDigits('98', '98')).toBe('9898');
+    expect(joinDigits('98765432', '98250')).toBeNull();
   });
 
   it('a number with too many digits is never cut to a mobile number', () => {
@@ -152,5 +181,11 @@ describe('what was said right after a lead', () => {
     });
     expect(follows(part, then('Kiran', FULL, 'x'))).toEqual({ as: 'next' });
     expect(follows(part, then('', OTHER, 'x'))).toEqual({ as: 'next' });
+    // The last digit after a pause
+    expect(follows(part, then('', '0', '0'))).toMatchObject({
+      as: 'instead',
+      heard: { noteId: 'a', name: 'Suresh', phone: FULL, doubt: ['parts'] },
+    });
+    expect(follows(part, then('', '22', '22'))).toEqual({ as: 'next' });
   });
 });

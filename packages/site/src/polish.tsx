@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 import { DESIGN_HEROES, HERO_LAYOUTS, type IconKey, type SiteSection, type WebsiteSpec } from '@kenyx/shared';
 import { hash } from './designs.ts';
+import { goodsIn } from './goods.tsx';
 import { Glyph, lookOf, type Card, type Flow, type GlyphKey, type Head, type Look } from './trades.tsx';
 
 /*
@@ -77,7 +78,7 @@ const SUBJECTS: [GlyphKey, string][] = [
   ],
   ['leaf', 'farm* crop* seed* organic natural plant* fertili* garden* herbal fresh'],
   ['gem', 'gem* gold silver diamond* jewel* ring rings bangle* stone* bridal crown*'],
-  ['shirt', 'cloth* textile* fabric* garment* saree* shirt* uniform* fashion'],
+  ['shirt', 'cloth* textile* fabric fabrics garment* saree* shirt* uniform* fashion'],
   ['scissors', 'hair* salon cut cutting tailor* stitch* trim*'],
   [
     'activity',
@@ -187,11 +188,42 @@ export function iconsFor(
   });
 }
 
+/** Shown for a product no drawing is sure to fit: it says "a product" and nothing wrong. */
+export const NEUTRAL_PRODUCT: GlyphKey = 'package';
+
+/**
+ * An icon for every entry of a list of goods: the drawing of the product it names.
+ * The stored icon was picked from a short list that has no washer or pickaxe, so it counts only when the
+ * product's own name speaks of the same thing; a product nothing names gets the neutral box. A catalog
+ * that mostly lists work rather than goods ("CNC turning") keeps the icons of the trade.
+ */
+export function goodsIcons(
+  items: { title: string; description?: string; icon?: IconKey; category?: string }[],
+  spec: WebsiteSpec,
+): GlyphKey[] {
+  const jeweller = spec.theme.template_key === 'jewelry';
+  const named = items.map((i) => goodsIn(i.title, jeweller));
+  if (named.filter(Boolean).length * 2 < items.length) return iconsFor(items, spec);
+  const look = lookOf(spec);
+  return items.map((i, n) => {
+    if (named[n]) return named[n];
+    const drawn = find(tradeRules(look), i.title)[0];
+    if (drawn) return drawn;
+    if (i.icon && !VAGUE.has(i.icon) && iconsIn(i.title, look).includes(i.icon)) return i.icon;
+    return spec.theme.template_key === 'hospitality' ? 'utensils' : NEUTRAL_PRODUCT;
+  });
+}
+
 /** The icon that stands for a business: its first item's, unless the trade has a better one than that. */
 export function subjectOf(spec: WebsiteSpec): GlyphKey {
   for (const page of spec.pages)
     for (const s of page.sections)
-      if ('items' in s)
+      if (s.type === 'catalog' || s.type === 'products') {
+        // What the first product is, from its name rather than from the icon stored with it
+        if (s.items.some((i) => i.icon))
+          for (const k of goodsIcons(s.items, spec))
+            if (k !== NEUTRAL_PRODUCT && !VAGUE.has(k as IconKey)) return k;
+      } else if ('items' in s)
         for (const i of s.items) if (i.icon) return VAGUE.has(i.icon) ? lookOf(spec).icon : i.icon;
   return lookOf(spec).icon;
 }

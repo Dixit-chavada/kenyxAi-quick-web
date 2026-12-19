@@ -1,5 +1,6 @@
-import { heardDigits } from './mobileMask.ts';
-import { complete, countOf, SOME_DIGITS, withDoubt, type Heard } from './voiceLead.ts';
+import { formatMobile, heardDigits, isMobile } from './mobileMask.ts';
+import { phoneLabel } from '@kenyx/shared';
+import { complete, countOf, joinDigits, SOME_DIGITS, withDoubt, type Heard } from './voiceLead.ts';
 
 // What was said right after a lead: the next person, the same number again, or "no, wrong …".
 
@@ -20,7 +21,7 @@ const plain = (name: string) =>
     .replace(/[^\p{L}\p{M} ]/gu, '')
     .trim();
 /** "Ramesh" and "Ramesh Patel" are one person */
-const sameName = (a: string, b: string) =>
+export const sameName = (a: string, b: string) =>
   `${plain(a)} `.startsWith(`${plain(b)} `) || `${plain(b)} `.startsWith(`${plain(a)} `);
 
 /** Whether two rows of digits differ by two digits at most: the same number, heard twice */
@@ -76,6 +77,15 @@ export function follows(before: Heard, now: Heard): Follows {
       as: 'instead',
       heard: { ...now, name: before.name, heard, doubt: withDoubt(now, 'parts') },
     };
+  }
+  // The rest of a number that was not complete, after a long pause
+  if (!number && countOf(now) && !otherName && countOf(before) && countOf(before) < 10) {
+    const all = joinDigits(before.phone.replace(/\D/g, ''), now.phone.replace(/\D/g, ''));
+    if (all) {
+      const phone = isMobile(all) ? phoneLabel(`+91${all}`) : formatMobile(all);
+      const name = before.name || now.name;
+      return { as: 'instead', heard: { ...before, name, phone, heard, doubt: withDoubt(before, 'parts') } };
+    }
   }
   return { as: 'next' };
 }

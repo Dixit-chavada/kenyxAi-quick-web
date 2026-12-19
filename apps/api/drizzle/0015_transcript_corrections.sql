@@ -1,0 +1,1 @@
+ALTER TABLE "owner_sections" ADD COLUMN "corrections" jsonb DEFAULT '[]'::jsonb NOT NULL;

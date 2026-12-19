@@ -3,6 +3,7 @@ import { ICON_KEYS, type AppIconKey, type IconKey, type TemplateKey, type Websit
 import type { ReactNode } from 'react';
 import { AppIcon } from './app-icons.tsx';
 import { industryOf, type Industry } from './designs.ts';
+import { GOODS, type GoodsKey } from './goods.tsx';
 import { Icon } from './icons.tsx';
 import { TEMPLATES } from './templates.ts';
 
@@ -67,14 +68,14 @@ type ExtraKey = Extract<
   | 'store'
   | 'wallet'
 >;
-export type GlyphKey = IconKey | DrawnKey | ExtraKey | 'shield';
+export type GlyphKey = IconKey | DrawnKey | ExtraKey | GoodsKey | 'shield';
 
 const isIcon = (name: GlyphKey): name is IconKey => (ICON_KEYS as readonly string[]).includes(name);
 
 /** A decorative icon of any of the sets, hidden from assistive technology. */
 export function Glyph({ name }: { name: GlyphKey }) {
   if (isIcon(name)) return <Icon name={name} />;
-  if (!(name in DRAWN)) return <AppIcon name={name as ExtraKey | 'shield'} />;
+  if (!(name in DRAWN) && !(name in GOODS)) return <AppIcon name={name as ExtraKey | 'shield'} />;
   return (
     <svg
       viewBox="0 0 24 24"
@@ -86,7 +87,7 @@ export function Glyph({ name }: { name: GlyphKey }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {DRAWN[name as DrawnKey]}
+      {name in DRAWN ? DRAWN[name as DrawnKey] : GOODS[name as GoodsKey]}
     </svg>
   );
 }

@@ -1,12 +1,23 @@
 /** @jsxRuntime automatic */
-import { isProductGroup, type SiteSection, type WebsiteSpec } from '@kenyx/shared';
+import type { SiteSection, WebsiteSpec } from '@kenyx/shared';
 import type { ComponentType, ReactNode } from 'react';
 import { Icon } from './icons.tsx';
+import { goodsIn } from './goods.tsx';
 import { bentoSpans, columnsFor, marqueeClass } from './layout.ts';
 import { MockupScreen } from './mockups.tsx';
 import { MOTIF_KEYS, Motif, type MotifKey } from './motifs.tsx';
+import {
+  ADVISES,
+  filledRow,
+  fullOffers,
+  pointsToOffers,
+  shownCategories,
+  shownOffers,
+  type FullOffers,
+  type Shown,
+} from './offers.ts';
 import { OpsPanel } from './ops.tsx';
-import { Heading, iconsFor, subjectOf } from './polish.tsx';
+import { goodsIcons, Heading, iconsFor, subjectOf } from './polish.tsx';
 import { TEMPLATES } from './templates.ts';
 import { Scene } from './scenes.tsx';
 import { Glyph, type GlyphKey } from './trades.tsx';
@@ -16,6 +27,9 @@ export interface SiteContext {
   assetUrl: (key: string) => string | null;
   /** The address of another page of the site; set by the page renderer. */
   href?: (slug: string) => string;
+  /** The slug of the page being drawn, and its visible sections; set by the page renderer. */
+  page?: string;
+  sections?: readonly SiteSection[];
   /** Where the business's offerings are listed, for the hero's second button; set by the page renderer. */
   offers?: { href: string; label: string } | null;
   /** The one section of the page that shows the trade scene (sceneSection); set by the page renderer. */
@@ -120,13 +134,21 @@ export function Art({
   );
 }
 
+/** Icons of a list: goods show the product itself, everything else what its words speak of. */
+const listIcons = (
+  items: Parameters<typeof goodsIcons>[0],
+  spec: WebsiteSpec,
+  type: SiteSection['type'],
+): GlyphKey[] =>
+  type === 'catalog' || type === 'products' ? goodsIcons(items, spec) : iconsFor(items, spec);
+
 /** Every different icon of the business's items, in order, for the hero's art. */
 function siteIcons(site: SiteContext): GlyphKey[] {
   const out = new Set<GlyphKey>();
   for (const page of site.spec.pages)
     for (const s of page.sections)
       if ('items' in s && s.items.some((i) => i.icon))
-        for (const k of iconsFor(s.items, site.spec)) out.add(k);
+        for (const k of listIcons(s.items, site.spec, s.type)) out.add(k);
   return [...out];
 }
 
@@ -483,7 +505,7 @@ function ItemsSection({
   const uneven =
     Math.max(...lengths) > 160 && Math.max(...lengths) > 2.5 * Math.min(...lengths) ? ' uneven' : '';
   // Large cards, each with an illustrated header that carries its icon (decoration only)
-  const icons = iconsFor(s.items, site.spec);
+  const icons = listIcons(s.items, site.spec, s.type);
   const items =
     style === 'showcase' ? (
       <ul className={`showcase fit cols-${columnsFor(s.items.length)}${uneven}`}>
@@ -554,8 +576,6 @@ function ItemsSection({
 export const WHATSAPP_NUMBER = /^\+91[6-9]\d{9}$/;
 /** Templates whose catalog lists goods to buy, so a card's call link says "Call to order". */
 const SELLS = new Set(['retail', 'jewelry', 'electronics', 'agriculture', 'general']);
-/** Templates of firms that offer services: their cards invite a question, never an order. */
-const ADVISES = new Set(['professional', 'healthcare', 'education', 'construction', 'beauty', 'technology']);
 /** At most this many categories become filter chips; the static stylesheet has rules for them. */
 export const MAX_CATEGORIES = 8;
 type CatalogItem = SectionOf<'catalog'>['items'][number];
@@ -613,24 +633,27 @@ function CardActions({ site, item, order }: { site: SiteContext; item: CatalogIt
  * stated about it, and a way to ask about it. With several categories, chips filter the cards: radio
  * buttons and CSS only, no script. A featured row shows a few cards and links to the page with all.
  */
-function CatalogSection({ section: s, site, id, ...frame }: Props<'catalog'>) {
-  const icons = iconsFor(s.items, site.spec);
+function CatalogSection({ section: stored, site, id, ...frame }: Props<'catalog'>) {
+  const target = stored.more ? site.spec.pages.find((p) => p.slug === stored.more) : undefined;
+  const whole = target?.sections.find((x) => x.type === 'catalog' && !x.more);
+  const s = whole?.type === 'catalog' ? { ...stored, items: filledRow(stored.items, whole.items) } : stored;
+  const icons = listIcons(s.items, site.spec, 'catalog');
   // Picture cards when most items have a picture; a lone picture among icon cards looks unfinished.
   // In picture cards, an item whose picture is missing (not made, or failed) shows its icon instead.
   const shown = s.items.filter((i) => available(site, i.image_key ?? null)).length;
   const pictures = shown === s.items.length || (shown >= 2 && shown * 2 > s.items.length);
   // Products the AI added as typical of the trade: the visitor is asked to check what is available.
   const ask = s.items.some((i) => i.suggested);
-  const target = s.more ? site.spec.pages.find((p) => p.slug === s.more) : undefined;
-  const whole = target?.sections.find((x) => x.type === 'catalog' && !x.more);
   const categories = s.more ? [] : catalogCategories(s.items);
   const kind = (i: CatalogItem) =>
     categories.findIndex((c) => c.toLowerCase() === i.category?.trim().toLowerCase()) + 1;
   const template = site.spec.theme.template_key;
   const sells =
     !ADVISES.has(template) && (SELLS.has(template) || s.items.some((i) => i.category || i.details?.length));
-  // Cards that carry details or actions keep their picture on top, with the text below it
-  const product = !!site.spec.contact.phone || s.items.some((i) => i.details?.length);
+  // Cards of goods, and cards that carry details or actions, keep their picture on top with the text
+  // below it, so the product is seen whole
+  const goods = !ADVISES.has(template) && s.items.filter((i) => goodsIn(i.title)).length * 2 > s.items.length;
+  const product = goods || !!site.spec.contact.phone || s.items.some((i) => i.details?.length);
   const list = (
     <ul
       className={`catalog fit cols-${columnsFor(s.items.length)}${product ? ' prod' : ''}${s.more ? ' featured' : ''}`}
@@ -934,35 +957,40 @@ function OpsSection({ section: s, site, ...frame }: Props<'ops'>) {
   );
 }
 
+/** The address of the whole list of products or services: its page, or its place on this page. */
+function offersHref(site: SiteContext, offers: FullOffers): string | null {
+  if (offers.page !== site.page) return site.href?.(offers.page) ?? null;
+  const at = site.sections?.indexOf(offers.section) ?? -1;
+  return at < 0 ? null : `#s${at}`;
+}
+
+/** Offerings in a call-to-action card, at most. */
+const CTA_OFFERS = 6;
+/** In two columns five entries would leave a hole; three fill a column of their own. */
+const even = (shown: Shown | null): Shown | null =>
+  shown?.items.length === 5 ? { ...shown, items: shown.items.slice(0, 4) } : shown;
+
 /**
- * Up to `max` of the business's own offerings (never AI suggestions), from its first list of them. A
- * group name such as "Milk products" is not an offering of its own and is left out, also on websites
- * made before such names were kept out of the lists.
+ * What the card beside a call to action lists: the first band on a page products, a later one (or one
+ * right under the whole list) the categories or further products, so nothing is repeated. Null when
+ * there are too few to look finished; never one lonely name.
  */
-export function offerTitles(site: SiteContext, max: number): string[] {
-  for (const page of site.spec.pages)
-    for (const s of page.sections)
-      if ((s.type === 'services' || s.type === 'products' || s.type === 'catalog') && s.items.length) {
-        const goods = s.type !== 'services';
-        const own = s.items
-          .filter((i) => !i.suggested && !(goods && isProductGroup(i.title)))
-          .map((i) => i.title);
-        if (own.length) return own.slice(0, max);
-      }
-  return [];
+function ctaOffers(offers: FullOffers | null, order: number, underList: boolean): Shown | null {
+  const first = even(shownOffers(offers, CTA_OFFERS));
+  if (order % 2 === 0) return (underList && even(shownCategories(offers, CTA_OFFERS))) || first;
+  return (
+    even(shownCategories(offers, CTA_OFFERS)) ??
+    even(shownOffers(offers, CTA_OFFERS, first?.items.map((i) => i.title) ?? []))
+  );
 }
 
 /**
- * The right side of a call-to-action band: who to talk to, where, and what about, from the site's
- * own data only. The call button appears only with an approved number. The first band names the
- * offerings; a later one the place and the call, so two bands never repeat each other.
+ * The right side of a call-to-action band: who to talk to, where, and what about, from the site's own
+ * data only. Products the AI added are listed only under "Ask us about". The call button appears only
+ * with an approved number.
  */
-function CtaCard({ site, order }: { site: SiteContext; order: number }) {
-  const { phone } = site.spec.contact;
+function CtaCard({ site, shown }: { site: SiteContext; shown: Shown | null }) {
   const area = site.spec.profile?.area ?? null;
-  const offers = offerTitles(site, 3);
-  const showOffers = offers.length > 0 && (order % 2 === 0 || (!area && !phone));
-  if (!phone && !area && !showOffers) return null;
   return (
     <div className="cta-card">
       <p className="cta-name">
@@ -975,30 +1003,64 @@ function CtaCard({ site, order }: { site: SiteContext; order: number }) {
           <span>{area}</span>
         </p>
       )}
-      {showOffers && (
-        <ul className="cta-offers">
-          {offers.map((o) => (
-            <li key={o}>{o}</li>
-          ))}
-        </ul>
+      {shown && (
+        <>
+          <p className="cta-label">{shown.label}</p>
+          <ul className={`cta-offers n${shown.items.length}`}>
+            {shown.items.map((o) => (
+              <li key={o.title}>
+                <Glyph name={o.icon} />
+                <span>{o.title}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <CallButton site={site} />
     </div>
   );
 }
 
-/** A call-to-action band between sections, with a contact card beside its copy. */
+/**
+ * A call-to-action band between sections: the copy with a button that does what it says (to the whole
+ * list of products, or a call), and a card of the business's details beside it. Without enough for a
+ * card the copy stands alone in the middle, never beside an empty half.
+ */
 function CtaSection({ section: s, site, id, order = 0 }: Props<'cta'>) {
-  const card = <CtaCard site={site} order={order} />;
+  const { phone } = site.spec.contact;
+  const area = site.spec.profile?.area ?? null;
+  const offers = fullOffers(site.spec);
+  const shown = ctaOffers(offers, order, offers?.page === site.page);
+  const card = !!shown || !!(phone && area);
+  const speaks = pointsToOffers(`${s.heading} ${s.text}`);
+  const href = offers && offersHref(site, offers);
+  // Beside the whole list itself a link to it is needed only when the text speaks of it
+  const link = href && (speaks || !phone || offers.page !== site.page) ? href : null;
   return (
-    <section id={id} className={`sec cta-band${order % 2 ? ' cta-alt' : ''}`}>
+    <section id={id} className={`sec cta-band${order % 2 ? ' cta-alt' : ''}${card ? '' : ' cta-solo'}`}>
       <Backdrop site={site} />
       <div className="wrap">
         <div className="cta-copy">
           <h2>{s.heading}</h2>
           <p>{s.text}</p>
+          {!card && area && (
+            <p className="cta-area">
+              <Icon name="map_pin" />
+              <span>{area}</span>
+            </p>
+          )}
+          {(link || (!card && phone)) && (
+            <div className="acts">
+              {link && (
+                <a className={speaks || !phone ? 'btn' : 'btn btn-line'} href={link}>
+                  <span>{offers!.goods ? 'See all products' : 'See what we offer'}</span>
+                </a>
+              )}
+              {!card && <CallButton site={site} />}
+            </div>
+          )}
         </div>
-        {card}
+        {card && <CtaCard site={site} shown={shown} />}
       </div>
     </section>
   );

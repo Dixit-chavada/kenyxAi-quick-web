@@ -127,3 +127,34 @@ it('returns to the meeting with Escape', async () => {
   await userEvent.keyboard('{Escape}');
   expect(await screen.findByText('Meeting m1')).toBeTruthy();
 });
+
+it('says on the bar that photos failed and why, and makes them again from the details', async () => {
+  const make = vi.spyOn(api, 'makePhotos').mockResolvedValue({ jobId: 'j1' });
+  site.assets = [
+    { id: 'a1', key: 'product_1', status: 'FAILED', alt: '', purpose: '', url: null, error: null },
+  ];
+  site.photos = {
+    failed: 1,
+    missing: 4,
+    reason: 'Photos could not be made: the image service has no credit.',
+    action: 'Add credit, then make the photos again.',
+  };
+  open();
+  const button = await screen.findByRole('button', { name: '1 photo failed' });
+  expect(button.title).toMatch(/no credit/);
+  await userEvent.click(button);
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/1 failed and 4 products have none yet/)).toBeTruthy();
+  await userEvent.click(dialog.getByRole('button', { name: 'Make the photos again' }));
+  expect(make).toHaveBeenCalledWith('b1');
+});
+
+it('offers the photos of products that never got one', async () => {
+  site.assets = [
+    { id: 'a1', key: 'hero_main', status: 'READY', alt: '', purpose: '', url: null, error: null },
+  ];
+  site.photos = { failed: 0, missing: 4, reason: '4 products have no photo yet.', action: null };
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: '4 without a photo' }));
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Make 4 photos' })).toBeTruthy();
+});

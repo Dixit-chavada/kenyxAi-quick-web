@@ -113,14 +113,15 @@ describe('images and demo software at the same time', () => {
     clock.at = Date.now();
     const { results } = await admin.meeting(OWNER_1);
     const site = (await admin.ok('GET', `/api/websites/${results.cards[0].website.id}`)) as WebsiteDto;
-    expect(site.assets.map((a) => [a.key, a.status])).toEqual([
+    expect(site.assets.filter((a) => !a.key.startsWith('product_')).map((a) => [a.key, a.status])).toEqual([
       ['hero_main', 'READY'],
       ['service_1', 'READY'],
     ]);
-    // Both pictures were made together, and before the copy was finished
-    expect(image.peak).toBe(2);
-    for (const call of image.calls) expect(call.start).toBeLessThan(content.end);
-    expect(Math.max(...image.calls.map((c) => c.end))).toBeLessThan(content.end + 100);
+    // Both pictures were made together, and before the copy was finished; product photos need the copy
+    const plan = image.calls.filter((c) => !c.prompt.startsWith('A realistic product photograph'));
+    expect(plan).toHaveLength(2);
+    expect(Math.max(...plan.map((c) => c.start))).toBeLessThan(Math.min(...plan.map((c) => c.end)));
+    expect(Math.max(...plan.map((c) => c.end))).toBeLessThan(content.end + 100);
   }, 60_000);
 
   it('makes product photos at the same time, never more than IMAGE_CONCURRENCY, and a failed one is a warning', async () => {
@@ -134,16 +135,17 @@ describe('images and demo software at the same time', () => {
     const site = (await admin.ok('GET', `/api/websites/${results.cards[0].website.id}`)) as WebsiteDto;
     expect(site.status).toBe('AWAITING_REVIEW');
     const photos = image.calls.filter((c) => c.prompt.startsWith('A realistic product photograph'));
-    expect(photos).toHaveLength(6);
+    // The six of the copy, and four typical ones that complete the list
+    expect(photos).toHaveLength(10);
     expect(image.peak).toBe(2);
-    // Six photos of 200 ms, two at a time: about 600 ms, not 1200
+    // Ten photos of 200 ms, two at a time: about 1000 ms, not 2000
     const span = Math.max(...photos.map((p) => p.end)) - Math.min(...photos.map((p) => p.start));
-    expect(span).toBeLessThan(1_000);
+    expect(span).toBeLessThan(1_600);
     const products = site.assets.filter((a) => a.key.startsWith('product_'));
     // In the order a visitor meets them, whatever order they finished in
-    expect(products.map((a) => a.key)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `product_${n}`));
+    expect(products.map((a) => a.key)).toEqual(Array.from({ length: 10 }, (_, n) => `product_${n + 1}`));
     expect(products.filter((a) => a.status === 'FAILED')).toHaveLength(1);
-    expect(products.filter((a) => a.status === 'READY')).toHaveLength(5);
+    expect(products.filter((a) => a.status === 'READY')).toHaveLength(9);
     expect(
       site.warnings.filter((w) => /Image “product_\d+” uses a neutral design placeholder/.test(w)),
     ).toHaveLength(1);
@@ -569,6 +571,6 @@ describe('the content step', () => {
       .where(and(eq(t.generatedAssets.jobId, jobId)));
     const keys = rows.map((r) => r.key);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(8);
+    expect(keys).toHaveLength(12); // two of the plan and ten products
   }, 60_000);
 });

@@ -2,7 +2,7 @@
 // renderer. Only the paid external providers are replaced by scripted ones.
 // With `without-speech` the server has no speech service, like a new installation.
 import { resolve } from 'node:path';
-import { FakeStt, GUJARATI_OWNER, harness, OWNER_2 } from '../apps/api/tests/helpers.ts';
+import { FakeStt, GUJARATI_OWNER, harness, OWNER_2, transient } from '../apps/api/tests/helpers.ts';
 import { buildServer } from '../apps/api/src/server.ts';
 import { Worker } from '../apps/api/src/pipeline/worker.ts';
 import { OpenAiLive } from '../apps/api/src/providers/live.ts';
@@ -39,8 +39,14 @@ const h = await harness(
 );
 // The AI answers take a moment, as real ones do, so the steps of a run can be seen on screen;
 // the second owner's take longer, so that one website is ready while the other is still made.
-h.text.intercept = (_task, user) =>
-  new Promise((done) => setTimeout(() => done(undefined), user.includes('ABC') ? 4000 : 1500));
+h.text.intercept = (task, user) =>
+  new Promise((done, fail) =>
+    setTimeout(
+      // A business of this name never gets a website (edit-text.spec.ts).
+      () => (task.startsWith('website') && user.includes('Breakdown') ? fail(transient()) : done(undefined)),
+      user.includes('ABC') ? 4000 : 1500,
+    ),
+  );
 const app = await buildServer(h.ctx, { webRoot: resolve('apps/web/dist'), logger: false });
 new Worker(h.ctx, { retryBaseMs: 100 }).start();
 await app.listen({ port: PORT, host: '127.0.0.1' });

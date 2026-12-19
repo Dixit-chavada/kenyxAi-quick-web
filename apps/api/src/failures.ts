@@ -209,5 +209,11 @@ export function photosFailure(errors: (string | null)[]): MeetingFailure | null 
   };
 }
 
+/** Products without a photo that nothing went wrong with: the website was made when fewer were allowed. */
+export const photosNeverMade = (count: number): MeetingFailure => ({
+  reason: `${count} product${count === 1 ? ' has' : 's have'} no photo yet.`,
+  action: 'Nothing failed: this website was made before every product got a photo.',
+});
+
 /** One line: the reason and what to do. */
 export const failureText = (f: MeetingFailure) => (f.action ? `${f.reason} ${f.action}` : f.reason);

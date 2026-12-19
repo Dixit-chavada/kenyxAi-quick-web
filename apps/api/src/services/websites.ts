@@ -20,8 +20,11 @@ import { audit, type Actor, type AppContext } from '../context.ts';
 import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { AppError, conflict, notFound } from '../errors.ts';
-import { photosFailure } from '../failures.ts';
+import { photosFailure, photosNeverMade } from '../failures.ts';
+import { missingPhotos } from '../pipeline/checks.ts';
+import { wantsDemo } from '../pipeline/demo.ts';
 import { HEARD_NUMBER } from '../pipeline/heard.ts';
+import { refreshSoftware } from '../pipeline/software.ts';
 import { currentVersion } from '../pipeline/website.ts';
 import { NAME_NOT_CONFIRMED, websiteReadiness } from '../pipeline/extraction.ts';
 import { loadBusiness } from './businesses.ts';
@@ -161,8 +164,10 @@ export async function websiteDetail(ctx: AppContext, actor: Actor, id: string): 
       blockers: await blockersFor(tx, w, b),
       photos: (() => {
         const failed = assets.filter((a) => a.status === 'FAILED');
-        const why = photosFailure(failed.map((a) => a.safeErrorMessage));
-        return why ? { failed: failed.length, ...why } : null;
+        const missing = version ? photosMissing(ctx, b, version) : 0;
+        const why =
+          photosFailure(failed.map((a) => a.safeErrorMessage)) ?? (missing ? photosNeverMade(missing) : null);
+        return why ? { failed: failed.length, ...(missing ? { missing } : {}), ...why } : null;
       })(),
       warnings: version?.warnings ?? [],
       suggested: version ? suggestedItems(version.websiteSpecification) : [],
@@ -202,52 +207,73 @@ export async function requestGeneration(
   if (assetKey && !ctx.providers.image) {
     throw new AppError(503, 'IMAGE_NOT_CONFIGURED', 'The image provider is not set up on the server.');
   }
-  return ctx.db.tenant(actor.tenantId, async (tx) => {
-    const { b, w } = await loadBusiness(tx, actor, businessId);
-    // A business being started may have no name yet: it gets suggested names, as in the meeting.
-    const blocked = websiteReadiness(
-      b.name ?? (b.stage !== 'existing' ? 'New business' : null),
-      b.structuredData,
-    );
-    if (blocked) throw conflict('NOT_ENOUGH_DATA', blocked);
-    if (b.status !== 'ACTIVE')
-      throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
-    if (assetKey && (!w || !(await currentVersion(tx, w.id))?.assets[assetKey])) throw notFound('Image');
-    const j = t.processingJobs;
-    const [busy] = await tx
-      .select({ id: j.id })
-      .from(j)
-      .where(
-        and(
-          inArray(j.status, ['QUEUED', 'RUNNING']),
-          or(
-            eq(j.businessId, businessId),
-            and(eq(j.meetingSessionId, b.meetingSessionId), eq(j.kind, 'MEETING')),
-          ),
-        ),
-      );
-    if (busy) throw conflict('ALREADY_GENERATING', 'This website is already being generated.');
-    const [job] = await tx
-      .insert(j)
-      .values({
-        tenantId: actor.tenantId,
-        kind: assetKey ? 'IMAGE' : 'WEBSITE',
-        meetingSessionId: b.meetingSessionId,
-        businessId,
-        assetKey,
-        idempotencyKey: `regenerate:${randomUUID()}`,
-        createdByUserId: actor.userId,
-      })
-      .returning({ id: j.id });
-    await audit(tx, actor.tenantId, actor.userId, 'website.regeneration_requested', 'business', businessId, {
-      image: assetKey,
-    });
-    return job!.id;
-  });
+  return ctx.db.tenant(actor.tenantId, (tx) => queueGeneration(tx, actor, businessId, assetKey));
 }
 
+/** The same within a transaction of the caller, so that an edit and its new website are saved together. */
+export async function queueGeneration(
+  tx: Tx,
+  actor: Actor,
+  businessId: string,
+  assetKey: string | null,
+): Promise<string> {
+  const { b, w } = await loadBusiness(tx, actor, businessId);
+  // A business being started may have no name yet: it gets suggested names, as in the meeting.
+  const blocked = websiteReadiness(
+    b.name ?? (b.stage !== 'existing' ? 'New business' : null),
+    b.structuredData,
+  );
+  if (blocked) throw conflict('NOT_ENOUGH_DATA', blocked);
+  if (b.status !== 'ACTIVE') throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
+  if (assetKey && (!w || !(await currentVersion(tx, w.id))?.assets[assetKey])) throw notFound('Image');
+  const j = t.processingJobs;
+  const [busy] = await tx
+    .select({ id: j.id })
+    .from(j)
+    .where(
+      and(
+        inArray(j.status, ['QUEUED', 'RUNNING']),
+        or(
+          eq(j.businessId, businessId),
+          and(eq(j.meetingSessionId, b.meetingSessionId), eq(j.kind, 'MEETING')),
+        ),
+      ),
+    );
+  if (busy) throw conflict('ALREADY_GENERATING', 'This website is already being generated.');
+  const [job] = await tx
+    .insert(j)
+    .values({
+      tenantId: actor.tenantId,
+      kind: assetKey ? 'IMAGE' : 'WEBSITE',
+      meetingSessionId: b.meetingSessionId,
+      businessId,
+      assetKey,
+      idempotencyKey: `regenerate:${randomUUID()}`,
+      createdByUserId: actor.userId,
+    })
+    .returning({ id: j.id });
+  await audit(tx, actor.tenantId, actor.userId, 'website.regeneration_requested', 'business', businessId, {
+    image: assetKey,
+  });
+  return job!.id;
+}
+
+/** Products of this version that never got a photo although they can have one now; 0 without a provider. */
+const photosMissing = (
+  ctx: AppContext,
+  b: { stage: string },
+  version: { websiteSpecification: WebsiteSpec; assets: Record<string, string> },
+): number =>
+  ctx.providers.image
+    ? missingPhotos(version.websiteSpecification, {
+        max: ctx.config.PRODUCT_IMAGE_MAX,
+        idea: b.stage === 'idea',
+        taken: Object.keys(version.assets),
+      }).pictures.length
+    : 0;
+
 /**
- * Queues the photos of the current version that could not be made, all in one job: only the image
+ * Queues the photos of the current version that could not be made or never were, all in one job: only the image
  * step runs again, never the content. The website stays as it is until a photo is made.
  */
 export async function requestPhotos(ctx: AppContext, actor: Actor, businessId: string): Promise<string> {
@@ -266,7 +292,9 @@ export async function requestPhotos(ctx: AppContext, actor: Actor, businessId: s
           .from(t.generatedAssets)
           .where(and(inArray(t.generatedAssets.id, ids), eq(t.generatedAssets.status, 'FAILED')))
       : [];
-    if (!failed.length) throw conflict('NO_FAILED_PHOTOS', 'Every photo of this website was made.');
+    const missing = version ? photosMissing(ctx, b, version) : 0;
+    if (!failed.length && !missing)
+      throw conflict('NO_FAILED_PHOTOS', 'Every photo of this website was made.');
     const j = t.processingJobs;
     const [busy] = await tx
       .select({ id: j.id })
@@ -294,7 +322,7 @@ export async function requestPhotos(ctx: AppContext, actor: Actor, businessId: s
       })
       .returning({ id: j.id });
     await audit(tx, actor.tenantId, actor.userId, 'website.photos_requested', 'business', businessId, {
-      photos: failed.length,
+      photos: failed.length + missing,
     });
     return job!.id;
   });
@@ -312,7 +340,7 @@ export async function requestDemo(ctx: AppContext, actor: Actor, businessId: str
     const { b, w } = await loadBusiness(tx, actor, businessId);
     if (b.status !== 'ACTIVE')
       throw conflict('ARCHIVED', 'A newer transcript version replaced this business.');
-    if (b.software?.need !== 'software' && b.software?.need !== 'both') {
+    if (!wantsDemo(await refreshSoftware(tx, businessId))) {
       throw conflict('NO_SOFTWARE_NEED', 'Mark this business as needing software first.');
     }
     if (!w || !(await currentVersion(tx, w.id))) {

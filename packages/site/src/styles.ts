@@ -207,6 +207,15 @@ a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius
 .lbl-tiles .lbl-label{font-family:var(--display);font-weight:var(--weight);font-size:1.2rem;line-height:1.25;color:var(--ink)}
 .few .lbl-tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))}
 .few .lbl-tiles li{min-height:11rem}
+/* Three in a row, and the last one takes the room that is left: no hole at the end of the list */
+@media (min-width:1200px){
+  .lbl-split:not(.few,:is(.lb-hub,.lb-list) *)>.lbl-tiles:not(.n4){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lbl-split:not(.few,:is(.lb-hub,.lb-list) *)>.lbl-tiles:not(.n4)>li:last-child:nth-child(3n+1){grid-column:1/-1;min-height:0}
+  .lbl-split:not(.few,:is(.lb-hub,.lb-list) *)>.lbl-tiles:not(.n4)>li:last-child:nth-child(3n+2){grid-column:span 2}
+}
+/* Three names share one row and four make two full ones, so no name is left alone on a row */
+.few .lbl-tiles.n3{grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
+.lbl-tiles.n4{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(13.5rem,40%)),1fr))}
 @media (max-width:599px){.lbl-tiles li,.few .lbl-tiles li{min-height:0;grid-template-columns:auto 1fr;align-items:center;align-content:center;gap:1rem;padding:1rem 1.1rem}.lbl-tiles .lbl-label{font-size:1.08rem}}
 @media (min-width:860px){.lbl-split{grid-template-columns:minmax(0,.9fr) minmax(0,1.5fr);gap:clamp(2.5rem,6vw,5rem);align-items:center}.lbl-split.few{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}}
 
@@ -549,16 +558,28 @@ const VARIANTS = `
 .showcase.fit,.points-grid.fit{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--gap)}
 
 /* Call-to-action band: a contact card beside the copy, so the band is never half empty */
-.cta-card{flex:0 1 25rem;min-width:0;display:grid;gap:.85rem;justify-items:start;padding:1.4rem 1.5rem 1.5rem;border-radius:calc(var(--radius) + 8px);background:color-mix(in srgb,var(--on-deep) 9%,var(--deep));border:1px solid color-mix(in srgb,var(--on-deep) 20%,transparent);box-shadow:0 24px 50px -30px rgb(0 0 0/.6)}
+.cta-card{flex:0 1 31rem;min-width:0;display:grid;gap:.85rem;justify-items:start;padding:1.4rem 1.5rem 1.5rem;border-radius:calc(var(--radius) + 8px);background:color-mix(in srgb,var(--on-deep) 9%,var(--deep));border:1px solid color-mix(in srgb,var(--on-deep) 20%,transparent);box-shadow:0 24px 50px -30px rgb(0 0 0/.6)}
 .cta-band .cta-card p{font-size:1rem}
 .cta-band .cta-name{display:flex;align-items:center;gap:.65rem;font:var(--weight) 1.2rem/1.25 var(--display);color:var(--on-deep)}
 .cta-card .mark::after{background:var(--deep)}
 .cta-area{display:flex;gap:.55rem;align-items:flex-start}
 .cta-area svg{flex:none;width:1.1em;height:1.1em;margin-top:.22em;color:var(--on-deep)}
-.cta-offers{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.45rem;max-width:100%}
-.cta-offers li{max-width:100%;padding:.35rem .8rem;border-radius:999px;border:1px solid color-mix(in srgb,var(--on-deep) 24%,transparent);color:var(--on-deep);font-size:.92rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cta-band .cta-label{font-size:.82rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.cta-offers{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;width:100%}
+.cta-offers.n3{grid-template-columns:minmax(0,1fr)}
+.cta-offers li{display:flex;align-items:center;gap:.65rem;min-width:0;padding:.65rem .8rem;border-radius:calc(var(--radius) + 2px);background:color-mix(in srgb,var(--on-deep) 7%,transparent);border:1px solid color-mix(in srgb,var(--on-deep) 16%,transparent);color:var(--on-deep);font-size:.98rem;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.cta-offers svg{flex:none;width:1.5rem;height:1.5rem}
 .cta-card .btn{margin-top:.2rem}
+/* The copy takes the room the card leaves, so the two always share the band */
+.cta-band .cta-copy{flex:1 1 24rem}
+.cta-band .cta-copy .acts{margin-top:.7rem}
 .cta-alt .wrap{flex-direction:row-reverse}
+.cta-card .btn{width:100%;justify-content:center}
+/* Too little for a card: the copy alone, in the middle */
+.cta-solo .wrap{justify-content:center;text-align:center}
+.cta-solo .cta-copy{flex:0 1 46rem;justify-items:center}
+.cta-solo .acts{justify-content:center}
+.cta-solo .motif{display:none}
 
 /* Footer: the right column */
 .foot-h-next{margin-top:.5rem}
@@ -855,6 +876,17 @@ const ART = `
 .sc-art .art-badge,.cat-ico .art-badge{height:clamp(3rem,60%,5.25rem)}
 .b-art .art-badge{height:clamp(4rem,46%,7rem)}
 @media (max-width:639px){.art-chip-3{display:none}}
+
+/* Products and services without a photo: a quiet ground in the site's own accent instead of the three
+   decoration colours, so a full page of cards stays calm and the drawing of the product leads */
+.cat-ico.art,.sc-art.art,.b-art.art{--tone:var(--accent);color:var(--accent-ink);background:radial-gradient(60% 90% at 88% 6%,color-mix(in srgb,var(--tone) 15%,transparent),transparent 72%),linear-gradient(150deg,color-mix(in oklab,var(--tone) 8%,var(--surface)),color-mix(in oklab,var(--tone) 19%,var(--surface)))}
+.art-v2:is(.cat-ico,.sc-art,.b-art){--tone:color-mix(in oklab,var(--accent) 68%,var(--ink))}
+.art-v3:is(.cat-ico,.sc-art,.b-art){--tone:color-mix(in oklab,var(--accent) 45%,var(--muted))}
+:is(.cat-ico,.sc-art,.b-art) :is(.a-blob,.a-blob2,.a-wave,.a-wave2){fill:var(--tone);opacity:.07}
+:is(.cat-ico,.sc-art,.b-art) :is(.a-ring,.a-ring2){stroke:var(--tone);opacity:.28}
+:is(.cat-ico,.sc-art,.b-art) .a-bubble{display:none}
+:is(.cat-ico,.sc-art,.b-art) .art-badge{border-radius:calc(var(--radius) + 12px);background:var(--bg);box-shadow:0 0 0 1px color-mix(in srgb,var(--tone) 24%,transparent),0 14px 30px -18px color-mix(in srgb,var(--deep) 70%,transparent)}
+:is(.cat-ico,.sc-art,.b-art).art .art-badge svg{width:58%;height:58%;stroke-width:1.5}
 
 /* Icon badges and label tiles turn through the palette's three colours */
 :is(.cards,.tiles,.bento,.rows,.numbered,.points-grid,.lbl-tiles)>li:nth-child(3n+1){--tint:var(--pop1)}

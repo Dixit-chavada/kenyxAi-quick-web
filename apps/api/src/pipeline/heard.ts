@@ -5,6 +5,7 @@ import * as t from '../db/schema.ts';
 import { isMachineTyped, missingDigits } from '../providers/latin.ts';
 import { display } from '../providers/typed.ts';
 import { current, HEARD_DIFFERENTLY, heardDifferently, NEARBY } from './fresh.ts';
+import { writtenIn } from './unclear.ts';
 
 // What speech recognition may have got wrong in one owner's part of the transcript, carried to the
 // business details, so that a reviewer sees it before approving a website. The notes of the
@@ -26,7 +27,13 @@ export async function heardConcerns(
   tx: Tx,
   meetingSessionId: string,
   sectionText: string,
-  options: { contact: string | null; latinScript: boolean; writer: boolean },
+  options: {
+    contact: string | null;
+    /** The number was compared with the recording again, or a person confirmed it: no doubt is left */
+    settled?: boolean;
+    latinScript: boolean;
+    writer: boolean;
+  },
 ): Promise<ReviewFlag[]> {
   const rows = await tx
     .select({
@@ -45,7 +52,8 @@ export async function heardConcerns(
   const section = squash(sectionText);
   const flags: ReviewFlag[] = [];
   const seen = new Set<string>();
-  if (options.contact && heardDifferently(digitsFromText(options.contact).digits, rows)) {
+  const digits = options.contact ? digitsFromText(options.contact).digits : '';
+  if (options.contact && !options.settled && heardDifferently(digits, rows)) {
     flags.push({ code: HEARD_NUMBER, field: 'contact_number', message: HEARD_DIFFERENTLY });
   }
   for (const { text, textLatin } of current(rows).filter((x) => x.label !== NEARBY)) {
@@ -54,12 +62,15 @@ export async function heardConcerns(
     const lead = squash(shown).split(' ').slice(0, 4).join(' ');
     if (!lead || !section.includes(lead) || seen.has(shown)) continue;
     seen.add(shown);
-    if (textLatin !== null && missingDigits(text, textLatin).length) {
+    // Digits lost in the settled contact number are no concern any more; another number may be.
+    const settled = options.settled && writtenIn(shown, digits) !== null;
+    if (textLatin !== null && missingDigits(text, textLatin).length && !settled) {
+      const contact = options.contact && !options.settled;
       flags.push({
         code: HEARD_NUMBER,
-        ...(options.contact && { field: 'contact_number' }),
+        ...(contact && { field: 'contact_number' }),
         message: `Speech recognition may have misheard a number in “${excerpt(shown)}”. Check the ${
-          options.contact ? 'contact number' : 'numbers'
+          contact ? 'contact number' : 'numbers'
         } against the recording, then confirm.`,
       });
     }

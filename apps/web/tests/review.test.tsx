@@ -24,7 +24,7 @@ const open = async () => {
       </UserContext>
     </QueryClientProvider>,
   );
-  await screen.findByRole('heading', { level: 1, name: 'Let’s Build Something Bigger Together.' });
+  await screen.findByRole('heading', { level: 1, name: 'Let’s Grow Your Business, Hand in Hand.' });
 };
 const box = (n: number) => screen.getByLabelText<HTMLTextAreaElement>(new RegExp(`^Owner ${n}: transcript`));
 

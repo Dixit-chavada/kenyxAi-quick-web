@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Eye, EyeOff, UserPlus, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Dialog, Failure, Notice, useAction } from '../../components/ui.tsx';
+import { en } from '../../i18n/en.ts';
 import { api, ApiError, errorText, type AdminUser } from '../../lib/api.ts';
 import { clearDraft, useDraft } from '../../lib/draft.ts';
 import { useUser } from '../../lib/session.ts';
@@ -296,7 +297,7 @@ function AddPerson({
   const errors = validate(fields);
   const fromServer = serverField(create.error);
   const serverError = (k: keyof Errors) =>
-    fromServer === k ? errorText(create.error).replace(/^\w+: /, '') : undefined;
+    fromServer === k ? errorText(create.error, en).replace(/^\w+: /, '') : undefined;
   const shownError = (k: keyof Errors) => (tried || touched[k] ? errors[k] : undefined) ?? serverError(k);
 
   const set = (k: keyof Fields) => (value: string) => {

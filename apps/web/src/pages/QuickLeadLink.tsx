@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { LanguageMenu } from '../components/LanguageMenu.tsx';
 import { Confirm, Spinner } from '../components/ui.tsx';
+import { useT } from '../i18n/index.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { deviceKeys } from '../lib/deviceLeads.ts';
 import { QuickLead } from './QuickLead.tsx';
-
-/** What a link that does not work says, whatever the reason */
-export const LINK_NOT_ACTIVE = 'This link is no longer active.';
 
 /**
  * The organization's Quick lead link (`/q/<token>`): the quick page without signing in. Nothing of the
@@ -16,6 +15,7 @@ export const LINK_NOT_ACTIVE = 'This link is no longer active.';
  * Opening it remembers this device (an httpOnly cookie), so `/leads/new` works here too.
  */
 export function QuickLeadLink() {
+  const t = useT();
   const token = useParams().token ?? '';
   const info = useQuery({
     queryKey: ['quick-link', token],
@@ -24,7 +24,7 @@ export function QuickLeadLink() {
     staleTime: Infinity,
   });
   return (
-    <main id="main" className="page ql-public" tabIndex={-1}>
+    <PublicPage>
       {info.isPending ? (
         <Spinner page />
       ) : info.data ? (
@@ -32,15 +32,27 @@ export function QuickLeadLink() {
       ) : (
         <div className="ql-link-gone" role="status">
           <p>
-            {info.error instanceof ApiError && info.error.temporary
-              ? 'The server cannot be reached right now. Please try again in a moment.'
-              : LINK_NOT_ACTIVE}
+            {info.error instanceof ApiError && info.error.temporary ? t.lead.unreachable : t.lead.linkGone}
           </p>
         </div>
       )}
-    </main>
+    </PublicPage>
   );
 }
+
+/** The quick page without signing in: nothing above it but the choice of language */
+const PublicPage = ({ children }: { children: ReactNode }) => (
+  <>
+    <header className="top">
+      <div className="top-end">
+        <LanguageMenu />
+      </div>
+    </header>
+    <main id="main" className="page ql-public" tabIndex={-1}>
+      {children}
+    </main>
+  </>
+);
 
 export const QUICK_DEVICE = ['quick-device'];
 
@@ -50,6 +62,7 @@ export const QUICK_DEVICE = ['quick-device'];
  * or disabled) gets `otherwise`: signing in, as before.
  */
 export function QuickLeadDevice({ otherwise }: { otherwise: ReactNode }) {
+  const t = useT();
   const info = useQuery({
     queryKey: QUICK_DEVICE,
     queryFn: api.quickDevice,
@@ -71,22 +84,22 @@ export function QuickLeadDevice({ otherwise }: { otherwise: ReactNode }) {
   if (info.isPending) return <Spinner page />;
   if (!info.data) return otherwise;
   return (
-    <main id="main" className="page ql-public" tabIndex={-1}>
+    <PublicPage>
       <QuickLead link={{ token: null, ...info.data }} />
       <p className="ql-forget">
         <button type="button" className="link" onClick={() => setAsking(true)}>
-          Forget this device
+          {t.lead.forget}
         </button>
       </p>
       <Confirm
-        title="Forget this device?"
-        text="Quick lead will need signing in on this device, or opening the Quick lead link again."
-        label="Forget device"
+        title={t.lead.forgetAsk}
+        text={t.lead.forgetMore}
+        label={t.lead.forgetDo}
         tone="primary"
         action={forget}
         open={asking}
         onClose={() => setAsking(false)}
       />
-    </main>
+    </PublicPage>
   );
 }

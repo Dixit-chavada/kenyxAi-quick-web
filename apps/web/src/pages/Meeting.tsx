@@ -7,6 +7,7 @@ import { furthestStage, Orb, progressOf } from '../components/Orb.tsx';
 import { Lost, StateBox } from '../components/Headline.tsx';
 import { RecorderPanel, useRecorder } from '../components/RecorderPanel.tsx';
 import { Failure, Spinner, useAction } from '../components/ui.tsx';
+import { useT, type Dictionary } from '../i18n/index.ts';
 import { api } from '../lib/api.ts';
 import { useDraft } from '../lib/draft.ts';
 
@@ -18,17 +19,14 @@ import { Review } from './Review.tsx';
 
 /** The heading of the start page. It stays while the meeting is recorded, so starting changes only the box. */
 function Welcome({ working }: { working?: boolean }) {
+  const t = useT();
   return (
     <div className="headline">
       <h1>
         <img src="/icon-192.png" alt="" width={56} height={56} />
-        <span>Let’s Build Something Bigger Together.</span>
+        <span>{t.home.title}</span>
       </h1>
-      <p>
-        {working
-          ? 'Hang tight — we’re shaping what you told us into a plan.'
-          : 'Tell us about your business.'}
-      </p>
+      <p>{working ? t.home.working : t.home.tell}</p>
     </div>
   );
 }
@@ -37,6 +35,7 @@ function Welcome({ working }: { working?: boolean }) {
 const TYPED_MIN = 20;
 
 export function NewMeeting() {
+  const t = useT();
   const navigate = useNavigate();
   const rec = useRecorder();
   // Kept for this tab until it is sent: a reload (Chrome discarding the tab) brings it back.
@@ -85,8 +84,8 @@ export function NewMeeting() {
           typed.length >= TYPED_MIN && (
             <button
               className="mic send"
-              aria-label="Create website"
-              title="Create website"
+              aria-label={t.home.create}
+              title={t.home.create}
               disabled={sending}
               onClick={() => void send()}
             >
@@ -109,15 +108,15 @@ export function NewMeeting() {
           }}
           rows={1}
           maxLength={20_000}
-          placeholder="Tell us about your business, or press the microphone"
-          aria-label="Tell us about your business"
+          placeholder={t.home.placeholder}
+          aria-label={t.home.box}
         />
-        {failed && <p className="lost">We could not start. Please try again.</p>}
-        {stopped && <p className="lost">The recording was stopped.</p>}
+        {failed && <p className="lost">{t.home.notStarted}</p>}
+        {stopped && <p className="lost">{t.home.stopped}</p>}
       </RecorderPanel>
       {/* Every recorder busy: the owner's name and number in seconds, to call back */}
       <Link className="quick-lead-link" to="/leads/new">
-        <Zap size={16} aria-hidden /> Quick lead
+        <Zap size={16} aria-hidden /> {t.home.quickLead}
       </Link>
     </div>
   );
@@ -230,13 +229,14 @@ function useFollowRecorder(id: string) {
 
 /** Before and during the recording: the microphone box of the start page. */
 function Capture({ session: s, lost }: { session: SessionDto; lost: boolean }) {
+  const t = useT();
   const rec = useRecorder();
   useFollowRecorder(s.id);
   const live = rec.sessionId === s.id && LIVE.includes(rec.status);
   return (
     <RecorderPanel sessionId={s.id} begin={beginOf(s.id)}>
       {live ? <LiveTranscript /> : <p className="live-off">{s.title}</p>}
-      {s.errorMessage && <p className="lost">{s.errorMessage}</p>}
+      {s.errorMessage && <p className="lost">{t.meeting.note?.failed ?? s.errorMessage}</p>}
       <Lost lost={lost} />
     </RecorderPanel>
   );
@@ -244,6 +244,7 @@ function Capture({ session: s, lost }: { session: SessionDto; lost: boolean }) {
 
 /** After the recording: what is happening, in the same box. */
 function State({ session: s, lost, starting }: { session: SessionDto; lost: boolean; starting: boolean }) {
+  const t = useT();
   const rec = useRecorder();
   const { job, results } = useOutcome(s);
   const features = useQuery({ queryKey: ['features'], queryFn: api.features });
@@ -263,18 +264,19 @@ function State({ session: s, lost, starting }: { session: SessionDto; lost: bool
   if (!mine && CAPTURING.includes(status)) {
     return (
       <StateBox
-        now={{ tone: 'wait', text: 'This recording was interrupted' }}
+        now={{ tone: 'wait', text: t.meeting.interrupted }}
         lost={lost}
         action={<UseSaved session={s} />}
       >
         <p className="muted">
-          {`If another window is still recording this meeting, stop it there. Otherwise continue with what was saved until then, about ${duration((s.recordings.at(-1)?.receivedParts ?? 0) * 5)} minutes.`}
+          {t.meeting.otherWindow(duration((s.recordings.at(-1)?.receivedParts ?? 0) * 5))}
         </p>
       </StateBox>
     );
   }
   if (generatingNow(s, rec, starting)) {
     const { chip, now } = progressOf({
+      t,
       saving,
       status: starting ? 'TRANSCRIPTION_FINALIZATION' : status,
       stage: furthestStage(job.data),
@@ -282,20 +284,27 @@ function State({ session: s, lost, starting }: { session: SessionDto; lost: bool
     });
     // One more line only if leaving now would lose audio still in this window, or audio parts were lost.
     const note = lost
-      ? 'Connection lost. Trying again…'
+      ? t.common.connectionLost
       : saving && rec.waitingParts > 0
-        ? 'Keep this page open until the recording is saved.'
+        ? t.meeting.keepOpen
         : writing
-          ? s.errorMessage
-          : null;
+          ? s.errorMessage && (t.meeting.note?.check ?? s.errorMessage)
+          : // Once it is known that the owner needs software as well: both parts by name
+            results.data?.cards.some((c) => c.withSoftware)
+            ? t.results.makingBoth
+            : null;
     return <Orb chip={chip} now={now} note={note} />;
   }
-  const now = nowOf(status, {
-    typed: s.recordings.length === 0,
-    audio: s.recordings.some((r) => r.audioAvailable),
-    job: job.data,
-    cards: results.data?.cards,
-  });
+  const now = nowOf(
+    status,
+    {
+      typed: s.recordings.length === 0,
+      audio: s.recordings.some((r) => r.audioAvailable),
+      job: job.data,
+      cards: results.data?.cards,
+    },
+    t,
+  );
   // Nothing in what was said described a business: the way forward is to say more about it.
   const nothing =
     status === 'COMPLETED' &&
@@ -306,11 +315,17 @@ function State({ session: s, lost, starting }: { session: SessionDto; lost: bool
     <StateBox now={now} lost={lost} action={nothing ? <EditText session={s} /> : undefined}>
       {/* Why the transcript was not sent on by itself */}
       {status === 'REVIEW_READY' && s.autoSubmitBlocked && (
-        <p className="lost">{s.autoSubmitBlocked.message}</p>
+        <p className="lost">{blockedText(s.autoSubmitBlocked, t)}</p>
       )}
     </StateBox>
   );
 }
+
+/** Why the transcript was not sent on by itself: by its code, or as the server says it */
+const blockedText = ({ code, message }: { code: string; message: string }, { meeting }: Dictionary) =>
+  meeting.blocked
+    ? ((meeting.blocked as Partial<Record<string, string>>)[code] ?? meeting.blocked.otherwise)
+    : message;
 
 /** Below the box: the transcript to check, or the websites. */
 function More({ session: s }: { session: SessionDto }) {
@@ -332,6 +347,7 @@ function More({ session: s }: { session: SessionDto }) {
 }
 
 function LiveTranscript() {
+  const t = useT();
   const rec = useRecorder();
   const area = useRef<HTMLTextAreaElement>(null);
   // New words go straight into the box, so someone correcting the text keeps their cursor.
@@ -345,9 +361,7 @@ function LiveTranscript() {
     if (el && document.activeElement !== el) el.scrollTop = el.scrollHeight;
   }, [rec.text]);
   if (!rec.liveAvailable) {
-    return (
-      <p className="live-off">The words are written down after you stop. The recording is being saved.</p>
-    );
+    return <p className="live-off">{t.live.off}</p>;
   }
   // Below the text only when something needs attention.
   return (
@@ -358,21 +372,13 @@ function LiveTranscript() {
         value={rec.text}
         readOnly={rec.status !== 'RECORDING'}
         onChange={(e) => recorder.editText(e.target.value)}
-        aria-label="Live transcript, editable"
-        placeholder="Start talking, the words appear here."
+        aria-label={t.live.label}
+        placeholder={t.live.placeholder}
         spellCheck={false}
       />
-      {rec.liveStatus === 'reconnecting' && (
-        <p className="muted small">Live text is catching up. The recording continues.</p>
-      )}
-      {rec.textEdited && rec.textSave === 'failed' && (
-        <p className="muted small">Your corrections are not saved yet. They are kept in this window.</p>
-      )}
-      {rec.liveLost > 0 && (
-        <p className="muted small">
-          {`${rec.liveLost} short passages are missing from the live text. The audio is recorded, and the final text covers them.`}
-        </p>
-      )}
+      {rec.liveStatus === 'reconnecting' && <p className="muted small">{t.live.catchingUp}</p>}
+      {rec.textEdited && rec.textSave === 'failed' && <p className="muted small">{t.live.notSaved}</p>}
+      {rec.liveLost > 0 && <p className="muted small">{t.live.missing(rec.liveLost)}</p>}
     </>
   );
 }
@@ -382,6 +388,7 @@ function LiveTranscript() {
  * panel), so it can be corrected, added to or recorded further, then sent again.
  */
 function EditText({ session: s }: { session: SessionDto }) {
+  const t = useT();
   const queries = useQueryClient();
   const edit = useAction(
     () => api.revise(s.id),
@@ -391,7 +398,7 @@ function EditText({ session: s }: { session: SessionDto }) {
     <>
       <Failure error={edit.error} calm />
       <button className="primary" disabled={edit.isPending} onClick={() => edit.mutate()}>
-        Edit the text
+        {t.meeting.editText}
       </button>
     </>
   );
@@ -399,6 +406,7 @@ function EditText({ session: s }: { session: SessionDto }) {
 
 /** The page was closed or reloaded during a recording. Everything uploaded by then is safe. */
 function UseSaved({ session: s }: { session: SessionDto }) {
+  const t = useT();
   const last = s.recordings.at(-1);
   const save = useAction(async () => {
     await api.stopRecording(s.id);
@@ -408,7 +416,7 @@ function UseSaved({ session: s }: { session: SessionDto }) {
     <>
       <Failure error={save.error} calm />
       <button className="primary" disabled={save.isPending || !last} onClick={() => save.mutate()}>
-        Use the saved audio
+        {t.meeting.useSaved}
       </button>
     </>
   );

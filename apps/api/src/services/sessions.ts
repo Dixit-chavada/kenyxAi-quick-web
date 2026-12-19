@@ -4,6 +4,7 @@ import {
   canTransition,
   joinTurns,
   normalizeSections,
+  openQuestions,
   phoneLabel,
   placeOf,
   reviseBlocked,
@@ -25,6 +26,7 @@ import type { Tx } from '../db/index.ts';
 import * as t from '../db/schema.ts';
 import { AppError, badRequest, conflict, notFound } from '../errors.ts';
 import { explainFailure } from '../failures.ts';
+import { correctedTranscript } from '../pipeline/corrections.ts';
 import { isMachineTyped } from '../providers/latin.ts';
 import { writeNumbers } from '../providers/numbers.ts';
 import { display } from '../providers/typed.ts';
@@ -435,10 +437,12 @@ async function businessesHeard(tx: Tx, ids: string[]): Promise<Map<string, Meeti
       owner: o.fullName,
       original: o.contactNumberOriginal,
       normalized: o.contactNumberNormalized,
+      made: t.websites.contentVersion,
     })
     .from(b)
     .innerJoin(o, eq(o.id, b.businessOwnerId))
     .innerJoin(t.ownerSections, eq(t.ownerSections.id, o.ownerSectionId))
+    .leftJoin(t.websites, eq(t.websites.businessId, b.id))
     .where(and(inArray(b.meetingSessionId, ids), eq(b.status, 'ACTIVE')))
     .orderBy(asc(t.ownerSections.sequenceNumber), asc(b.createdAt));
   for (const r of rows) {
@@ -452,7 +456,8 @@ async function businessesHeard(tx: Tx, ids: string[]): Promise<Map<string, Meeti
     const owner = r.owner?.trim() || null;
     const normalized = r.normalized?.trim() || null;
     const heard = r.original?.trim() || null;
-    if (!name && !owner && !normalized && !heard) continue;
+    const held = !r.made && openQuestions(flags).some((q) => q.hold);
+    if (!name && !owner && !normalized && !heard && !held) continue;
     const list = found.get(r.sessionId) ?? [];
     list.push({
       name,
@@ -469,6 +474,7 @@ async function businessesHeard(tx: Tx, ids: string[]): Promise<Map<string, Meeti
               f?.code === 'CHECK_CONTACT' ||
               (f?.code === 'CHECK_HEARD_NUMBER' && f.field === 'contact_number'),
           )),
+      ...(held && { held }),
     });
     found.set(r.sessionId, list);
   }
@@ -660,6 +666,13 @@ export async function sessionDetail(ctx: AppContext, actor: Actor, id: string): 
   });
 }
 
+/** The text as it reads now: with the words that were put right after it was submitted */
+async function withCorrections(tx: Tx, tr: Transcript) {
+  if (tr.status !== 'SUBMITTED') return { text: tr.reviewedText, sections: tr.draftSections };
+  const parts = await tx.select().from(t.ownerSections).where(eq(t.ownerSections.transcriptId, tr.id));
+  return correctedTranscript(tr.reviewedText, tr.draftSections, parts);
+}
+
 async function transcriptDto(tx: Tx, tr: Transcript): Promise<TranscriptDto> {
   const segments = await tx
     .select({ s: t.transcriptSegments })
@@ -673,16 +686,17 @@ async function transcriptDto(tx: Tx, tr: Transcript): Promise<TranscriptDto> {
       desc(t.transcriptSegments.isInterim),
       asc(t.transcriptSegments.createdAt),
     );
+  const { text, sections } = await withCorrections(tx, tr);
   return {
     version: tr.version,
     revision: tr.revision,
     originalText: tr.originalText,
-    reviewedText: tr.reviewedText,
+    reviewedText: text,
     liveEdited: tr.liveEdited,
     language: tr.language,
     provider: tr.provider,
     submitted: tr.status !== 'DRAFT',
-    sections: tr.draftSections,
+    sections,
     segments: segments.map(({ s }) => ({
       seq: s.sequenceNumber,
       startMs: s.startMs,
@@ -1056,6 +1070,21 @@ export async function readAudio(ctx: AppContext, actor: Actor, recordingId: stri
   return { data: await ctx.storage.get(rec.key), mimeType: rec.mimeType };
 }
 
+/** The longest part of a recording that is played on its own */
+const CLIP_MS = 60_000;
+
+/** One part of a recording, for listening to a place that was not heard clearly. */
+export async function readClip(
+  ctx: AppContext,
+  actor: Actor,
+  recordingId: string,
+  { from, to }: { from: number; to: number },
+): Promise<Buffer> {
+  if (to <= from) throw badRequest('This part of the recording does not exist.', 'INVALID_CLIP');
+  const { data } = await readAudio(ctx, actor, recordingId);
+  return ctx.audio.clip(data, { start: from / 1000, end: Math.min(to, from + CLIP_MS) / 1000 });
+}
+
 // ---------- Transcript review ----------
 
 const EDITABLE: SessionStatus[] = [
@@ -1315,6 +1344,7 @@ export async function reviseTranscript(ctx: AppContext, actor: Actor, id: string
       );
     }
     const version = prev.version + 1;
+    const { text, sections } = await withCorrections(tx, prev);
     await setStatus(tx, session, 'REVIEW_READY', { transcriptVersion: version });
     await tx.insert(t.transcripts).values({
       tenantId: actor.tenantId,
@@ -1322,8 +1352,8 @@ export async function reviseTranscript(ctx: AppContext, actor: Actor, id: string
       version,
       originalText: prev.originalText,
       latinText: prev.latinText,
-      reviewedText: prev.reviewedText,
-      draftSections: prev.draftSections,
+      reviewedText: text,
+      draftSections: sections,
       language: prev.language,
       provider: prev.provider,
       editedByUserId: actor.userId,
@@ -1364,7 +1394,7 @@ export async function purgeTranscripts(tx: Tx, ids: string[]): Promise<void> {
   await tx.delete(t.transcriptSegments).where(inArray(t.transcriptSegments.transcriptId, ids));
   const sections = await tx
     .update(t.ownerSections)
-    .set({ extraction: null, uncertainStatements: [] })
+    .set({ extraction: null, uncertainStatements: [], corrections: [] })
     .where(inArray(t.ownerSections.transcriptId, ids))
     .returning({ id: t.ownerSections.id });
   if (sections.length) {

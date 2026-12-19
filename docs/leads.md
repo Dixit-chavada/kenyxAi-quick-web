@@ -20,8 +20,10 @@ Operators see the leads they saved; reviewers and administrators see every lead 
 (the same rule as meetings). The quick page asks for no event: leads saved there have none, and an
 event remembered on the device by an older version (`kenyx.lead-event`) is cleared and never sent. The
 API still takes an optional `event`, and **Leads** shows the event of older leads (the event filter only
-when some lead has one). The header of the quick page has only the logo (it leads home): no **New
-meeting** and no account menu; every other client page keeps both.
+when some lead has one). The header of the quick page has only the logo (it leads home) and the
+language: no **New meeting** and no account menu; every other client page keeps both. The page of the link has
+only the language above it. The language of the page (below) changes its texts only: people may always speak
+Gujarati, Hindi or English.
 
 ## Voice first
 
@@ -40,7 +42,7 @@ meeting** and no account menu; every other client page keeps both.
    **Discard** drops it, **Record again** drops it and listens. What is doubtful is shown for 10 seconds and
    saved **marked for a check** (below). Typed leads are saved only with Save.
 5. After saving: a small green confirmation in the card, "Saved successfully · Name and number saved."
-   (amber, "Already saved · This number is already in your leads.", for a number saved before; the
+   (amber, "Already saved · We already have this number.", for a number saved before; the
    Quick lead link never says a number was known), for about four seconds or until the next recording
    starts (or the typed form is ready). The lead itself comes in at the top of **Saved leads** (below).
 
@@ -71,12 +73,19 @@ keeps the same size, so nothing moves.
 
 ### Listening hands-free (`lib/voiceLead.ts`)
 
-- A clip ends after a pause of 1.6 seconds (longer than between the groups of a number) or after 22
-  seconds, and is recognised while the page goes on listening.
-- Only a name, or only a number: it is kept, and the page asks for the other part. The two are put
-  together only when each was said alone and within 20 seconds, and that is doubtful. Somebody who says
-  both is always taken alone. Digits are never joined. A number alone is shown after 8 seconds; a
-  name without any digits is dropped after 20 and never saved.
+- A clip ends after a pause of 2.4 seconds when little was said in it, or while a part is still missing; after
+  1.6 seconds when somebody spoke for 4 seconds or more; or after 22 seconds. It is recognised while the page
+  goes on listening. **Nothing that is or is not recognised ever ends the listening.**
+- **Parts are kept and put together**, never thrown away: a name, then the number; or a number in groups with
+  long pauses ("9879 … 012 … 554"). The line under the microphone shows what is there so far and asks for the
+  rest. Parts belong together when each follows within 20 seconds and no other name is said; digits are joined
+  in the order they were said, and only when they can be one number. From 6 digits on, the parts are recognised
+  once more as one sound, which is mostly better; if that gives a name and a complete number it is used, with
+  that recording, otherwise the joined parts are, marked for a check. Somebody who says both is always
+  taken alone.
+- When the rest never comes: a number without a name, or at least 7 digits, is shown after 8 seconds and saved
+  marked; a name with 4 to 6 digits after 20. A name without any digits is dropped after 20 seconds and never
+  saved, and so are a few digits alone.
 - **Doubtful**: two different numbers, more than one person, name and number said apart, no clear name, or a
   number that is not a complete mobile number. The card says why, and the lead is saved as it was heard, never
   cut or repaired, with its voice note and `phone_check` set: "check" on **Leads**, where the note can be
@@ -93,8 +102,8 @@ keeps the same size, so nothing moves.
     Without such words nothing is put together: it is the next person.
 - It stops only when somebody taps the microphone (what was said so far is recognised and saved), Cancel,
   ×, Type instead or leaves the page (what is on the card is saved then, unless it was being edited).
-  Quiet never stops it. After 5 clips in a row without a name or number it pauses after each one, 3 seconds at
-  first and 30 at most, so talk nearby cannot run up the cost; the next name or number ends that.
+  Quiet never stops it, and neither does talk without a name or number: that is said in a quiet line for a
+  moment, and nobody is asked for anything. The cost is held by the voice notes a minute (below).
 - The screen is kept on (Wake Lock, asked for again when the browser let it go). A hidden page or locked screen
   lets the microphone go and saves what is shown; back on the page it listens again by itself. The same after
   a call or another app took the microphone, with a few tries. Where the browser wants a tap (some iPhones),
@@ -104,17 +113,30 @@ keeps the same size, so nothing moves.
   the connection is back; a line under the card says how many wait. Voice notes not recognised yet wait
   too, in memory only (60 at most), while listening goes on. Nothing is saved twice: a voice note makes one
   lead, however often it is sent, and a number makes one lead.
-- When the server says that speech-to-text does not work, the typed form is shown as before. A minute later
-  (then 2, 4 … 16) it listens again by itself, beginning with the words that could not be read, unless
-  somebody is typing.
-- Notes without a use are removed at once (`DELETE …/voice/:noteId`). The page sends at most 16 voice notes
-  a minute signed in and 12 through the link; past that, or when the server says 429, it says "One
-  moment" and sends the same clip later.
-- Speech of 8 seconds or more without a name or number (somebody describing their business) gives "Please
-  say only your name and mobile number", and listening goes on.
+- **Speech-to-text does not answer** (no credit, the service is down): the microphone stays on and says that voice
+  is not answering and that what is said is kept; **Type instead** is there. The waiting clips are tried again
+  after 1.5, 4, 8, 15, 30 and then every 60 seconds until they are read. A clip that failed three times lets the
+  others go first.
+- Notes without a use are removed at once (`DELETE …/voice/:noteId?why=…`). The page sends at most 24 voice notes
+  a minute signed in and 12 through the link; past that, or when the server says 429, it goes on listening and
+  sends the same clip later. Only when 60 clips wait does the microphone pause.
 - What went wrong is said apart: no sound from the microphone, nobody close, nothing clear, words without
-  a name or number, the microphone blocked or taken, no connection, voice not
-  available.
+  a name or number, the microphone taken, no connection, voice not available.
+
+### The microphone is not allowed (`lib/micPermission.ts`)
+
+The page stays on the microphone and says what to do in the place of "Tap the mic …", with **Try again** and
+**Type instead**. It never opens the typed form for this.
+
+- **Blocked**: the steps of the browser in use (Chrome and Edge, Android, Safari on iPhone and Mac, Firefox).
+- **The browser's question only closed**: "Tap again and choose Allow." A refusal that comes at once, without a
+  question, is a block.
+- **Turned off for the browser by the computer or phone**: its privacy settings.
+- **No microphone**, or another app has it: its own message.
+
+Where the browser says that the permission changed (Permissions API; also looked at on the way back to the page)
+or a microphone was plugged in, the message goes by itself. Nothing listens until the next tap. Only a browser
+that can never use the microphone gets the typed form by itself.
 
 ### Only the person close to the phone (`lib/speechGate.ts`)
 
@@ -122,12 +144,12 @@ The microphone is asked for mono, noise suppression, echo cancellation, `voiceIs
 and **no automatic gain**: gain lifts distant voices in a quiet gap. A browser that refuses gets
 `audio: true`. The samples stay in the page (`clip-worklet.js`). Every 20 ms the loudness and whether
 the sound has a pitch are measured; the surroundings are a low percentile of the last 8 seconds. A clip
-opens only for a voice at least 7 dB above them, not below −40 dB of full scale, and not much quieter (11 dB)
+opens only for a voice at least 7 dB above them and either not below −40 dB of full scale or, for a laptop or a
+microphone set low in a quiet place, 14 dB above them and not below −56; and not much quieter (11 dB)
 than the person heard just before. It is kept open only by sound near that person's own loudness.
 What is sent is a 16 kHz WAV from just before their first word to just after the last, with what is
 between their words turned down and brought to an even loudness. A voice that is there but too faint
-gives "Hold the phone closer". On a microphone that is set low, a clear voice is accepted after about six
-seconds of it. Silence and the crowd are never sent or stored.
+gives "Hold the phone closer". Silence and the crowd are never sent or stored.
 
 No software can tell apart two people who speak equally loud right beside the phone, and in a quiet
 place somebody a metre or two away may be taken when nobody closer has spoken. Two different numbers or
@@ -140,19 +162,29 @@ fit is left out. **Save** needs ten digits starting 6–9, otherwise it says "En
 number". The number is sent as `98765 43210`, which the server reads as before.
 
 × in the corner of the card never leaves the page: it clears the card and shows the microphone at rest
-("Tap and say the name and mobile number", **Type instead**). It is not shown on the microphone at
+("Tap the mic and tell us your name and number", **Type instead**). It is not shown on the microphone at
 rest, where there is nothing to close; Esc does nothing there either. It does so at once when nothing
 would be lost, otherwise after "Discard this lead?" (**Keep editing** / **Discard**). Discard removes a
 voice note not saved with a lead at once (`DELETE /api/leads/voice/:noteId`). Esc does the same as ×.
-This is the same signed in, through the link and on a remembered device. When voice is not available,
-the microphone is still shown after ×; tapping it shows the typed form with "Voice is not available
-right now, please type." While listening, **× Cancel** (or Esc) stops the microphone
+This is the same signed in, through the link and on a remembered device. While listening, **× Cancel** (or Esc) stops the microphone
 and throws away what is not on the card yet. **Discard** under what was heard removes that note and
 returns to the microphone.
 
-When speech-to-text is not set up, or fails (for example no credit), the page says "Voice is not
-available right now, please type." and shows the typed form. **Type instead** opens the same form at
-any time.
+When speech-to-text is not set up, the microphone stays too, with "Voice is not available right now, please
+type."; signed in, the page looks every 30 seconds whether that changed. **Type instead** opens the typed form at any time; it
+never opens by itself, except in a browser that cannot use a microphone.
+
+### What became of a voice note (the server's log)
+
+One line for each, never with a name, a digit or a word that was said, so "it did not save" can be looked up:
+
+- `quick lead: voice note`: its length, how loud it was (dB of full scale, for WAV), how many characters were
+  recognised, how many digits, whether there was a name, and the outcome;
+- `quick lead: voice note saved`, when a lead took it;
+- `quick lead: voice note deleted, not saved`, with the page's reason (`why`, `LEAD_DISCARD_REASONS`, also in the
+  audit trail): `unclear` nothing understood, `no-details` no name or number in it, `talk` the same in a long
+  one, `joined` part of another note, `half` the rest never came, `failed` speech-to-text did not answer,
+  `cancelled`, `discarded`.
 
 ## Recognition
 
@@ -183,8 +215,7 @@ any time.
 
 The audio of every voice note is kept in the private file storage of meeting recordings (`DATA_DIR`
 or S3, key `<tenant>/lead-notes/<id>`), never public, in `lead_voice_notes` with its length and the
-text that was heard. Saving the lead links it (`leads.voice_note_id`); when speech-to-text failed, the
-note goes with the lead typed next. On **Leads**, ▶ plays it (`GET /api/leads/:id/audio`, the same
+text that was heard. Saving the lead links it (`leads.voice_note_id`). On **Leads**, ▶ plays it (`GET /api/leads/:id/audio`, the same
 access as the lead, `no-store`, nothing downloaded before play, one at a time) and **What was heard**
 shows the text. Starting an interview leaves it with the lead.
 
@@ -279,7 +310,7 @@ was needed.
 | `PATCH /api/leads/:id`                       | `{status?: new \| contacted \| interviewed, name?, phone?}`; 400 `PHONE_INVALID`, 409 `PHONE_TAKEN` |
 | `DELETE /api/leads/:id`                      | removes a visible lead and its voice note                                                           |
 | `POST /api/leads/:id/interview`              | a meeting titled "Name · +91 …", linked to the lead                                                 |
-| `DELETE /api/leads/voice/:noteId`            | removes a voice note this person recorded and that no lead has (403/404/409)                        |
+| `DELETE /api/leads/voice/:noteId?why=…`      | removes a voice note this person recorded and that no lead has (403/404/409)                        |
 | `GET /api/leads/quick-link`                  | administrators: `{link: {url, createdAt} \| null}`, the working link                                |
 | `POST /api/leads/quick-link`                 | administrators: a new link (the one before stops)                                                   |
 | `DELETE /api/leads/quick-link`               | administrators: disables the link                                                                   |

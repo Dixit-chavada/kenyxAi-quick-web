@@ -26,7 +26,13 @@ describe('suggested items in the website details', () => {
       section: t,
       title: t,
     }));
-    expect(plain.suggested).toEqual(sections);
+    // The list of products is completed to ten: the owner's gears and shafts, and eight typical ones
+    const typical = plain.suggested.filter((s) => !sections.some((x) => x.title === s.title));
+    expect(typical).toHaveLength(8);
+    expect(typical.map((s) => s.title)).not.toContain('Gears');
+    expect(typical.map((s) => s.title)).not.toContain('Shafts');
+    expect(new Set(typical.map((s) => s.section)).size).toBe(1);
+    expect(plain.suggested.filter((s) => !typical.includes(s))).toEqual(sections);
     expect(plain.status).toBe('AWAITING_REVIEW');
 
     h.text.intercept = (task, user) => {
@@ -52,7 +58,8 @@ describe('suggested items in the website details', () => {
     await admin.ok('POST', `/api/businesses/${business}/website/generate`, {});
     await h.worker().drain();
     const site = (await admin.ok('GET', `/api/websites/${results.cards[0].website.id}`)) as WebsiteDto;
-    expect(site.suggested).toEqual([
+    const products = new Set(typical.map((s) => s.title));
+    expect(site.suggested.filter((s) => !products.has(s.title))).toEqual([
       { page: 'home', section: 'What we make', title: 'Gear repair' },
       ...sections,
     ]);

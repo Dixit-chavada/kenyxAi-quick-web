@@ -39,7 +39,7 @@ test.describe('with speech-to-text', () => {
 
     // From the recorder home
     await page.getByRole('link', { name: 'Quick lead' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Get a Call Back' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'We’re Just a Call Away' })).toBeVisible();
     // No event to type; only the logo in the header (no New meeting, no account menu)
     await expect(page.getByRole('textbox', { name: 'Event' })).toHaveCount(0);
     await expect(page.getByPlaceholder(/Event/)).toHaveCount(0);
@@ -53,7 +53,7 @@ test.describe('with speech-to-text', () => {
 
     // Said close to the microphone: the page notices by itself when it is said (the scripted
     // speech-to-text hears "Maru naam Ramesh Patel chhe, mobile number nav aath saat chha …")
-    const mic = page.getByRole('button', { name: 'Say the name and number' });
+    const mic = page.getByRole('button', { name: 'Tell us your name and number' });
     await mic.click();
     await expect(page.getByText('Listening… tap to stop')).toBeVisible();
     await expect(close).toBeVisible();
@@ -104,7 +104,7 @@ test.describe('with speech-to-text', () => {
     // × on the empty typed form: the microphone again, on the same page
     await page.getByRole('button', { name: 'Close quick lead' }).click();
     await expect(mic).toBeVisible();
-    await expect(page.getByText('Tap and say the name and mobile number')).toBeVisible();
+    await expect(page.getByText('Tap the mic and tell us your name and number')).toBeVisible();
     await expect(close).toHaveCount(0);
     await expect(page).toHaveURL(/\/leads\/new$/);
 
@@ -194,7 +194,7 @@ test.describe('with speech-to-text', () => {
     const seconds = await heardAs(page, people);
     await page.goto('/leads/new');
     await expect(page.getByText('Saved automatically after you speak')).toBeVisible();
-    await page.getByRole('button', { name: 'Say the name and number' }).click();
+    await page.getByRole('button', { name: 'Tell us your name and number' }).click();
     const card = page.getByRole('form', { name: 'Check and save' });
     for (const { name } of people) {
       await expect(card.getByText(name, { exact: true })).toBeVisible({ timeout: 45_000 });
@@ -212,7 +212,7 @@ test.describe('with speech-to-text', () => {
     // What was said and a little around it: not the crowd before and after
     else for (const s of seconds) expect(Math.abs(s - 2.9)).toBeLessThan(0.8);
     await page.getByRole('button', { name: 'Cancel recording' }).click();
-    await expect(page.getByText('Tap and say the name and mobile number')).toBeVisible();
+    await expect(page.getByText('Tap the mic and tell us your name and number')).toBeVisible();
     await page.goto('/admin/leads');
     const row = (name: string) => page.getByRole('tabpanel').locator('li', { hasText: name });
     await expect(row('Suresh Vora').getByText('check', { exact: true })).toBeVisible();
@@ -231,7 +231,7 @@ test.describe('with speech-to-text', () => {
       { name: 'Mahesh Chavda', phone: '+919824731650' },
     ]);
     await page.goto('/leads/new');
-    await page.getByRole('button', { name: 'Say the name and number' }).click();
+    await page.getByRole('button', { name: 'Tell us your name and number' }).click();
     const card = page.getByRole('form', { name: 'Check and save' });
     await expect(card.getByText('Jignesh Desai', { exact: true })).toBeVisible({ timeout: 45_000 });
     await context.setOffline(true);
@@ -287,7 +287,7 @@ test.describe('with speech-to-text', () => {
       expect(await add(`Visitor ${'ABCDEFGHIJKLMN'[i]} Patel`, `98250200${10 + i}`)).toBe(201);
     }
     expect(await add('Venkatanarasimharajuvaripeta Subramaniam Chandrasekaran', '98765 4321')).toBe(201);
-    const mic = page.getByRole('button', { name: 'Say the name and number' });
+    const mic = page.getByRole('button', { name: 'Tell us your name and number' });
     const rows = list.getByRole('listitem');
     /** The list alone, close up */
     const crop = async (name: string) => {
@@ -417,7 +417,7 @@ test.describe('with speech-to-text', () => {
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/leads/new');
-      const mic = page.getByRole('button', { name: 'Say the name and number' });
+      const mic = page.getByRole('button', { name: 'Tell us your name and number' });
       await expect(mic).toBeVisible();
       await expect(page.getByRole('button', { name: 'Account' })).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'New meeting' })).toHaveCount(0);
@@ -439,7 +439,7 @@ test.describe('with speech-to-text', () => {
       answers.push({ name: 'Ramesh Patel', phone: null, heard: 'Maru naam Ramesh Patel' });
       await expect(states.getByText('Recognising…')).toBeVisible({ timeout: 30_000 });
       await page.screenshot({ path: `${process.env.SHOTS}/recognising-${width}.png`, fullPage: true });
-      await expect(states.getByText('Now say the mobile number')).toBeVisible();
+      await expect(states.getByText('Now tell us your mobile number')).toBeVisible();
       await page.screenshot({ path: `${process.env.SHOTS}/kept-name-${width}.png`, fullPage: true });
       expect(await page.getByRole('button', { name: 'Stop' }).boundingBox()).toEqual(rest);
       answers.push({
@@ -489,7 +489,7 @@ test.describe('with speech-to-text', () => {
       await expect(page.getByText(/kept here/)).toHaveCount(0, { timeout: 30_000 });
       answers.push({ name: null, phone: null, check: true, heard: 'Come this way' });
       await mic.click();
-      await expect(page.getByText(/No name or number was heard/)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/We didn’t catch a name or number/)).toBeVisible({ timeout: 30_000 });
       await shot(page, `no-number-${width}`);
 
       await page.getByRole('button', { name: 'Type instead' }).click();
@@ -514,7 +514,11 @@ test.describe('without speech-to-text', () => {
     await signUp(page, 'Quiet');
     await page.goto('/leads/new');
     await expect(page.getByText('Voice is not available right now, please type.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Say the name and number' })).toHaveCount(0);
+    // The microphone stays; typing is offered, not opened by itself
+    await expect(page.getByRole('button', { name: 'Tell us your name and number' })).toBeVisible();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await shot(page, 'quick-lead-no-voice');
+    await page.getByRole('button', { name: 'Type instead' }).click();
     await page.getByRole('textbox', { name: 'Name' }).fill('Nilesh');
     // Closing with something typed asks first; Keep editing keeps it
     await page.getByRole('button', { name: 'Close quick lead' }).click();
@@ -527,20 +531,16 @@ test.describe('without speech-to-text', () => {
     await page.getByRole('textbox', { name: 'Mobile number' }).fill('9824098240');
     await page.getByRole('button', { name: 'Save lead' }).click();
     await expect(page.getByText('Saved successfully', { exact: true })).toBeVisible();
-    await shot(page, 'quick-lead-no-voice');
+    await shot(page, 'quick-lead-no-voice-saved');
     // Saved, nothing left: × (Esc is the same) shows the microphone at once, on the same page
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/leads\/new$/);
-    const mic = page.getByRole('button', { name: 'Say the name and number' });
+    const mic = page.getByRole('button', { name: 'Tell us your name and number' });
     await expect(mic).toBeVisible();
-    await expect(page.getByText('Tap and say the name and mobile number')).toBeVisible();
+    await expect(page.getByText('Voice is not available right now, please type.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Type instead' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close quick lead' })).toHaveCount(0);
     await shot(page, 'quick-lead-closed-to-mic');
-    // Voice is still not available: tapping the microphone says so, and shows the typed form
-    await mic.click();
-    await expect(page.getByText('Voice is not available right now, please type.')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Name' })).toBeVisible();
   });
 
   test('the Quick lead link works without signing in; administrators see what it saved', async ({
@@ -562,10 +562,11 @@ test.describe('without speech-to-text', () => {
     const problems: string[] = [];
     visitor.on('pageerror', (e) => problems.push(e.message));
     await visitor.goto(url);
-    await expect(visitor.getByRole('heading', { level: 1, name: 'Get a Call Back' })).toBeVisible();
+    await expect(visitor.getByRole('heading', { level: 1, name: 'We’re Just a Call Away' })).toBeVisible();
     await expect(visitor.getByText('Linked Org')).toBeVisible();
     await expect(visitor.getByRole('link')).toHaveCount(0);
     await expect(visitor.getByRole('button', { name: 'Account' })).toHaveCount(0);
+    await visitor.getByRole('button', { name: 'Type instead' }).click();
     await visitor.getByRole('textbox', { name: 'Name' }).fill('Hetal Shah');
     await visitor.getByRole('textbox', { name: 'Mobile number' }).fill('9898012345');
     await visitor.getByRole('button', { name: 'Save lead' }).click();
@@ -579,7 +580,7 @@ test.describe('without speech-to-text', () => {
     expect(remembered).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
     expect(await visitor.evaluate(() => document.cookie)).not.toContain('kenyx_ql');
     await visitor.goto('/leads/new');
-    await expect(visitor.getByRole('heading', { level: 1, name: 'Get a Call Back' })).toBeVisible();
+    await expect(visitor.getByRole('heading', { level: 1, name: 'We’re Just a Call Away' })).toBeVisible();
     await expect(visitor).toHaveURL(/\/leads\/new$/);
     await expect(visitor.getByText('Linked Org')).toBeVisible();
     await expect(visitor.getByRole('link')).toHaveCount(0);
@@ -592,6 +593,7 @@ test.describe('without speech-to-text', () => {
       }
     }
     // After a save: "Saved successfully" in the card, for a few seconds, and the lead in this device's list
+    // (the typed form comes back with the tab)
     for (const [width, who, number] of [
       [390, 'Device Patel', '9898054321'],
       [1440, 'Device Shah', '9898054322'],
@@ -656,7 +658,7 @@ test.describe('without speech-to-text', () => {
     // The remembered device stops too: /leads/new asks to sign in, and the cookie is gone
     await visitor.goto('/leads/new');
     await expect(visitor.getByRole('heading', { name: /Sign in/ })).toBeVisible();
-    await expect(visitor.getByRole('heading', { name: 'Get a Call Back' })).toHaveCount(0);
+    await expect(visitor.getByRole('heading', { name: 'We’re Just a Call Away' })).toHaveCount(0);
     expect((await guest.cookies()).find((c) => c.name === 'kenyx_ql')).toBeUndefined();
     await guest.close();
   });

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, Mic, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useT } from '../i18n/index.ts';
 import { api, errorText } from '../lib/api.ts';
 
 import { duration } from '../lib/labels.ts';
@@ -85,6 +86,7 @@ export function RecorderPanel({
   /** Beside the microphone key, e.g. sending typed text */
   extra?: ReactNode;
 }) {
+  const t = useT();
   const state = useRecorder();
   const features = useQuery({ queryKey: ['features'], queryFn: api.features });
   const [preparing, setPreparing] = useState(false);
@@ -119,71 +121,57 @@ export function RecorderPanel({
   };
 
   const label = recording
-    ? 'Stop Recording'
+    ? t.recorder.stop
     : asking
-      ? 'Waiting for the microphone…'
+      ? t.recorder.waiting
       : working
-        ? 'Processing Audio…'
+        ? t.recorder.processing
         : again
-          ? 'Record more'
-          : 'Start Recording';
+          ? t.recorder.more
+          : t.recorder.start;
 
   return (
-    <section className={again ? 'recorder again' : 'box recorder'} aria-label="Recording">
+    <section className={again ? 'recorder again' : 'box recorder'} aria-label={t.recorder.label}>
       {children}
-      {otherMeeting && <Notice kind="warn">Another meeting is still recording or uploading.</Notice>}
-      {problem !== null && <Notice kind="error">{errorText(problem)}</Notice>}
-      {status === 'MICROPHONE_PERMISSION_DENIED' && (
-        <Notice kind="error">
-          The browser blocked the microphone. Click the icon beside the address bar, allow the microphone,
-          then start again.
-        </Notice>
-      )}
-      {status === 'MICROPHONE_UNAVAILABLE' && (
-        <Notice kind="error">
-          No usable microphone was found. Check that it is connected and no other app is using it, then start
-          again.
-        </Notice>
-      )}
-      {status === 'RECORDING_FAILED' && <Notice kind="warn">{errorText(state.error)}</Notice>}
-      {mine && state.microphoneLost && (
-        <Notice kind="warn">The microphone was disconnected. Everything up to that moment is kept.</Notice>
-      )}
+      {otherMeeting && <Notice kind="warn">{t.recorder.other}</Notice>}
+      {problem !== null && <Notice kind="error">{errorText(problem, t)}</Notice>}
+      {status === 'MICROPHONE_PERMISSION_DENIED' && <Notice kind="error">{t.recorder.blocked}</Notice>}
+      {status === 'MICROPHONE_UNAVAILABLE' && <Notice kind="error">{t.recorder.unavailable}</Notice>}
+      {status === 'RECORDING_FAILED' && <Notice kind="warn">{errorText(state.error, t)}</Notice>}
+      {mine && state.microphoneLost && <Notice kind="warn">{t.recorder.disconnected}</Notice>}
       {mine && state.uploadTrouble && status !== 'AUDIO_UPLOAD_FAILED' && (
-        <Notice kind="warn">
-          {`Connection problem: ${state.waitingParts} audio parts are waiting and will be sent again. Keep this page open.`}
-        </Notice>
+        <Notice kind="warn">{t.recorder.waitingParts(state.waitingParts)}</Notice>
       )}
       {status === 'AUDIO_UPLOAD_FAILED' && (
         <Notice
           kind="warn"
           action={
             <div className="actions">
-              <button onClick={() => void recorder.finish()}>Try again</button>
+              <button onClick={() => void recorder.finish()}>{t.common.tryAgain}</button>
               {state.missingParts > 0 && (
-                <button onClick={() => void recorder.finish(true)}>Continue without the missing audio</button>
+                <button onClick={() => void recorder.finish(true)}>{t.recorder.withoutMissing}</button>
               )}
-              {state.missingParts === 0 && <button onClick={() => recorder.discard()}>Start over</button>}
+              {state.missingParts === 0 && (
+                <button onClick={() => recorder.discard()}>{t.recorder.startOver}</button>
+              )}
             </div>
           }
         >
-          {errorText(state.error)}{' '}
-          {state.missingParts > 0 &&
-            `${state.missingParts} audio parts (about ${state.missingParts * 5} seconds) exist only in this browser tab.`}
+          {errorText(state.error, t)} {state.missingParts > 0 && t.recorder.missingParts(state.missingParts)}
         </Notice>
       )}
       {recording && discarding && (
         <div
           className="confirm-line"
           role="alertdialog"
-          aria-label="Discard this recording?"
+          aria-label={t.recorder.discardAsk}
           onKeyDown={(e) => {
             if (e.key !== 'Escape') return;
             e.preventDefault();
             setDiscarding(false);
           }}
         >
-          <p>Discard this recording?</p>
+          <p>{t.recorder.discardAsk}</p>
           <button
             className="danger"
             onClick={() => {
@@ -197,10 +185,10 @@ export function RecorderPanel({
               );
             }}
           >
-            Discard
+            {t.common.discard}
           </button>
           <button autoFocus onClick={() => setDiscarding(false)}>
-            Keep recording
+            {t.recorder.keep}
           </button>
         </div>
       )}
@@ -208,29 +196,29 @@ export function RecorderPanel({
         {recording ? (
           <p className="recording">
             <span className="live-dot" />
-            <span className="sr">Recording…</span>
+            <span className="sr">{t.recorder.recording}</span>
             <Elapsed since={state.startedAt!} />
             <Sound />
             {/* Over the sound display, in its place: nothing moves */}
             <span className="sound-hint" role="status">
-              {state.noisy && 'Noisy here. Hold the phone closer.'}
+              {state.noisy && t.recorder.noisy}
             </span>
           </p>
         ) : (
           <p className="terms" id="terms">
             {working
               ? label
-              : 'By starting, you confirm everyone here agrees to be recorded.' +
+              : t.recorder.consent +
                 (limits
-                  ? ` Audio is deleted after ${limits.recordingRetentionDays} days, the transcript after ${limits.transcriptRetentionDays} days.`
+                  ? ` ${t.recorder.kept(limits.recordingRetentionDays, limits.transcriptRetentionDays)}`
                   : '')}
           </p>
         )}
         {recording && (
           <button
             className="mic cancel"
-            aria-label="Cancel recording"
-            title="Cancel recording"
+            aria-label={t.recorder.cancel}
+            title={t.recorder.cancel}
             aria-expanded={discarding}
             onClick={() => setDiscarding(true)}
           >

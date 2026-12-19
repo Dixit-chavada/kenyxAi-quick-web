@@ -8,3 +8,4 @@ export * from './live.ts';
 export * from './demo.ts';
 export * from './leads.ts';
 export * from './ai-accounts.ts';
+export * from './products.ts';

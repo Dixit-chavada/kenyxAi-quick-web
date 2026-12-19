@@ -186,6 +186,19 @@ export const transcripts = pgTable(
   (t) => [uniqueIndex().on(t.meetingSessionId, t.version)],
 );
 
+/** `by`: who put it right; null when two readings of the recording agreed */
+export interface Correction {
+  from: string;
+  to: string;
+  by: string | null;
+  /** The whole part as a person wrote it anew (then `from` and `to` are empty) */
+  text?: string;
+  /** Details the same person typed at that time: they win over what is read from the text */
+  fields?: string[];
+  /** The details were read from the text with this correction */
+  read?: boolean;
+}
+
 export const ownerSections = pgTable(
   'owner_sections',
   {
@@ -206,6 +219,8 @@ export const ownerSections = pgTable(
     /** Persisted AI result, so a retry never pays for or repeats the extraction. */
     extraction: json<OwnerExtraction>(),
     uncertainStatements: json<{ quote: string; reason: string }[]>().notNull().default([]),
+    /** Words put right after submission; the submitted transcript itself never changes (pipeline/corrections.ts) */
+    corrections: json<Correction[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

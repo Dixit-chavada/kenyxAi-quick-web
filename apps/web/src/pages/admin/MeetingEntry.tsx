@@ -12,6 +12,7 @@ import { Confirm, Failure, Field, Notice, Part, Spinner, useAction } from '../..
 import { api } from '../../lib/api.ts';
 import { useDraft } from '../../lib/draft.ts';
 import { dateTime, sessionLabel, STAGES, type Tone } from '../../lib/labels.ts';
+import { en } from '../../i18n/en.ts';
 import { askAgain, runOf, stepOf, WORKING } from '../../lib/run.ts';
 import { ownerName, tasksOf, useOutcome, type Task } from '../../lib/run.ts';
 import { useUser } from '../../lib/session.ts';
@@ -88,6 +89,17 @@ function Entry({ session: s }: { session: SessionDto }) {
           {c}
         </Notice>
       ))}
+      {!running && results.data?.cards.some((c) => c.unclear?.length) && (
+        <Notice
+          action={
+            <Link className="button" to={`/meetings/${s.id}`}>
+              Check what we heard
+            </Link>
+          }
+        >
+          Some parts of the recording were not clear.
+        </Notice>
+      )}
       <Failure error={job.error ?? results.error} />
       {s.status === 'TRANSCRIPTION_FAILED' && <Recover session={s} />}
       {job.data?.canRetry && <RetryJob id={job.data.id} />}
@@ -237,7 +249,7 @@ function Owner({ task }: { task: Task }) {
       <header>
         <Mark tone={tone} />
         <div>
-          <h3>{ownerName(task)}</h3>
+          <h3>{ownerName(task, en)}</h3>
           <p className={`task-now ${tone}`}>
             {item?.stage && item.status !== 'SKIPPED' ? `${text}: ${STAGES[item.stage]}` : text}
           </p>

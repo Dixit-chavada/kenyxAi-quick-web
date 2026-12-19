@@ -35,7 +35,7 @@ afterEach(() => {
 
 it('offers to create the website once there is enough text', async () => {
   open();
-  expect(field().getAttribute('placeholder')).toBe('Tell us about your business, or press the microphone');
+  expect(field().getAttribute('placeholder')).toBe('What’s your business all about? Type or tap the mic.');
   await userEvent.type(field(), 'We fix laptops');
   expect(screen.queryByRole('button', { name: 'Create website' })).toBeNull();
   expect(screen.queryByText(/We could not start/)).toBeNull();

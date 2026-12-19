@@ -42,7 +42,7 @@ the recording equally loud. Therefore:
   writes Gujarati as Hindi or English. A piece replaces its live text only when it is about as long and has
   every "Next Business Owner". A mobile number that lacks a digit is taken from the live text, which
   heard the same sound. Whenever the two hearings of an owner's contact number differ (that one, or two whole
-  but different numbers), it gets the flag `CHECK_HEARD_NUMBER`, "The number was heard differently twice.
+  but different numbers) and reading it again does not settle it, it gets the flag `CHECK_HEARD_NUMBER`, "The number was heard differently twice.
   Please check it.", which blocks approval until a person confirms it. The transcript review says it too. A
   number heard the same both times is not marked, nor one that a person typed.
 - **Then Claude marks the lines of people nearby** (`nearby-v1`), a person's lines always together. Clear ones
@@ -66,10 +66,47 @@ the recording equally loud. Therefore:
   mobile number in the same section is flagged (`CHECK_CONTACT`). Flags block approval until a person
   confirms; the draft website is made meanwhile.
 
+## What was not heard clearly
+
+Record, transcribe, understand, read unclear places again, ask a person, then make the website
+(`pipeline/unclear.ts`).
+
+- **Found** beside the extraction (`unclear-v1`, no added delay): the owner's name, number, business name, what
+  they do, or a statement that makes no sense or differs strongly from the live text. At most a few per
+  owner; ordinary small errors are not listed. A number that was heard differently twice, or is incomplete,
+  is found by code.
+- **Read again** once, within 75 seconds: the whole turn, and only the place, slowed down. A reading counts
+  when the live text (another model) and a new reading agree and nothing else has as many votes, or when all
+  three readings of the recording's model agree. That model repeats its own mishearing, so two of it are not
+  enough. Numbers are compared by code; two different whole numbers are never settled, none is completed, and
+  one that belongs to somebody else is never put in the owner's place. Anything else, a failure too, is asked.
+- **Asked** in the popup "Please check what we heard", on the meeting screen: the heard text to correct, what else
+  was heard, and only that part of the audio (`GET /api/recordings/:id/clip`), without it once the audio is gone.
+  It stays open to the team from the meeting's row and the admin meeting page.
+- **Held**: only an owner with a doubtful name, number, business name or trade waits (`flags[].ask.hold`); the
+  other owners and clear interviews go on by themselves. "Save and continue" or "Leave as heard" makes the
+  website. Left as heard, the warning stays and blocks approval.
+- **Corrections** never rewrite the submitted transcript, which the database protects. They are kept beside it, on
+  the owner's part (`owner_sections.corrections`, with who made them), and applied wherever the text is read and
+  in a later version. Names and numbers change only their field. After a corrected statement the details are read
+  once more (`pipeline/details.ts`), except those a person typed. A value a person confirmed is not asked again.
+
+Correcting the text on the results screen (`services/rewrite.ts`, `POST /api/businesses/:id/rewrite`,
+`components/EditText.tsx`): one button per business opens this owner's text and the details found in it.
+
+- Only what was changed is sent. The new text is one more entry in `owner_sections.corrections` (`text`,
+  with the details typed at the same time in `fields`), saved in one transaction with the WEBSITE job.
+- The job reads the details again from that text (`refreshDetails`). A detail typed by a person wins, unless
+  its words are gone from the text; a name changes only when another one stands there now.
+- The number is compared by code (`numberNow`): the one new number in place of the known one is taken, an
+  incomplete one is refused, anything else leaves the known number.
+- It is the same business and website with a new version. The current version, what is published and links
+  already sent (each is for one version) stay. After a failure the edit is kept and the card offers a new try.
+
 ## Products the owner did not name
 
 Owners rarely name every product. When the facts name fewer than ten real products, the content
-prompt (`content-v12`) fills the catalog with typical products of the trade, up to twelve items in
+prompt (`content-v15`) fills the catalog with typical products of the trade, ten to twelve items in
 all, each marked `suggested` and listed for the reviewer. Code enforces it: the owner's products
 first, at most 11 suggested products per website (services keep their limit of 8), none when the
 owner named ten or more, no `details` (pack sizes, prices) on a suggested product, never "our" or
@@ -78,10 +115,26 @@ jewellery" (`isProductGroup`) is never a product card, contact-card chip or foot
 be a category. On the site, a catalog with suggested products says "Ask us which of these are
 available.", and their WhatsApp and call actions ask whether the product is available.
 
+The minimum is enforced (`pipeline/offers.ts`). `offerRule` tells from the facts whether a business
+sells or makes goods (at least 10 different products) or offers services (at least 6); when the facts
+do not tell, nothing is enforced. Too few is a problem for the one repair by the AI; whatever is then
+still missing is added in code from the list of the trade (`trade-products.ts`, `complete-offers.ts`),
+marked as suggested. The same step lists every product once ("Bolts" and "Nut bolts" are one,
+`packages/shared/src/products.ts`), adds products the facts name and the copy forgot, fills a short
+featured row and replaces a filler heading with real categories. An owner who said they sell only
+certain things (`saysOnly`, read from the facts and their quotes) gets no suggested products. When the
+trade is unknown and the list stays short, the operator gets a warning.
+
+Call-to-action bands and the footer read the whole list (`packages/site/src/offers.ts`) when a page is
+drawn, so older websites get it too: never fewer than three names, "What we offer" only over the
+owner's own, otherwise "Ask us about", and a button to the list. Product cards without a photo show the
+drawing of the product they name (`goods.tsx`), or a neutral box when none is sure.
+
 Product photos: once the copy is checked, each catalog product gets a 4:3 photo in one fixed studio
 style (`product-image-v1`, prompt written in code from the checked title, category and first
-sentence), up to `PRODUCT_IMAGE_MAX` (default 8) different products per website, in the order a
-visitor meets them; a product shown twice shares one photo. Only for trades that sell goods, never
+sentence), up to `PRODUCT_IMAGE_MAX` (default 16, a full catalog) different products per website, in the order a
+visitor meets them; a product shown twice shares one photo. Products of an older website
+that never got one are made with "Make the photos". Only for trades that sell goods, never
 for services firms or product ideas, and only with an image provider: without one nothing changes.
 A failed photo is a warning and leaves that card with its icon; picture cards are used when more than
 half of a catalog's products have a picture.
@@ -122,6 +175,12 @@ affected. The pages are static HTML with inline SVG charts and one stylesheet
 `/api/websites/:id/preview/app/:page`, `/sites/:slug/app/:page` and `/s/:token/app/:page`. The
 requirement document (problem, modules, roles, priorities, nice to have) is kept with the business
 and downloads as Markdown from the business page.
+
+The need is read again at every generation (`pipeline/software.ts`): from the corrected text after an edit, and
+from the stored reading for a business made before its text asked for software. A person's choice stays, except
+that a request newly written into the text comes after "website only". When a new demo fails, the one of the
+version before is kept; each version logs one line with the need and the outcome. On the results card
+`demoMissing` offers "Make demo software" (`POST /api/businesses/:id/make-demo`), which leaves the website as it is.
 
 ## Gujarati in, English out
 
@@ -232,3 +291,17 @@ on the server, the page connects only to its own origin, and usage is metered pe
 - No research, image or website-writing call happens before the transcript is final and submitted
   (by a person, or by the server when the review setting is off). Claude Haiku writes finished
   passages in English letters during recording; that is the only model call before then.
+
+## Languages of the client pages
+
+The start page, meetings, results, the call back page (Quick lead) and sign-in are in **English, Gujarati or Hindi**, chosen in
+the top bar (`components/LanguageMenu.tsx`) and kept on the device (`kenyx.language`); English is the default.
+
+- The texts are in `apps/web/src/i18n`: `en.ts` has every key, `gu.ts` and `hi.ts` are typed against it, so a
+  missing line fails the typecheck. Components read them with `useT()`; a change is drawn at once.
+- Errors of the server are translated by their **code** (`errors` in each file; `errorText` in `lib/api.ts`). A code
+  without a line says only that it did not work; English shows the server's own message. Notes the server stores
+  about a recording have no code, so the other languages only ask to check the text.
+- Always in English: the admin panel (`AlwaysEnglish` in `App.tsx`), generated websites, the WhatsApp message, and
+  what people said or typed. The choice never reaches speech recognition.
+- Fonts: Anek Latin, Gujarati and Devanagari, served from here; the browser loads a script only when it is shown.

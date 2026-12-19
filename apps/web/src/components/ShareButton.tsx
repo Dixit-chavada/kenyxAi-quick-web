@@ -10,7 +10,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link2 } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { api, ApiError } from '../lib/api.ts';
+import { useT, type Dictionary } from '../i18n/index.ts';
+import { api, ApiError, errorText } from '../lib/api.ts';
 import { shareMessage, whatsappUrl } from '../lib/whatsapp.ts';
 import { Mark } from './Mark.tsx';
 import { Field } from './ui.tsx';
@@ -30,8 +31,6 @@ function WhatsAppIcon({ color = '#25D366' }: { color?: string }) {
 const FRESH = 30_000;
 /** Numbers without a country code are read as Indian, like the server's default region. */
 const REGION = 'IN';
-const INVALID = 'Enter a valid mobile number, for example 98250 12345.';
-const FAILED = 'Could not create the link. Please try again.';
 /** Flags that say the contact number may be wrong. */
 const UNSURE_NUMBER = new Set(['CHECK_CONTACT', 'CHECK_HEARD_NUMBER']);
 /** Stand in for the links in the preview until they are made. */
@@ -61,6 +60,7 @@ export function ShareButton({
   compact?: boolean;
   copy?: boolean;
 }) {
+  const t = useT();
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -91,9 +91,9 @@ export function ShareButton({
         ref={button}
         type="button"
         className={compact ? 'quiet icon share-wa' : 'share-wa'}
-        aria-label="Send on WhatsApp"
+        aria-label={t.share.send}
         aria-haspopup="dialog"
-        title="Send on WhatsApp"
+        title={t.share.send}
         disabled={busy}
         onClick={() => {
           setFailed(false);
@@ -102,19 +102,19 @@ export function ShareButton({
         }}
       >
         {busy ? <Mark tone="busy" /> : <WhatsAppIcon />}
-        {!compact && <span>Send on WhatsApp</span>}
+        {!compact && <span>{t.share.send}</span>}
       </button>
       {copy && (
         <button
           type="button"
           className={compact ? 'quiet icon' : 'quiet'}
-          aria-label={copied === 'yes' ? 'Link copied' : 'Copy link'}
-          title="Copy link"
+          aria-label={copied === 'yes' ? t.share.copied : t.share.copy}
+          title={t.share.copy}
           disabled={busy}
           onClick={() => void copyLink()}
         >
           <Link2 size={18} aria-hidden />
-          {!compact && <span>{copied === 'yes' ? 'Link copied' : 'Copy link'}</span>}
+          {!compact && <span>{copied === 'yes' ? t.share.copied : t.share.copy}</span>}
         </button>
       )}
       {open && (
@@ -130,7 +130,7 @@ export function ShareButton({
       )}
       {copied === 'yes' && compact && (
         <span className="sr" role="status">
-          Link copied
+          {t.share.copied}
         </span>
       )}
       {copied && copied !== 'yes' && (
@@ -138,19 +138,19 @@ export function ShareButton({
           className="share-url"
           readOnly
           value={copied}
-          aria-label="Link"
+          aria-label={t.share.link}
           onFocus={(e) => e.target.select()}
         />
       )}
       {failed && (
         <span className="lost" role="alert">
-          {FAILED}
+          {t.share.failed}
         </span>
       )}
       {/* The browser kept the new tab from opening: the same link, to open by hand */}
       {blocked && (
         <a className="button" href={blocked} target="_blank" rel="noopener noreferrer">
-          Open WhatsApp
+          {t.share.openWhatsApp}
         </a>
       )}
     </span>
@@ -169,6 +169,7 @@ function SendPanel({
   onClose: () => void;
   onBlocked: (url: string) => void;
 }) {
+  const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
   const site = useQuery({
     queryKey: ['website', websiteId],
@@ -209,12 +210,10 @@ function SendPanel({
         }
       }}
     >
-      <h2 id={`${websiteId}-share-title`}>
-        {site.data?.demo ? 'Send website and demo software on WhatsApp' : 'Send website on WhatsApp'}
-      </h2>
+      <h2 id={`${websiteId}-share-title`}>{site.data?.demo ? t.share.titleDemo : t.share.title}</h2>
       {loading ? (
         <p className="spinner" role="status">
-          <Mark tone="busy" /> Loading…
+          <Mark tone="busy" /> {t.common.loading}
         </p>
       ) : site.data ? (
         <SendForm
@@ -227,10 +226,10 @@ function SendPanel({
       ) : (
         <>
           <p className="lost" role="alert">
-            {FAILED}
+            {t.share.failed}
           </p>
           <button type="button" onClick={onClose}>
-            Cancel
+            {t.common.cancel}
           </button>
         </>
       )}
@@ -238,14 +237,15 @@ function SendPanel({
   );
 }
 
-const SEND_FAILED = 'Could not send on WhatsApp. Please try again, or open WhatsApp instead.';
-
-function statusText(m: WhatsAppMessageDto): string {
-  if (m.status === 'failed') return m.errorMessage ?? SEND_FAILED;
-  if (m.status === 'read') return 'Read ✓✓';
-  if (m.status === 'delivered') return 'Delivered ✓✓';
-  if (m.status === 'queued') return 'Sending…';
-  return 'Sent ✓';
+function statusText(m: WhatsAppMessageDto, t: Dictionary): string {
+  if (m.status === 'failed') {
+    const known = t.errors as Partial<Record<string, string>> | null;
+    return (known ? known[m.errorCode ?? ''] : m.errorMessage) ?? t.share.sendFailed;
+  }
+  if (m.status === 'read') return t.share.read;
+  if (m.status === 'delivered') return t.share.delivered;
+  if (m.status === 'queued') return t.share.sending;
+  return t.share.sent;
 }
 
 function SendForm({
@@ -262,6 +262,7 @@ function SendForm({
   onClose: () => void;
   onBlocked: (url: string) => void;
 }) {
+  const t = useT();
   const queries = useQueryClient();
   const flagged = !!business?.flags.some((f) => UNSURE_NUMBER.has(f.code));
   const savedName = business?.ownerName ?? '';
@@ -284,7 +285,7 @@ function SendForm({
   const businessName = site.businessName ?? business?.name ?? null;
   const published = site.publishedVersion !== null && site.publicUrl;
   const [sent, setSent] = useState<WhatsAppMessageDto | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ error: unknown } | null>(null);
   // Delivery receipts, while the panel is open, when the server receives them
   const receipt = useQuery({
     queryKey: ['whatsapp-message', sent?.id],
@@ -342,7 +343,7 @@ function SendForm({
           setSent(await api.sendWhatsApp(site.id, { to: phone, ownerName: name.trim() || null }));
           if (business) void queries.invalidateQueries({ queryKey: ['business-whatsapp', business.id] });
         } catch (err) {
-          setRefused(err instanceof ApiError && err.code.startsWith('WHATSAPP_') ? err.message : SEND_FAILED);
+          setRefused({ error: err });
         }
         setBusy(false);
       })();
@@ -378,11 +379,11 @@ function SendForm({
 
   return (
     <form className="share-form" onSubmit={send} noValidate>
-      <Field label="Owner name">
+      <Field label={t.share.owner}>
         <input value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
       </Field>
       <label className="field">
-        <span>Mobile number</span>
+        <span>{t.share.number}</span>
         <input
           type="tel"
           inputMode="tel"
@@ -400,34 +401,34 @@ function SendForm({
       </label>
       {flagged && (
         <small id={noteId} className="share-note">
-          Number not confirmed
+          {t.share.unsure}
         </small>
       )}
       {invalid && (
         <p className="lost" role="alert">
-          {INVALID}
+          {t.share.invalid}
         </p>
       )}
-      <Field label="Company name">
+      <Field label={t.share.company}>
         <input value={businessName ?? ''} readOnly />
       </Field>
       <div className="share-preview">
-        <span>Message</span>
-        <p aria-label="Message">{preview}</p>
+        <span>{t.share.message}</span>
+        <p aria-label={t.share.message}>{preview}</p>
       </div>
-      {direct && !sent && (
-        <p className="muted small">
-          Sent from {direct.senderDisplay ?? 'your WhatsApp Business number'} with the approved message.
-        </p>
-      )}
+      {direct && !sent && <p className="muted small">{t.share.from(direct.senderDisplay ?? null)}</p>}
       {failed && (
         <p className="lost" role="alert">
-          {FAILED}
+          {t.share.failed}
         </p>
       )}
       {refused && (
         <div className="share-refused" role="alert">
-          <p className="lost">{refused}</p>
+          <p className="lost">
+            {refused.error instanceof ApiError && refused.error.code.startsWith('WHATSAPP_')
+              ? errorText(refused.error, t)
+              : t.share.sendFailed}
+          </p>
           <button
             type="button"
             onClick={() => {
@@ -435,17 +436,17 @@ function SendForm({
               if (phone) openWhatsApp(phone, false);
             }}
           >
-            <WhatsAppIcon /> Open in WhatsApp instead
+            <WhatsAppIcon /> {t.share.instead}
           </button>
         </div>
       )}
       {status ? (
         <div className="actions">
           <p className={status.status === 'failed' ? 'lost' : 'share-sent'} role="status">
-            {statusText(status)}
+            {statusText(status, t)}
           </p>
           <button type="button" className="quiet" onClick={onClose}>
-            Close
+            {t.common.close}
           </button>
         </div>
       ) : (
@@ -458,10 +459,10 @@ function SendForm({
             ref={sendField}
           >
             {busy ? <Mark tone="busy" /> : <WhatsAppIcon color="currentColor" />}
-            Send on WhatsApp
+            {t.share.send}
           </button>
           <button type="button" className="quiet" disabled={busy} onClick={onClose}>
-            Cancel
+            {t.common.cancel}
           </button>
         </div>
       )}

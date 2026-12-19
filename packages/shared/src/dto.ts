@@ -1,5 +1,12 @@
 import type { SoftwareInfo } from './demo.ts';
-import type { BusinessStage, NameSuggestion, BusinessData, MissingDetail, ReviewFlag } from './extraction.ts';
+import type {
+  BusinessStage,
+  NameSuggestion,
+  BusinessData,
+  MissingDetail,
+  ReviewFlag,
+  UnclearPart,
+} from './extraction.ts';
 import type { OwnerSection } from './segmentation.ts';
 import type {
   ItemStatus,
@@ -57,6 +64,8 @@ export interface MeetingBusiness {
   mobile?: string | null;
   /** The number was heard incompletely or may be misheard: someone should check it */
   mobileUnsure?: boolean;
+  /** The website waits until a person has checked what was not heard clearly */
+  held?: boolean;
 }
 /** Why a meeting failed or partly failed, in plain words, and what the team can do. */
 export interface MeetingFailure {
@@ -253,6 +262,23 @@ export interface ResultCard {
   heard?: string;
   /** A website is being made for this business right now (after details were added). */
   generating?: boolean;
+  /**
+   * Parts of the recording that were not understood, asked of the person who ran the meeting. `clip`
+   * is null when the audio is gone. Left out when there are none.
+   */
+  unclear?: UnclearPart[];
+  /** The first website waits until the parts above are corrected or left as heard. */
+  held?: boolean;
+  /** Nothing is missing and nothing runs, yet there is no website: it can be started by hand. */
+  canMake?: boolean;
+  /** The last try at a new version failed; the website before it is still there. */
+  updateFailed?: boolean;
+  /** The owner needs demo software as well: both are made. */
+  withSoftware?: boolean;
+  /** Only the demo software is being made right now. */
+  demoMaking?: boolean;
+  /** It is needed, but this website has none yet, or making it failed. */
+  demoMissing?: 'new' | 'failed';
 }
 export interface ResultsDto {
   sessionId: string;
@@ -342,9 +368,10 @@ export interface WebsiteDto extends WebsiteSummary {
   activeJobId: string | null;
   /**
    * Photos of the version shown that could not be made (the website draws art in their place), why,
-   * and what to do; null when every photo was made. Optional: older clients ignore it.
+   * and what to do; null when every photo was made. `missing` counts products that never got one.
+   * Optional: older clients ignore it.
    */
-  photos?: { failed: number; reason: string; action: string | null } | null;
+  photos?: { failed: number; missing?: number; reason: string; action: string | null } | null;
   /** The owner's contact number in E.164, for sending them the website; null when unknown or not yet confirmed */
   ownerPhone?: string | null;
 }
