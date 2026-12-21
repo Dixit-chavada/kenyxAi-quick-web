@@ -14,6 +14,8 @@ export interface Pending {
   phone: string;
   /** Heard with a doubt: the team should check it */
   check: boolean;
+  /** Written on the card */
+  note?: string;
 }
 interface Item extends Pending {
   /** Not sent yet: what is being said right now may correct it */
@@ -35,6 +37,14 @@ export interface QueueView {
 const AGAIN = [2, 4, 8, 15, 30, 60];
 /** An answer that takes longer is no answer: the connection is gone */
 const ANSWER_MS = 25_000;
+
+const only = ({ noteId, name, phone, check, note }: Pending): Pending => ({
+  noteId,
+  name,
+  phone,
+  check,
+  ...(note && { note }),
+});
 
 export class SaveQueue<R> {
   private items: Item[] = [];
@@ -95,11 +105,8 @@ export class SaveQueue<R> {
     this.changed();
   }
 
-  private item = ({ noteId, name, phone, check }: Pending, waits: boolean): Item => ({
-    noteId,
-    name,
-    phone,
-    check,
+  private item = (p: Pending, waits: boolean): Item => ({
+    ...only(p),
     waits,
     tries: 0,
     at: 0,
@@ -112,10 +119,7 @@ export class SaveQueue<R> {
 
   private changed(trouble = this.view.trouble) {
     if (this.items.length) {
-      writeDraft(
-        this.key,
-        this.items.map(({ noteId, name, phone, check }) => ({ noteId, name, phone, check })),
-      );
+      writeDraft(this.key, this.items.map(only));
     } else clearDraft(this.key);
     const waiting = this.items.filter((i) => i.tries > 0).length;
     const next = { waiting, trouble: waiting ? trouble : null };
@@ -130,9 +134,8 @@ export class SaveQueue<R> {
     for (;;) {
       const item = this.items.find((i) => !i.waits && i.at <= Date.now());
       if (!item || !this.send) break;
-      const { noteId, name, phone, check } = item;
       try {
-        const r = await answered(this.send({ noteId, name, phone, check }), ANSWER_MS);
+        const r = await answered(this.send(only(item)), ANSWER_MS);
         this.items = this.items.filter((i) => i !== item);
         this.changed();
         this.saved?.(r, item);

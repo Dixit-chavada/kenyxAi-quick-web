@@ -114,7 +114,7 @@ function Settings() {
       title="Settings"
       text={
         on
-          ? 'After Stop, the transcript waits for a person to check it and press “Submit & Generate Websites”.'
+          ? 'After Stop, the text opens in a popup. It can be corrected there, and the website is made from the latest text when “Generate website” is pressed.'
           : 'After Stop, the websites are made right away. A meeting waits for a person only when something needed is missing.'
       }
     >
@@ -131,7 +131,7 @@ function Settings() {
               change.mutate(e.target.checked);
             }}
           />
-          <span>Check the transcript before websites are made</span>
+          <span>Show the text in a popup before the website is made</span>
         </label>
       )}
     </Part>

@@ -1,4 +1,4 @@
-import { phoneLabel, type LeadDto, type LeadStatus } from '@kenyx/shared';
+import { LEAD_LIMITS, phoneLabel, type LeadDto, type LeadStatus } from '@kenyx/shared';
 import { useQuery } from '@tanstack/react-query';
 import {
   CalendarDays,
@@ -12,15 +12,17 @@ import {
   Mic,
   MessageCircle,
   Pause,
+  Pencil,
   Phone,
   PhoneCall,
   Play,
   Search,
+  StickyNote,
   Trash2,
   UserPlus,
   Users,
 } from 'lucide-react';
-import { useDeferredValue, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mark } from '../../components/Mark.tsx';
 import { PageHeader } from '../../components/PageHeader.tsx';
@@ -112,7 +114,7 @@ export function Leads() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name or number"
+            placeholder="Search by name, number or note"
             aria-label="Search leads"
           />
         </div>
@@ -204,6 +206,80 @@ function Listen({ lead: l, who }: { lead: LeadDto; who: string }) {
   );
 }
 
+/** What somebody wrote about the lead; written, changed or cleared (left blank) in the row. */
+function LeadNote({ lead: l, who }: { lead: LeadDto; who: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  /** Closed again: the cursor goes back to the button it was opened with */
+  const closed = useRef(false);
+  const save = useAction(
+    () => api.updateLead(l.id, { note: (text ?? '').trim() }),
+    () => close(),
+  );
+  const close = () => {
+    closed.current = true;
+    setText(null);
+    save.reset();
+  };
+  useEffect(() => {
+    if (text === null && closed.current) button.current?.focus();
+    closed.current = false;
+  }, [text]);
+  if (text === null) {
+    return (
+      <span className="lead-note">
+        {l.note && (
+          <span className="lead-note-text">
+            <StickyNote size={16} aria-hidden /> <span>{l.note}</span>
+          </span>
+        )}
+        <button
+          ref={button}
+          type="button"
+          className="link"
+          onClick={() => setText(l.note ?? '')}
+          aria-label={`${l.note ? 'Edit' : 'Add'} note for ${who}`}
+        >
+          {l.note ? <Pencil size={14} aria-hidden /> : <StickyNote size={14} aria-hidden />}{' '}
+          {l.note ? 'Edit note' : 'Add note'}
+        </button>
+      </span>
+    );
+  }
+  return (
+    <form
+      className="lead-note-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !save.isPending) close();
+      }}
+    >
+      <textarea
+        rows={3}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={LEAD_LIMITS.noteTotal}
+        aria-label={`Note for ${who}`}
+        placeholder="Anything to remember?"
+        readOnly={save.isPending}
+        autoFocus
+      />
+      <span className="actions">
+        <button type="submit" className="primary" disabled={save.isPending}>
+          {save.isPending ? 'Saving…' : 'Save note'}
+        </button>
+        <button type="button" onClick={close} disabled={save.isPending}>
+          Cancel
+        </button>
+      </span>
+      <Failure error={save.error} />
+    </form>
+  );
+}
+
 function LeadRow({ lead: l }: { lead: LeadDto }) {
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
@@ -257,6 +333,7 @@ function LeadRow({ lead: l }: { lead: LeadDto }) {
             )}
           </span>
         )}
+        <LeadNote lead={l} who={l.name || number || 'this lead'} />
         <Failure error={contacted.error ?? interview.error ?? null} />
       </span>
       <span className="lead-actions">

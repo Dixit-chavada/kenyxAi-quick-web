@@ -43,8 +43,9 @@ test('shows text growing in the editor while recording, before Stop', async ({ p
   expect(during.match(/\[checked\]/g)).toHaveLength(1);
 
   await page.getByRole('button', { name: 'Stop Recording' }).click();
-  await expect(page.getByRole('heading', { name: 'Review the transcript' })).toBeVisible({ timeout: 30_000 });
-  const review = page.getByLabel(/transcript text, editable/).first();
+  const dialog = page.getByRole('dialog', { name: 'Check your text' });
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  const review = dialog.getByRole('textbox').first();
   await expect(review).toHaveValue(/Hello everyone\./);
   await expect(review).toHaveValue(/\[checked\]/);
   // Nothing was generated without an explicit submission.

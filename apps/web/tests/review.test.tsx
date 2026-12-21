@@ -16,7 +16,7 @@ const open = async () => {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <UserContext value={me}>
-        <MemoryRouter initialEntries={['/meetings/m1']}>
+        <MemoryRouter initialEntries={['/meetings/m1?review=full']}>
           <Routes>
             <Route path="/meetings/:id" element={<MeetingPage />} />
           </Routes>

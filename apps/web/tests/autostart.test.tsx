@@ -24,6 +24,13 @@ const open = () =>
   );
 
 beforeEach(() => {
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   server = {
     id: 'm1',
     title: 'Meeting',
@@ -67,10 +74,11 @@ it('goes on to the websites by itself when no check is wanted', async () => {
   expect(screen.queryByRole('button', { name: 'Submit & Generate Websites' })).toBeNull();
 });
 
-it('shows the review when a check is wanted', async () => {
+it('opens the text in a window when a check is wanted, not the whole review', async () => {
   vi.spyOn(api, 'settings').mockResolvedValue({ reviewBeforeGenerate: true });
   open();
-  expect(await review()).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: 'Check your text' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Submit & Generate Websites' })).toBeNull();
 });
 
 it('shows the review, and why, when the server needs a person', async () => {

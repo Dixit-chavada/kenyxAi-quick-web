@@ -64,10 +64,10 @@ export async function expectNoGuide(page: Page) {
   }
 }
 
-/** Turns on the check of the transcript before websites are made, in the admin panel, and goes back. */
+/** Turns on the popup with the text before websites are made, in the admin panel, and goes back. */
 export async function checkTranscripts(page: Page) {
   await page.goto('/admin/system');
-  const toggle = page.getByLabel('Check the transcript before websites are made');
+  const toggle = page.getByLabel('Show the text in a popup before the website is made');
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(toggle).toBeChecked();

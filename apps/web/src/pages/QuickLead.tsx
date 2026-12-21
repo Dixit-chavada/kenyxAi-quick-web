@@ -1,4 +1,10 @@
-import { phoneLabel, type LeadDiscardReason, type LeadDto, type LeadVoiceResult } from '@kenyx/shared';
+import {
+  LEAD_LIMITS,
+  phoneLabel,
+  type LeadDiscardReason,
+  type LeadDto,
+  type LeadVoiceResult,
+} from '@kenyx/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
@@ -163,17 +169,25 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
     for (const k of ['heard', 'confirm']) clearDraft(`${drafts}:${k}`);
   };
   useEffect(() => {
-    queue.send = ({ noteId, name, phone, check }) =>
-      backend.save({ name, phone, source: 'voice', noteId, ...(check && { check }) });
+    queue.send = ({ noteId, name, phone, check, note }) =>
+      backend.save({
+        name,
+        phone,
+        source: 'voice',
+        noteId,
+        ...(note && { note }),
+        ...(check && { check }),
+      });
     queue.saved = (r, { check }) => confirmed(r, check);
     lead.actions = {
       recognise: backend.voice,
       discard: backend.discard,
       perMinute: backend.perMinute,
-      save: ({ noteId, name, phone }, check, waits) => {
+      save: ({ noteId, name, phone, note }, check, waits) => {
         forgetCard();
         const digits = heardDigits(phone);
-        queue.add({ noteId, name, phone: isMobile(digits) ? formatMobile(digits) : phone, check }, waits);
+        const number = isMobile(digits) ? formatMobile(digits) : phone;
+        queue.add({ noteId, name, phone: number, check, note }, waits);
       },
       settle: (noteId, check) => queue.settle(noteId, check),
       withdraw: (noteId) => queue.withdraw(noteId),
@@ -246,7 +260,7 @@ export function QuickLead({ link }: { link?: QuickLeadLinkInfo } = {}) {
   const forgetForms = () => {
     for (const k of ['typed', 'confirm', 'heard']) clearDraft(`${drafts}:${k}`);
   };
-  /** Something would be lost: a name or number typed, a recording heard or kept, or words being said. */
+  /** Something would be lost: a name, number or note typed, a recording heard or kept, or words being said. */
   const unsaved = typedSome || !!card || !!voice.kept || voice.capturing || voice.recognising;
   /**
    * × shows on every screen but the microphone at rest ("Tap the mic …"), where there is nothing to
@@ -665,9 +679,37 @@ function NumberHint({ digits, id }: { digits: string; id: string }) {
   );
 }
 
+/** What to remember about the lead: written, never heard. Enter begins a new line and saves nothing. */
+function NoteField({
+  value,
+  onChange,
+  onFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onFocus?: () => void;
+}) {
+  const t = useT();
+  return (
+    <label className="ql-field">
+      <span>{t.lead.note}</span>
+      <textarea
+        rows={2}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={onFocus}
+        maxLength={LEAD_LIMITS.note}
+        placeholder={t.lead.notePlaceholder}
+        autoComplete="off"
+        enterKeyHint="enter"
+      />
+    </label>
+  );
+}
+
 /**
  * What the voice note was heard as, large. It is saved by itself when the countdown ends; Edit stops
- * that, and then Save saves it.
+ * that, and so does writing a note, and then Save saves it.
  */
 function Confirm({
   card: { heard, seconds },
@@ -684,7 +726,7 @@ function Confirm({
   /** The next person can speak already */
   listening: boolean;
   onEdit: () => void;
-  onSave: (as?: { name: string; phone: string; check: boolean }) => void;
+  onSave: (as?: { name: string; phone: string; note?: string; check: boolean }) => void;
   onAgain: () => void;
   /** Throws away what was heard and its recording, back to the microphone */
   onDiscard: () => void;
@@ -692,9 +734,9 @@ function Confirm({
   const t = useT();
   const byHand = seconds === null;
   // What was heard, in the mask: whatever does not fit is left out and the number marked to check
-  const asHeard = { name: heard.name, phone: heardDigits(heard.phone) };
+  const asHeard = { name: heard.name, phone: heardDigits(heard.phone), note: '' };
   const [fixed, setFixed, forget] = useDraft(draft, asHeard);
-  const { name, phone } = byHand ? fixed : asHeard;
+  const { name, phone, note } = byHand ? fixed : asHeard;
   const setName = (v: string) => setFixed((f) => ({ ...f, name: v }));
   const setPhone = (v: string) => setFixed((f) => ({ ...f, phone: v }));
   const [editName, setEditName] = useState(false);
@@ -707,9 +749,9 @@ function Confirm({
   useEffect(() => {
     if (!editName && !editPhone && !inSavedLeads()) saveButton.current?.focus();
   }, [editName, editPhone]);
-  const edit = (open: (v: boolean) => void) => {
+  const edit = (open?: (v: boolean) => void) => {
     if (!byHand) setFixed(asHeard);
-    open(true);
+    open?.(true);
     onEdit();
   };
   const submit = (e: FormEvent) => {
@@ -721,6 +763,7 @@ function Confirm({
     onSave({
       name,
       phone: complete ? formatMobile(phone) : heard.phone,
+      ...(note.trim() && { note: note.trim() }),
       // Looked at by somebody; only what they did not touch may still need a check
       check: !name.trim() || !complete || (!editPhone && !!heard.doubt?.includes('number')),
     });
@@ -803,6 +846,14 @@ function Confirm({
           {t.lead.doubts[d]}
         </p>
       ))}
+      <NoteField
+        value={note}
+        onFocus={() => edit()}
+        onChange={(v) => {
+          edit();
+          setFixed((f) => ({ ...f, note: v }));
+        }}
+      />
       {(invalid || tooMany) && (
         <p className="ql-error" role="alert">
           {tooMany ? t.common.tenDigits : t.lead.numberInvalid}
@@ -836,7 +887,7 @@ function Confirm({
   );
 }
 
-/** The quiet fallback: Name and Mobile typed. After saving, the cursor is back in Name. */
+/** The quiet fallback: Name and Mobile typed, and a note when there is one. After saving, the cursor is back in Name. */
 function TypedForm({
   draft,
   unsupported,
@@ -856,11 +907,12 @@ function TypedForm({
   onVoice?: () => void;
 }) {
   const t = useT();
-  const [typedIn, setTypedIn] = useDraft(draft, { name: '', phone: '' });
-  const { name, phone } = typedIn;
+  const [typedIn, setTypedIn] = useDraft(draft, { name: '', phone: '', note: '' });
+  const { name, phone, note } = typedIn;
   const setName = (v: string) => setTypedIn((t) => ({ ...t, name: v }));
   const setPhone = (v: string) => setTypedIn((t) => ({ ...t, phone: v }));
-  const some = !!(name.trim() || phone.trim());
+  const setNote = (v: string) => setTypedIn((t) => ({ ...t, note: v }));
+  const some = !!(name.trim() || phone.trim() || note.trim());
   useEffect(() => onTyped(some), [some, onTyped]);
   const nameInput = useRef<HTMLInputElement>(null);
   const phoneInput = useRef<HTMLInputElement>(null);
@@ -870,11 +922,13 @@ function TypedForm({
     const ok = await save({
       name,
       phone: formatMobile(phone),
+      ...(note.trim() && { note: note.trim() }),
       source: 'typed',
     });
     if (ok) {
       setName('');
       setPhone('');
+      setNote('');
     }
     // Not a complete number: back to it; otherwise ready for the next person
     (ok || isMobile(phone) ? nameInput : phoneInput).current?.focus();
@@ -917,6 +971,7 @@ function TypedForm({
         />
       </label>
       <NumberHint digits={phone} id="ql-number" />
+      <NoteField value={note} onChange={setNote} />
       {error && (
         <p className="ql-error" role="alert">
           {error.text(t)}

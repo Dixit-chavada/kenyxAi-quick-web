@@ -33,6 +33,13 @@ const open = () =>
 const mood = () => document.querySelector('canvas.backdrop')?.getAttribute('data-mood');
 
 beforeEach(() => {
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   server = {
     id: 'm1',
     title: 'Meeting',
@@ -85,7 +92,7 @@ it('works behind the orb of a meeting opened while it is analyzed', async () => 
 it('stays still while a person checks the transcript, and after the orb is gone', async () => {
   vi.spyOn(api, 'settings').mockResolvedValue({ reviewBeforeGenerate: true });
   open();
-  expect(await screen.findByRole('button', { name: 'Submit & Generate Websites' })).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: 'Check your text' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Generating' })).toBeNull();
   expect(mood()).toBe('still');
 });

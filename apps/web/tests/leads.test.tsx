@@ -44,6 +44,7 @@ const lead = (over: Partial<LeadDto> = {}): LeadDto => ({
   phoneAsHeard: '98765 43210',
   phoneCheck: false,
   event: 'Rajkot Expo 2026',
+  note: null,
   source: 'voice',
   status: 'new',
   createdBy: 'Chirag',
@@ -407,6 +408,118 @@ describe('typing instead', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Mobile number' }), '9876543210{Enter}');
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0]![0]).not.toHaveProperty('event');
+  });
+});
+
+describe('the note', () => {
+  const HEARD = {
+    noteId: 'n1',
+    name: 'Ramesh Patel',
+    phone: '+919876543210',
+    number: '',
+    check: false,
+    heard: 'Ramesh Patel 9876543210',
+  };
+  const note = () => screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement;
+
+  it('typed: Enter begins a new line, it is saved with the lead and then empty', async () => {
+    const save = vi.spyOn(api, 'saveLead').mockResolvedValue({ lead: lead(), duplicate: false });
+    show(<QuickLead />);
+    await userEvent.click(screen.getByRole('button', { name: 'Type instead' }));
+    expect(note().placeholder).toBe('Anything to remember? (optional)');
+    expect(note().maxLength).toBe(500);
+    // Under the mobile number, above Save lead
+    const order = [screen.getByRole('textbox', { name: 'Mobile number' }), note()];
+    order.push(screen.getByRole('button', { name: 'Save lead' }) as never);
+    for (const [a, b] of [order.slice(0, 2), order.slice(1)]) {
+      expect(a!.compareDocumentPosition(b!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Ramesh');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mobile number' }), '9876543210');
+    await userEvent.type(note(), 'Wants a catalogue{Enter}Call after 6');
+    expect(save).not.toHaveBeenCalled();
+    expect(note().value).toBe('Wants a catalogue\nCall after 6');
+    await userEvent.click(screen.getByRole('button', { name: 'Save lead' }));
+    expect(save).toHaveBeenCalledWith({
+      name: 'Ramesh',
+      phone: '98765 43210',
+      note: 'Wants a catalogue\nCall after 6',
+      source: 'typed',
+    });
+    await waitFor(() => expect(note().value).toBe(''));
+  });
+
+  it('comes back after the tab is loaded again, and × asks before throwing it away', async () => {
+    show(<QuickLead />);
+    await userEvent.click(screen.getByRole('button', { name: 'Type instead' }));
+    await userEvent.type(note(), 'Only a note');
+    cleanup();
+    show(<QuickLead />);
+    expect(note().value).toBe('Only a note');
+    await userEvent.click(screen.getByRole('button', { name: 'Close quick lead' }));
+    const ask = screen.getByRole('dialog', { name: 'Discard this lead?' });
+    await userEvent.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+    expect(note().value).toBe('Only a note');
+    await userEvent.click(screen.getByRole('button', { name: 'Close quick lead' }));
+    await userEvent.click(within(ask).getByRole('button', { name: 'Discard' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Type instead' }));
+    expect(note().value).toBe('');
+  });
+
+  it('on what was heard: empty, stops the countdown, comes back after a reload, saved with Save', async () => {
+    microphone();
+    vi.spyOn(api, 'leadVoice').mockResolvedValue(HEARD);
+    const save = vi
+      .spyOn(api, 'saveLead')
+      .mockRejectedValueOnce(new Error('broken'))
+      .mockResolvedValue({ lead: lead(), duplicate: false });
+    show(<QuickLead />);
+    await speak();
+    await screen.findByText('Saving in 5…');
+    expect(note().value).toBe('');
+    await userEvent.type(note(), 'Two shops{Enter}in Rajkot');
+    expect(screen.queryByText(/Saving in/)).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    cleanup();
+    show(<QuickLead />);
+    await screen.findByRole('form', { name: 'Check and save' });
+    expect(note().value).toBe('Two shops\nin Rajkot');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // Kept with the lead while it could not be saved
+    await screen.findByText('Saved successfully', undefined, { timeout: 4000 });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith({
+      name: 'Ramesh Patel',
+      phone: '98765 43210',
+      source: 'voice',
+      noteId: 'n1',
+      note: 'Two shops\nin Rajkot',
+    });
+    expect(sessionStorage.getItem('kenyx.draft:ql:confirm')).toBeNull();
+  });
+
+  it.each([
+    ['the link', 't'.repeat(43)],
+    ['a remembered device', null],
+  ])('goes with leads typed and heard through %s', async (_, token) => {
+    microphone();
+    vi.spyOn(api, 'quickLinkVoice').mockResolvedValue(HEARD);
+    const row = { id: 'r1', key: 'k1', name: 'N', phone: null, phoneAsHeard: '', phoneCheck: false };
+    const save = vi.spyOn(api, 'quickLinkSave').mockResolvedValue(row);
+    show(<QuickLead link={{ token, organization: 'Expo Team', voice: true }} />);
+    await speak();
+    await screen.findByText('Saving in 5…');
+    await userEvent.type(note(), 'Heard one');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith(token, expect.objectContaining({ note: 'Heard one' })),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Type instead' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mobile number' }), '9876543210');
+    await userEvent.type(note(), 'Typed one');
+    await userEvent.click(screen.getByRole('button', { name: 'Save lead' }));
+    expect(save).toHaveBeenLastCalledWith(token, expect.objectContaining({ note: 'Typed one' }));
+    await waitFor(() => expect(note().value).toBe(''));
   });
 });
 
@@ -2036,6 +2149,38 @@ describe('the Leads page', () => {
     expect(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
       '/api/leads/export.csv?search=98250&status=contacted',
     );
+  });
+
+  it('shows the note with its lines; it is added, changed, cleared, and left as it was', async () => {
+    vi.spyOn(api, 'leads').mockResolvedValue([
+      lead({ note: 'Wants a catalogue\nCall after 6' }),
+      lead({ id: 'l4', name: 'Kiran Shah' }),
+    ]);
+    const update = vi.spyOn(api, 'updateLead').mockResolvedValue(lead());
+    show(<Leads />, OPERATOR);
+    const text = await screen.findByText(/Wants a catalogue/);
+    expect(text.textContent).toBe('Wants a catalogue\nCall after 6');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit note for Ramesh Patel' }));
+    const field = () => screen.getByRole('textbox', { name: /^Note for/ }) as HTMLTextAreaElement;
+    expect(field().value).toBe('Wants a catalogue\nCall after 6');
+    await userEvent.type(field(), ' pm');
+    await userEvent.keyboard('{Escape}');
+    expect(update).not.toHaveBeenCalled();
+    const edit = screen.getByRole('button', { name: 'Edit note for Ramesh Patel' });
+    expect(document.activeElement).toBe(edit);
+    await userEvent.click(edit);
+    await userEvent.clear(field());
+    // Not saved: what was written stays
+    update.mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Something went wrong.'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    expect(await screen.findByText('Something went wrong.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    expect(update).toHaveBeenLastCalledWith('l1', { note: '' });
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /^Note for/ })).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Add note for Kiran Shah' }));
+    await userEvent.type(field(), 'New one{Enter}two');
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    expect(update).toHaveBeenLastCalledWith('l4', { note: 'New one\ntwo' });
   });
 
   it('administrators make, copy, rotate and disable the Quick lead link', async () => {

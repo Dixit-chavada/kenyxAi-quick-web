@@ -18,6 +18,8 @@ export interface Heard {
   heard: string;
   /** What to look at twice */
   doubt?: ('name' | 'number' | 'parts')[];
+  /** Written on the card by somebody, never heard */
+  note?: string;
 }
 
 /** One recognised clip, with when it was said (ms, by the clock) */
@@ -456,10 +458,11 @@ export class VoiceLead {
     this.set({ card: { ...card, seconds: null } });
   }
   /** Save was pressed; `as`: what it was changed to */
-  save(as?: Pick<Heard, 'name' | 'phone'> & { check: boolean }): void {
+  save(as?: Pick<Heard, 'name' | 'phone' | 'note'> & { check: boolean }): void {
     const { card } = this.view;
     if (!card) return;
-    this.commit(as ? { ...card.heard, name: as.name, phone: as.phone } : card.heard, false, as?.check);
+    const heard = as ? { ...card.heard, name: as.name, phone: as.phone, note: as.note } : card.heard;
+    this.commit(heard, false, as?.check);
     this.resume();
   }
   /** Thrown away, with its recording. */

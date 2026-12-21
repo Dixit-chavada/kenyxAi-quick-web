@@ -1694,6 +1694,154 @@ label.edit-said {
     flex: 1 1 auto;
   }
 }
+/* What was heard, to correct before the website is made: a window over the start page, and on a phone
+   the whole screen above the keyboard (--seen is the height that is visible, set by CheckText.tsx) */
+dialog.check-text {
+  width: min(720px, calc(100vw - var(--s6)));
+  overflow: hidden;
+  padding: 0;
+  border-radius: var(--r-lg);
+}
+dialog.check-text[open] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+}
+.check-text:focus {
+  outline: none;
+}
+.check-text > header {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s4) var(--s4) var(--s2) var(--s5);
+}
+.check-text > header [role='status'] {
+  margin-left: auto;
+}
+.check-body {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s1) var(--s5) var(--s4);
+}
+.check-body p {
+  margin: 0;
+}
+.check-body label {
+  display: grid;
+  gap: var(--s2);
+}
+.check-body label > span {
+  font-weight: 700;
+}
+.check-body textarea {
+  min-height: 120px;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-md);
+  font-size: var(--t-lg);
+  resize: none;
+}
+.check-body label:only-of-type textarea {
+  min-height: min(260px, 40dvh);
+}
+.check-text > footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  padding: var(--s3) var(--s5) calc(var(--s4) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.check-text .again {
+  padding: 0;
+  border: 0;
+}
+.check-text .edge > button {
+  min-height: 48px;
+  white-space: nowrap;
+}
+/* Record more is a button like the one beside it, with the microphone before its name */
+.check-text .mic,
+.check-text .mic:hover:not(:disabled),
+.check-text .mic:disabled {
+  flex-direction: row-reverse;
+  gap: var(--s2);
+  padding: var(--s2) var(--s4);
+  border: 1px solid var(--edge);
+}
+.check-text .mic .mic-face,
+.check-text .mic:hover:not(:disabled) .mic-face,
+.check-text .mic:disabled .mic-face {
+  width: 20px;
+  height: 20px;
+  background: none;
+  color: inherit;
+}
+.glow .home .check-text .mic .mic-face::before {
+  display: none;
+}
+.check-preview > div:not(.edge) {
+  display: grid;
+  gap: var(--s1);
+}
+.check-preview h2 {
+  font-size: var(--t-lg);
+}
+.check-preview h3 {
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+.check-preview div > p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+@media (max-width: 719px) {
+  dialog.check-text {
+    inset: var(--seen-top, 0) 0 auto;
+    width: 100%;
+    max-width: 100%;
+    height: var(--seen, 100dvh);
+    max-height: var(--seen, 100dvh);
+    margin: 0;
+    border-radius: 0;
+  }
+  .check-text > header {
+    padding: var(--s2) var(--s2) var(--s1) var(--s4);
+  }
+  .check-body {
+    padding-inline: var(--s4);
+  }
+  /* One text fills the screen */
+  .check-body label:only-of-type textarea {
+    min-height: max(120px, calc(var(--seen, 100dvh) - 220px));
+  }
+  .check-text > footer {
+    padding: var(--s2) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom));
+  }
+  .check-text .again .edge {
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+  .check-text .again .terms {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .check-text .edge > button {
+    flex: 1 1 auto;
+    padding-inline: var(--s2);
+  }
+  .check-preview .edge > button {
+    flex: 1 1 auto;
+  }
+}
 .ask-details .heard {
   margin: 0;
   padding: var(--s2) var(--s3);
@@ -5355,6 +5503,32 @@ dialog.team-dialog {
   box-shadow: 0 0 0 4px rgb(47 75 255 / 0.14);
   outline: none;
 }
+/* A note: as high as its lines, up to a third of a phone */
+.ql-field textarea {
+  field-sizing: content;
+  min-height: 84px;
+  max-height: 240px;
+  padding: var(--s3) var(--s4);
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--tint);
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  resize: vertical;
+  transition:
+    border-color var(--fast),
+    background var(--fast),
+    box-shadow var(--fast);
+}
+.ql-field textarea:hover {
+  border-color: var(--edge);
+}
+.ql-field textarea:focus {
+  border-color: var(--blue);
+  background: var(--paper);
+  box-shadow: 0 0 0 4px rgb(47 75 255 / 0.14);
+  outline: none;
+}
 .ql-field input[type='tel'] {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -6687,6 +6861,43 @@ dialog.team-dialog {
   gap: var(--s2) var(--s3);
   margin-top: var(--s1);
   min-width: 0;
+}
+/* What somebody wrote about a lead: its lines stay, long words break */
+.lead-note {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  margin-top: var(--s1);
+  min-width: 0;
+  font-size: var(--t-sm);
+}
+.lead-note-text {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s2);
+  max-width: 70ch;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--tint);
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.lead-note-text svg {
+  margin-top: 2px;
+  color: var(--muted);
+}
+.lead-note-edit {
+  display: grid;
+  gap: var(--s2);
+  max-width: 70ch;
+  margin-top: var(--s2);
+}
+.lead-note-edit textarea {
+  field-sizing: content;
+  min-height: 84px;
+  max-height: 320px;
+  resize: vertical;
 }
 .lead-heard {
   flex: 1 1 16rem;

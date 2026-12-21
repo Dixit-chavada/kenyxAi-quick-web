@@ -25,6 +25,13 @@ language: no **New meeting** and no account menu; every other client page keeps 
 only the language above it. The language of the page (below) changes its texts only: people may always speak
 Gujarati, Hindi or English.
 
+**The note**: under the mobile number, in the typed form and on the card of what was heard, there is an optional
+**Note** of several lines (500 characters at most; Enter begins a new line and saves nothing). Voice never
+fills it. Writing in it stops the countdown of the card like **Edit**, so the lead is then saved with **Save**.
+It is kept for the tab with the rest that is typed, counts as something to lose for ×, and is empty again after a
+save. It is the same signed in, through the link and on a remembered device; the list of saved leads
+beside it does not show notes, since visitors look at that screen.
+
 ## Voice first
 
 1. Tap the microphone and say the name and number, in Gujarati, Hindi, English or a mix:
@@ -206,10 +213,15 @@ One line for each, never with a name, a digit or a word that was said, so "it di
   A typed name in Gujarati or Devanagari script is written in English letters by the transliteration
   service used for transcripts (`LATIN_SCRIPT`) when it answers within a few seconds; otherwise it is
   kept as typed.
+- **Note** (`cleanNote`): its lines stay, control characters and the space around it go; blank is stored as null.
 - **Duplicates**: one lead per recognised number in an organization (`leads_one_per_phone`). Saving a
   number again answers "Already saved" and fills the name (and voice note) only if it had none. Digits
   that are no mobile number, said again within a day by voice from the same account or link and without another
   person's name, make no second lead either.
+  **A new note is not lost**: it goes on a new line under the note the lead has (`addNote`), unless the same text
+  is there already. All of them together are 2000 characters at most: what was there is never cut, the new one
+  is. The link and a remembered device are told nothing of this; an operator who saves the number of somebody
+  else's lead gets the answer without its note.
 
 ## The voice note
 
@@ -225,6 +237,13 @@ The audio is deleted:
   without audio;
 - a day after recording when it was never saved as a lead;
 - at once when the lead is deleted.
+
+## Notes on Leads
+
+**Leads** shows the note in the row, with its lines. Whoever may change the lead (above) writes, changes or
+clears it there: **Add note** / **Edit note**, Esc or **Cancel** leaves it as it was, saved blank it is gone.
+The search finds words of it, and the CSV has it in the last column, `Note`; a note that begins with `=`, `+`,
+`-` or `@` gets an apostrophe in front, so no spreadsheet runs it.
 
 ## The Quick lead link
 
@@ -264,8 +283,8 @@ it at once, **Forget this device** clears the keys. No migration was needed.
 
 - **A number somebody saved before**: the answer and its key look like any other, but the key opens no lead. The
   row shows only what this device sent; changing or deleting the row leaves the other lead as it is. Given another
-  number, the row becomes a lead of this device. (As before, saving a known number fills a missing name or voice
-  note of that lead.)
+  number, the row becomes a lead of this device, without the note, which stays with the first number. (Saving a
+  known number fills a missing name or voice note of that lead, and adds the note.)
 - **Corrected to a number another lead has**: not said, since it would tell who is known. The lead keeps the
   number as written with `phone_check` set, for the team to sort out.
 - Once the team marked the lead contacted or started its interview, the device can no longer change or delete it
@@ -299,34 +318,34 @@ was needed.
 
 ## API
 
-| Method and path                              | What                                                                                                |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `POST /api/leads/voice?mimeType=…`           | audio body → `{noteId, name, phone, number, check, heard, several?}`; no lead                       |
-| `POST /api/leads`                            | `{name, phone, event?, source: voice \| typed, noteId?, check?}` → `{lead, duplicate}`              |
-| `GET /api/leads?status&search&event&limit`   | visible leads, newest first                                                                         |
-| `GET /api/leads/summary`                     | counts per status, saved today, event names                                                         |
-| `GET /api/leads/export.csv?…`                | the same leads as CSV (UTF-8 with BOM, formula-safe)                                                |
-| `GET /api/leads/:id/audio`                   | the voice note of a visible lead                                                                    |
-| `PATCH /api/leads/:id`                       | `{status?: new \| contacted \| interviewed, name?, phone?}`; 400 `PHONE_INVALID`, 409 `PHONE_TAKEN` |
-| `DELETE /api/leads/:id`                      | removes a visible lead and its voice note                                                           |
-| `POST /api/leads/:id/interview`              | a meeting titled "Name · +91 …", linked to the lead                                                 |
-| `DELETE /api/leads/voice/:noteId?why=…`      | removes a voice note this person recorded and that no lead has (403/404/409)                        |
-| `GET /api/leads/quick-link`                  | administrators: `{link: {url, createdAt} \| null}`, the working link                                |
-| `POST /api/leads/quick-link`                 | administrators: a new link (the one before stops)                                                   |
-| `DELETE /api/leads/quick-link`               | administrators: disables the link                                                                   |
-| `GET /api/quick/:token`                      | no sign-in: `{organization, voice}`; 404/410 `LINK_NOT_ACTIVE`                                      |
-| `POST /api/quick/:token/voice?…`             | no sign-in: as `POST /api/leads/voice`, within the limits above                                     |
-| `POST /api/quick/:token/leads`               | no sign-in: `{name, phone, event?, source?, noteId?, check?}` → what was saved, tidied              |
-| `DELETE /api/quick/:token/voice/:id`         | no sign-in: removes a note of this link not saved with a lead                                       |
-| `POST /api/quick/:token/saved`               | no sign-in: `{keys}` → `{leads}`, those these keys open                                             |
-| `PATCH /api/quick/:token/saved`              | no sign-in: `{key, name?, phone?}` → the lead, with a new key                                       |
-| `POST /api/quick/:token/saved/delete`        | no sign-in: `{key}`; removes the lead and its voice note                                            |
-| `GET /api/quick/device`                      | the remembered device (cookie): as `GET /api/quick/:token`; 401 without it                          |
-| `POST /api/quick/device/voice?…`             | the remembered device: as `POST /api/quick/:token/voice`                                            |
-| `POST /api/quick/device/leads`               | the remembered device: as `POST /api/quick/:token/leads`                                            |
-| `DELETE /api/quick/device/voice/:id`         | the remembered device: as `DELETE /api/quick/:token/voice/:id`                                      |
-| `…/api/quick/device/saved`, `…/saved/delete` | the remembered device: as with the token                                                            |
-| `DELETE /api/quick/device`                   | Forget this device: clears the cookie; the link keeps working                                       |
+| Method and path                              | What                                                                                                            |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `POST /api/leads/voice?mimeType=…`           | audio body → `{noteId, name, phone, number, check, heard, several?}`; no lead                                   |
+| `POST /api/leads`                            | `{name, phone, event?, note?, source: voice \| typed, noteId?, check?}` → `{lead, duplicate}`                   |
+| `GET /api/leads?status&search&event&limit`   | visible leads, newest first                                                                                     |
+| `GET /api/leads/summary`                     | counts per status, saved today, event names                                                                     |
+| `GET /api/leads/export.csv?…`                | the same leads as CSV (UTF-8 with BOM, formula-safe)                                                            |
+| `GET /api/leads/:id/audio`                   | the voice note of a visible lead                                                                                |
+| `PATCH /api/leads/:id`                       | `{status?: new \| contacted \| interviewed, name?, phone?, note?}`; 400 `PHONE_INVALID`, 409 `PHONE_TAKEN`      |
+| `DELETE /api/leads/:id`                      | removes a visible lead and its voice note                                                                       |
+| `POST /api/leads/:id/interview`              | a meeting titled "Name · +91 …", linked to the lead                                                             |
+| `DELETE /api/leads/voice/:noteId?why=…`      | removes a voice note this person recorded and that no lead has (403/404/409)                                    |
+| `GET /api/leads/quick-link`                  | administrators: `{link: {url, createdAt} \| null}`, the working link                                            |
+| `POST /api/leads/quick-link`                 | administrators: a new link (the one before stops)                                                               |
+| `DELETE /api/leads/quick-link`               | administrators: disables the link                                                                               |
+| `GET /api/quick/:token`                      | no sign-in: `{organization, voice}`; 404/410 `LINK_NOT_ACTIVE`                                                  |
+| `POST /api/quick/:token/voice?…`             | no sign-in: as `POST /api/leads/voice`, within the limits above                                                 |
+| `POST /api/quick/:token/leads`               | no sign-in: `{name, phone, event?, note?, source?, noteId?, check?}` → what was saved, tidied, without the note |
+| `DELETE /api/quick/:token/voice/:id`         | no sign-in: removes a note of this link not saved with a lead                                                   |
+| `POST /api/quick/:token/saved`               | no sign-in: `{keys}` → `{leads}`, those these keys open                                                         |
+| `PATCH /api/quick/:token/saved`              | no sign-in: `{key, name?, phone?}` → the lead, with a new key                                                   |
+| `POST /api/quick/:token/saved/delete`        | no sign-in: `{key}`; removes the lead and its voice note                                                        |
+| `GET /api/quick/device`                      | the remembered device (cookie): as `GET /api/quick/:token`; 401 without it                                      |
+| `POST /api/quick/device/voice?…`             | the remembered device: as `POST /api/quick/:token/voice`                                                        |
+| `POST /api/quick/device/leads`               | the remembered device: as `POST /api/quick/:token/leads`                                                        |
+| `DELETE /api/quick/device/voice/:id`         | the remembered device: as `DELETE /api/quick/:token/voice/:id`                                                  |
+| `…/api/quick/device/saved`, `…/saved/delete` | the remembered device: as with the token                                                                        |
+| `DELETE /api/quick/device`                   | Forget this device: clears the cookie; the link keeps working                                                   |
 
 All `/api/leads…` routes need a signed-in user (401 otherwise). Voice answers 503 `VOICE_UNAVAILABLE` without
 speech-to-text, with the kept `noteId` in the error details.
@@ -340,10 +359,11 @@ opens `wa.me` with a message ready.
 
 Migration `0012_leads.sql` adds `lead_voice_notes` and `leads` (row-level security like every tenant
 table); `0013_quick_lead_link.sql` adds `quick_lead_links`, `lead_voice_notes.link_id` and
-`leads.via_link`. The audit trail records `lead.voice_recorded`, `lead.voice_discarded`,
+`leads.via_link`; `0016_lead_note.sql` adds `leads.note`. The audit trail records `lead.voice_recorded`, `lead.voice_discarded`,
 `lead.created`, `lead.saved_again`, `lead.edited`, `lead.status_changed`, `lead.audio_played`, `lead.deleted`,
 `lead.exported`, `lead.interview_started`, `lead_link.created`, `lead_link.rotated`,
-`lead_link.disabled` and `quick_link.device_remembered` (saves through the link carry `viaLink`), never a name or number.
+`lead_link.disabled` and `quick_link.device_remembered` (saves through the link carry `viaLink`), never a name, a number or a
+note (only that it was changed).
 
 Leads themselves are kept until someone deletes them. They are personal data collected for one purpose
 (calling the owner back about a website): delete leads that will not be followed up, for example after

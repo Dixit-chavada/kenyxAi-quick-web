@@ -1301,6 +1301,158 @@ describe('a remembered device, limits', () => {
   });
 });
 
+describe('the note of a lead', () => {
+  const post = (who: Client, body: object) => who.ok('POST', '/api/leads', body);
+
+  it('is saved tidied, with its lines; optional; blank is none', async () => {
+    const { lead } = await post(operator, {
+      name: 'Noted',
+      phone: '9000100001',
+      note: '  Wants a catalogue\r\nCall after 6 pm\u0000 \n ',
+    });
+    expect(lead.note).toBe('Wants a catalogue\nCall after 6 pm');
+    for (const [phone, more] of [
+      ['9000100002', {}],
+      ['9000100003', { note: ' \n ' }],
+      ['9000100004', { note: null }],
+    ] as const) {
+      expect((await post(operator, { name: 'Plain', phone, ...more })).lead.note).toBeNull();
+    }
+  });
+
+  it('is refused past 500 characters, and nothing is saved', async () => {
+    const at = { name: 'Long', phone: '9000100005' };
+    expect(await operator.fails('POST', '/api/leads', { ...at, note: 'x'.repeat(501) })).toMatchObject({
+      status: 400,
+    });
+    expect(await operator.ok('GET', '/api/leads?search=9000100005')).toEqual([]);
+    // The space around it does not count
+    const { lead } = await post(operator, { ...at, note: ` ${'x'.repeat(500)} ` });
+    expect(lead.note).toHaveLength(500);
+  });
+
+  it('of a number saved again goes under the one before, once, within a limit', async () => {
+    const at = { name: 'Again', phone: '9000100006' };
+    await post(operator, at);
+    expect((await post(operator, { ...at, note: 'First' })).lead.note).toBe('First');
+    const both = await post(operator, { ...at, note: 'Second' });
+    expect(both).toMatchObject({ duplicate: true, lead: { note: 'First\nSecond' } });
+    expect((await post(operator, { ...at, note: ' First ' })).lead.note).toBe('First\nSecond');
+    expect((await post(operator, at)).lead.note).toBe('First\nSecond');
+    // Part of a word that is there is not the same text
+    expect((await post(operator, { ...at, note: 'Sec' })).lead.note).toBe('First\nSecond\nSec');
+    let note = '';
+    for (const c of 'abcde') note = (await post(operator, { ...at, note: c.repeat(500) })).lead.note;
+    expect(note).toHaveLength(2000);
+    expect(note.startsWith('First\nSecond\nSec\naaa')).toBe(true);
+  });
+
+  it('of a voice note sent twice is there once; the same digits said again add theirs', async () => {
+    const noteId = await recordedNote('op1@leads.example.com');
+    const sent = { name: 'Twice', phone: '9000100007', source: 'voice', noteId, note: 'Red banner' };
+    await post(operator, sent);
+    expect((await post(operator, sent)).lead.note).toBe('Red banner');
+    const half = { name: 'Half', phone: '90001 000', source: 'voice', check: true };
+    await post(operator, { ...half, note: 'One' });
+    expect(await post(operator, { ...half, note: 'Two' })).toMatchObject({
+      duplicate: true,
+      lead: { note: 'One\nTwo' },
+    });
+  });
+
+  it('of somebody else’s lead is added to, but not shown to an operator who only knows the number', async () => {
+    const at = { name: 'Shared', phone: '9000100008' };
+    await post(operator, { ...at, note: 'Private remark' });
+    const again = await post(operator2, { ...at, note: 'Came again' });
+    expect(again).toMatchObject({ duplicate: true, lead: { note: null } });
+    const [seen] = await admin.ok('GET', '/api/leads?search=9000100008');
+    expect(seen.note).toBe('Private remark\nCame again');
+  });
+
+  it('is added, changed and cleared by those who may change the lead', async () => {
+    const { lead } = await post(operator, { name: 'Edited', phone: '9000100009' });
+    const url = `/api/leads/${lead.id}`;
+    expect((await operator.ok('PATCH', url, { note: ' Asked for a price ' })).note).toBe('Asked for a price');
+    // Longer than one note: several were added one under the other
+    expect((await reviewer.ok('PATCH', url, { note: 'y'.repeat(2000) })).note).toHaveLength(2000);
+    expect(await admin.fails('PATCH', url, { note: 'y'.repeat(2001) })).toMatchObject({ status: 400 });
+    // Something else changed leaves it
+    expect((await admin.ok('PATCH', url, { status: 'contacted' })).note).toHaveLength(2000);
+    for (const who of [operator2, other]) {
+      expect(await who.fails('PATCH', url, { note: 'Mine' })).toMatchObject({ status: 404 });
+    }
+    expect((await admin.ok('PATCH', url, { note: '  ' })).note).toBeNull();
+  });
+
+  it('is found by the search, and is in the CSV, safe for spreadsheets', async () => {
+    const formulas = ['=1+1', '+1+cmd|x', '-2+3', '@SUM(A1)'];
+    for (const [i, f] of formulas.entries()) {
+      await post(operator, { name: 'Sheet', phone: `900010002${i}`, note: f });
+    }
+    await post(operator, { name: 'Sheet', phone: '9000100030', note: 'Says "yes", maybe\nsecond line' });
+    const found = await operator.ok('GET', '/api/leads?search=SECOND%20LINE');
+    expect(found.map((l: { phone: string }) => l.phone)).toEqual(['+919000100030']);
+    const { body } = await operator.raw('GET', '/api/leads/export.csv?search=Sheet');
+    const rows = body.split('\r\n').filter(Boolean);
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toMatch(/,Note$/);
+    for (const f of formulas)
+      expect(
+        rows.some((r) => r.endsWith(`,'${f}`)),
+        f,
+      ).toBe(true);
+    expect(rows.some((r) => r.endsWith(',"Says ""yes"", maybe\nsecond line"'))).toBe(true);
+  });
+
+  it('is taken through the link and the device, which are never told what was there', async () => {
+    // Its own server: the others have used up the links an address may make in a minute
+    const own = await harness();
+    const admin = await Client.signUp(own, 'Stall');
+    const { url } = await admin.ok('POST', '/api/leads/quick-link');
+    const token = url.split('/q/')[1];
+    const opened = await new Client(own).raw('GET', `/api/quick/${token}`);
+    const visitor = Client.fromSetCookie(own, opened.headers['set-cookie']);
+    await post(admin, { name: 'Known', phone: '9000100010', note: 'Secret remark' });
+    for (const [i, base] of [`/api/quick/${token}`, '/api/quick/device'].entries()) {
+      const fresh = await visitor.raw('POST', `${base}/leads`, {
+        name: 'Fresh',
+        phone: `900010004${i}`,
+        note: ' From the stall ',
+      });
+      const known = await visitor.raw('POST', `${base}/leads`, {
+        name: 'Known',
+        phone: '9000100010',
+        note: `Visit ${i}`,
+      });
+      // The same answer for both: neither the note nor that there was one
+      expect([fresh.statusCode, known.statusCode]).toEqual([201, 201]);
+      expect(Object.keys(known.json())).toEqual(Object.keys(fresh.json()));
+      expect(known.json().key).toHaveLength(fresh.json().key.length);
+      expect(known.body + fresh.body).not.toMatch(/note|remark|Visit|stall/i);
+      const saved = await visitor.raw('POST', `${base}/saved`, {
+        keys: [fresh.json().key, known.json().key],
+      });
+      expect(saved.body).not.toMatch(/note|remark|Visit|stall/i);
+      expect(
+        await visitor.fails('POST', `${base}/leads`, { phone: '9000100050', note: 'x'.repeat(501) }),
+      ).toMatchObject({ status: 400 });
+      const [lead] = await admin.ok('GET', `/api/leads?search=900010004${i}`);
+      expect(lead).toMatchObject({ note: 'From the stall', viaLink: true });
+    }
+    const [lead] = await admin.ok('GET', '/api/leads?search=9000100010');
+    expect(lead.note).toBe('Secret remark\nVisit 0\nVisit 1');
+    const audited = await own.ctx.db.system.select().from(auditLogs);
+    expect(JSON.stringify(audited)).not.toMatch(/remark|Visit|From the stall/);
+    await own.close();
+  });
+
+  it('is never in the audit trail', async () => {
+    const rows = JSON.stringify(await h.ctx.db.system.select().from(auditLogs));
+    expect(rows).toContain('noteChanged');
+    expect(rows).not.toMatch(/catalogue|Asked for|remark|Red banner|From the stall|yyyy/);
+  });
+});
+
 describe('nothing is public', () => {
   it('answers no lead request without sign-in', async () => {
     // Its own server: the tests above have used up the minute's requests of this address

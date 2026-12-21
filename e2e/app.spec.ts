@@ -46,25 +46,26 @@ test('from one microphone to two published-ready websites', async ({ page }) => 
   await expect(live).toHaveValue(/provisional words/);
 
   await page.getByRole('button', { name: 'Stop Recording' }).click();
-  await expect(page.getByRole('heading', { name: 'Review the transcript' })).toBeVisible({ timeout: 30_000 });
-  const second = page.getByLabel('Owner 2: transcript text, editable');
+  const dialog = page.getByRole('dialog', { name: 'Check your text' });
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  const second = dialog.getByLabel('Owner 2');
   await expect(second).toHaveValue(/Amit Shah/);
   await expect(second).not.toHaveValue(/provisional/);
   await second.fill((await second.inputValue()).replace('ABC Industries', 'ABC Valves'));
-  await expect(page.getByText('Draft saved')).toBeVisible();
+  await expect(dialog.getByText('Saved', { exact: true })).toBeVisible();
   await page.reload();
   await expect(second).toHaveValue(/ABC Valves/);
-  for (const box of await page.getByLabel('Boundary checked').all()) await box.check();
   await shot(page, '03-review');
 
   expect(submissions).toHaveLength(0);
-  await page.getByRole('button', { name: 'Submit & Generate Websites' }).click();
-  const dialog = page.getByRole('dialog');
-  const send = dialog.getByRole('button', { name: 'Submit & Generate Websites' });
-  await expect(send).toBeDisabled();
-  await dialog.getByLabel(/I have reviewed/).check();
-  await shot(page, '04-submit');
-  await send.dblclick();
+  // Closing starts nothing; the text is still there.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await shot(page, '04-closed');
+  await page.getByRole('button', { name: 'Edit text' }).click();
+  await expect(second).toHaveValue(/ABC Valves/);
+  expect(submissions).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Generate website' }).dblclick();
 
   // While they are created, the orb shows what happens now and the three steps; no owners, counts or timer.
   const box = page.getByRole('region', { name: 'Meeting' });
@@ -242,7 +243,7 @@ test('recovers by itself when the server answers again, and deletes from the adm
   await page.getByRole('button', { name: 'Start Recording' }).click();
   await uploaded;
   await page.getByRole('button', { name: 'Stop Recording' }).click();
-  const review = page.getByRole('heading', { name: 'Review the transcript' });
+  const review = page.getByRole('dialog', { name: 'Check your text' });
   await expect(review).toBeVisible({ timeout: 30_000 });
 
   // The server stops answering, and the page asks again when it is shown again.
@@ -279,7 +280,7 @@ test('recovers a recording after the page was reloaded', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('heading', { name: 'This recording was interrupted' })).toBeVisible();
   await page.getByRole('button', { name: 'Use the saved audio' }).click();
-  await expect(page.getByRole('heading', { name: 'Review the transcript' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('dialog', { name: 'Check your text' })).toBeVisible({ timeout: 30_000 });
 });
 
 test('fits a phone, and throws a recording away on request', async ({ page }) => {
@@ -365,13 +366,11 @@ test('shows business owners no admin navigation beyond the account menu', async 
   await uploaded;
   await onlyInAccountMenu();
   await page.getByRole('button', { name: 'Stop Recording' }).click();
-  await expect(page.getByRole('heading', { name: 'Review the transcript' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('dialog', { name: 'Check your text' })).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('Escape');
   await onlyInAccountMenu();
 
-  await page.getByRole('button', { name: 'Submit & Generate Websites' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel(/I have reviewed/).check();
-  await dialog.getByRole('button', { name: 'Submit & Generate Websites' }).click();
+  await page.getByRole('button', { name: 'Generate website' }).click();
   await expect(page.getByText('Websites ready')).toBeVisible({ timeout: 40_000 });
   // The business owner sees the websites only: not the submitted transcript either.
   await expect(page.getByText('Submitted transcript')).toHaveCount(0);

@@ -53,7 +53,7 @@ function Entry({ session: s }: { session: SessionDto }) {
       <PageHeader
         title={s.title}
         action={
-          <Link className="button primary" to={`/meetings/${s.id}`}>
+          <Link className="button primary" to={meetingPage(s)}>
             Open meeting
           </Link>
         }
@@ -131,6 +131,10 @@ function Entry({ session: s }: { session: SessionDto }) {
     </>
   );
 }
+
+/** A transcript waiting for a person opens in the whole review, with the owners and the audio. */
+const meetingPage = (s: SessionDto) =>
+  `/meetings/${s.id}${s.status === 'REVIEW_READY' ? '?review=full' : ''}`;
 
 /** A failed transcription is retried or replaced by typed text here, not on the meeting screen. */
 function Recover({ session: s }: { session: SessionDto }) {
@@ -320,7 +324,7 @@ function Recording({ session: s }: { session: SessionDto }) {
   const [asking, setAsking] = useState(false);
   const revise = useAction(
     () => api.revise(s.id),
-    () => void navigate(`/meetings/${s.id}`),
+    () => void navigate(`/meetings/${s.id}?review=full`),
   );
   const stored = s.recordings.filter((r) => r.audioAvailable);
   const deleted = !stored.length && s.recordings.length > 0;
@@ -371,7 +375,7 @@ function Recording({ session: s }: { session: SessionDto }) {
         )}
         {review && (
           <div className="actions">
-            <Link className="button primary" to={`/meetings/${s.id}`}>
+            <Link className="button primary" to={meetingPage(s)}>
               Review transcript
             </Link>
             <span className="muted">Check the text and the owners, then submit it to make the websites.</span>

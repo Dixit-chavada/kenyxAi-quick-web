@@ -1,4 +1,5 @@
 import {
+  cleanNote,
   LEAD_DISCARD_REASONS,
   LEAD_LIMITS,
   LEAD_SOURCES,
@@ -31,6 +32,15 @@ const filter = z.object({
 });
 /** The quick page shows only the latest */
 const page = filter.extend({ limit: z.coerce.number().int().min(1).max(500).optional() });
+/** The text of a note, tidied; blank is null */
+const noteText = (max: number) =>
+  z
+    .string()
+    .transform(cleanNote)
+    .pipe(z.string().max(max, `Please keep the note under ${max} characters.`))
+    .transform((s) => s || null)
+    .nullable()
+    .optional();
 /** A correction: what is left out stays as it is */
 const leadChange = {
   name: z
@@ -57,6 +67,7 @@ const leadBody = z.strictObject({
     .max(LEAD_LIMITS.event * 2)
     .nullable()
     .optional(),
+  note: noteText(LEAD_LIMITS.note),
   source: z.enum(LEAD_SOURCES).default('typed'),
   noteId: uuid.nullable().optional(),
   /** Saved by itself after a doubtful voice note: marked for somebody to check */
@@ -155,7 +166,14 @@ export function leadRoutes(
       .send(audio.data);
   });
   app.patch('/api/leads/:id', async (req) => {
-    const body = z.strictObject({ status: z.enum(LEAD_STATUSES).optional(), ...leadChange }).parse(req.body);
+    const body = z
+      .strictObject({
+        status: z.enum(LEAD_STATUSES).optional(),
+        ...leadChange,
+        // As long as notes added one under the other may get
+        note: noteText(LEAD_LIMITS.noteTotal),
+      })
+      .parse(req.body);
     return leads.updateLead(ctx, await actorOf(req), idParams.parse(req.params).id, body);
   });
   app.delete('/api/leads/:id', async (req) => {

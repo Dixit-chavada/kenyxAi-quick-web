@@ -529,8 +529,15 @@ test.describe('without speech-to-text', () => {
     await expect(ask).toBeHidden();
     await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Nilesh');
     await page.getByRole('textbox', { name: 'Mobile number' }).fill('9824098240');
+    // Enter in the note is a new line, not Save
+    const note = page.getByRole('textbox', { name: 'Note' });
+    await note.pressSequentially('Wants a catalogue');
+    await note.press('Enter');
+    await note.pressSequentially('Call after 6 pm');
+    await expect(note).toHaveValue('Wants a catalogue\nCall after 6 pm');
     await page.getByRole('button', { name: 'Save lead' }).click();
     await expect(page.getByText('Saved successfully', { exact: true })).toBeVisible();
+    await expect(note).toHaveValue('');
     await shot(page, 'quick-lead-no-voice-saved');
     // Saved, nothing left: × (Esc is the same) shows the microphone at once, on the same page
     await page.keyboard.press('Escape');
@@ -541,6 +548,16 @@ test.describe('without speech-to-text', () => {
     await expect(page.getByRole('button', { name: 'Type instead' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close quick lead' })).toHaveCount(0);
     await shot(page, 'quick-lead-closed-to-mic');
+
+    // On Leads: shown, found by its words, changed in the row
+    await page.goto('/admin/leads');
+    await page.getByRole('searchbox', { name: 'Search leads' }).fill('catalogue');
+    const row = page.getByRole('tabpanel').locator('li', { hasText: 'Nilesh' });
+    await expect(row.getByText(/Wants a catalogue\s+Call after 6 pm/)).toBeVisible();
+    await row.getByRole('button', { name: 'Edit note for Nilesh' }).click();
+    await row.getByRole('textbox', { name: 'Note for Nilesh' }).fill('Has the catalogue');
+    await row.getByRole('button', { name: 'Save note' }).click();
+    await expect(row.getByText('Has the catalogue', { exact: true })).toBeVisible();
   });
 
   test('the Quick lead link works without signing in; administrators see what it saved', async ({

@@ -7,7 +7,8 @@ export type LeadStatus = (typeof LEAD_STATUSES)[number];
 export const LEAD_SOURCES = ['voice', 'typed'] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
-export const LEAD_LIMITS = { name: 80, phone: 40, event: 80 } as const;
+/** `note`: one note as it is written; `noteTotal`: all that was added to a lead whose number came again */
+export const LEAD_LIMITS = { name: 80, phone: 40, event: 80, note: 500, noteTotal: 2000 } as const;
 
 /** Gujarati or Devanagari letters */
 export const hasIndianScript = (s: string) => /[\u0900-\u097F\u0A80-\u0AFF]/u.test(s);
@@ -40,6 +41,26 @@ export function cleanName(input: string): string {
   return kept.split(' ').map(titleWord).join(' ').slice(0, LEAD_LIMITS.name).trim();
 }
 
+/** A note as it should be stored: its lines stay, control characters and the space around it go. */
+export const cleanNote = (input: string) =>
+  input
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\P{Cc}\n\t]/gu, '')
+    .trim();
+
+/**
+ * The note of a lead whose number is saved again: the new one goes under the one before, unless it is
+ * there already. What was there is never cut; the new one is, where there is no more room.
+ */
+export function addNote(before: string | null, note: string | null): string | null {
+  if (!before || !note) return before || note;
+  if (`\n${before}\n`.includes(`\n${note}\n`)) return before;
+  return `${before}\n${note}`
+    .slice(0, Math.max(before.length, LEAD_LIMITS.noteTotal))
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trimEnd();
+}
+
 export interface LeadDto {
   id: string;
   name: string;
@@ -52,6 +73,8 @@ export interface LeadDto {
    */
   phoneCheck: boolean;
   event: string | null;
+  /** Written by the person who saved it, or by the team; null when there is none */
+  note: string | null;
   source: LeadSource;
   status: LeadStatus;
   /** Who saved it; null when that account was removed */

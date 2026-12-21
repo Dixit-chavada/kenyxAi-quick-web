@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
+  addNote,
   asciiDigits,
   cleanName,
   hasIndianScript,
@@ -29,7 +30,7 @@ import { withRetry } from '../retry.ts';
 import { loudness } from './wav-level.ts';
 
 // Quick lead capture: a business owner's name and mobile number, saved in seconds when every
-// recorder is busy. Audit entries never contain the name or the number.
+// recorder is busy. Audit entries never contain the name, the number or the note.
 
 type Lead = typeof t.leads.$inferSelect;
 
@@ -64,6 +65,7 @@ const toDto = ({ lead: l, createdBy, meetingId, audioKey, audioMs, heard }: Row)
   phoneAsHeard: l.phoneAsHeard,
   phoneCheck: l.phoneCheck,
   event: l.event,
+  note: l.note,
   source: l.source,
   status: l.status,
   createdBy,
@@ -135,6 +137,8 @@ export interface LeadInput {
   name: string;
   phone: string;
   event?: string | null;
+  /** Tidied (cleanNote); null or left out: none */
+  note?: string | null;
   source: LeadSource;
   /** The voice note it was said in, from POST /api/leads/voice */
   noteId?: string | null;
@@ -144,7 +148,7 @@ export interface LeadInput {
 
 /**
  * Saves a lead, or finds the one saved before with the same number: a number is never saved twice
- * in an organization. A lead found again gets the name if it had none.
+ * in an organization. A lead found again gets the name if it had none, and the new note under its own.
  *
  * The quick page saves by itself and sends a lead again when no answer came: a voice note makes one
  * lead, however often it arrives.
@@ -188,13 +192,17 @@ export async function save(
       : [];
     const known = note ? await savedWith(tx, tenantId, note.id) : undefined;
     if (known) {
+      await writeUnder(tx, known.id, input.note);
       // Through the link, only the lead made of this note is its own; one that only took the note is not
       const own = !viaLink || (await madeOf(tx, tenantId, known.id, note!.id));
       return { id: known.id, duplicate: !own, name, number, phone: own ? known.phone : number.phone, check };
     }
     if (!number.phone && input.source === 'voice') {
       const again = await sameDigitsToday(tx, tenantId, who, name, number.heard);
-      if (again) return { id: again, duplicate: true, name, number, phone: null, check };
+      if (again) {
+        await writeUnder(tx, again, input.note);
+        return { id: again, duplicate: true, name, number, phone: null, check };
+      }
     }
     const insert = async (phone: string | null) => {
       const [row] = await tx
@@ -206,6 +214,7 @@ export async function save(
           phoneAsHeard: (phone === number.phone ? number.heard : phone!).slice(0, LEAD_LIMITS.phone),
           phoneCheck: check,
           event,
+          note: input.note || null,
           source: input.source,
           createdBy: who.userId,
           viaLink,
@@ -237,9 +246,11 @@ export async function save(
       .where(and(eq(t.leads.tenantId, tenantId), eq(t.leads.phone, number.phone!)))
       .for('update');
     if (!existing) throw new AppError(409, 'LEAD_CONFLICT', 'Please try again.');
-    // Saved before: it gets the name and the voice note if it had none. A note it does not take is
-    // removed by the retention sweep.
+    // Saved before: it gets the name and the voice note if it had none, and what was written about it. A
+    // voice note it does not take is removed by the retention sweep.
+    const written = addNote(existing.note, input.note ?? null);
     const fill = {
+      ...(written !== existing.note && { note: written }),
       ...(!existing.name && name && { name }),
       ...(!existing.voiceNoteId && note && { voiceNoteId: note.id }),
     };
@@ -250,6 +261,19 @@ export async function save(
     });
     return { id: existing.id, duplicate: true, name, number, phone: number.phone, check };
   });
+}
+
+/** Adds what was written about a lead that is saved already; sent again, it is not there twice. */
+async function writeUnder(tx: Tx, id: string, note: string | null | undefined) {
+  if (!note) return;
+  const [lead] = await tx
+    .select({ note: t.leads.note })
+    .from(t.leads)
+    .where(eq(t.leads.id, id))
+    .for('update');
+  const written = lead && addNote(lead.note, note);
+  if (lead && written !== lead.note)
+    await tx.update(t.leads).set({ note: written }).where(eq(t.leads.id, id));
 }
 
 /** The lead this voice note was saved with */
@@ -318,7 +342,15 @@ export async function createLead(ctx: AppContext, actor: Actor, input: LeadInput
   const r = await save(ctx, actor.tenantId, actor, input);
   const { id, duplicate } = r;
   logSaved(ctx, input, r);
-  const lead = await ctx.db.tenant(actor.tenantId, (tx) => loadDto(tx, id));
+  const lead = await ctx.db.tenant(actor.tenantId, async (tx) => {
+    const [seen] = await tx
+      .select({ id: t.leads.id })
+      .from(t.leads)
+      .where(and(eq(t.leads.id, id), visibleTo(actor)));
+    const dto = await loadDto(tx, id);
+    // Somebody else's lead: what was written about it is not for whoever knows the number
+    return seen ? dto : { ...dto, note: null };
+  });
   return { lead, duplicate };
 }
 
@@ -539,6 +571,7 @@ function filtered(actor: Actor, f: LeadFilter) {
       ? or(
           ilike(t.leads.name, term),
           ilike(t.leads.event, term),
+          ilike(t.leads.note, term),
           number ? sql`regexp_replace(${t.leads.phone}, '[^0-9]', '', 'g') like ${number}` : undefined,
           number ? sql`regexp_replace(${t.leads.phoneAsHeard}, '[^0-9]', '', 'g') like ${number}` : undefined,
         )
@@ -651,13 +684,17 @@ export async function updateLead(
   ctx: AppContext,
   actor: Actor,
   id: string,
-  change: LeadChange & { status?: LeadStatus },
+  change: LeadChange & { status?: LeadStatus; note?: string | null },
 ): Promise<LeadDto> {
   if (change.name !== undefined || change.phone !== undefined) {
     await editLead(ctx, actor, (tx) => visibleLead(tx, actor, id), change, 'refuse');
   }
   return ctx.db.tenant(actor.tenantId, async (tx) => {
     const lead = await visibleLead(tx, actor, id);
+    if (change.note !== undefined && change.note !== lead.note) {
+      await tx.update(t.leads).set({ note: change.note }).where(eq(t.leads.id, id));
+      await audit(tx, actor.tenantId, actor.userId, 'lead.edited', 'lead', id, { noteChanged: true });
+    }
     if (change.status && lead.status !== change.status) {
       await tx.update(t.leads).set({ status: change.status }).where(eq(t.leads.id, id));
       await audit(tx, actor.tenantId, actor.userId, 'lead.status_changed', 'lead', id, {
@@ -842,6 +879,9 @@ function cell(value: string): string {
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+/** Free text is never a number: whatever a spreadsheet may take for a formula starts with an apostrophe. */
+const textCell = (value: string) => cell(/^[=+\-@＝＋－＠]/.test(value) ? `'${value}` : value);
+
 export async function leadsCsv(ctx: AppContext, actor: Actor, f: LeadFilter): Promise<string> {
   const rows = await listLeads(ctx, actor, f, 10_000);
   const header = [
@@ -854,9 +894,10 @@ export async function leadsCsv(ctx: AppContext, actor: Actor, f: LeadFilter): Pr
     'Status',
     'Saved by',
     'Saved at',
+    'Note',
   ];
-  const lines = rows.map((l) =>
-    [
+  const lines = rows.map((l) => {
+    const cells = [
       l.name,
       l.phone ?? '',
       l.phoneAsHeard,
@@ -866,10 +907,9 @@ export async function leadsCsv(ctx: AppContext, actor: Actor, f: LeadFilter): Pr
       l.status,
       l.createdBy ?? '',
       l.createdAt,
-    ]
-      .map(cell)
-      .join(','),
-  );
+    ].map(cell);
+    return [...cells, textCell(l.note ?? '')].join(',');
+  });
   await ctx.db.tenant(actor.tenantId, (tx) =>
     audit(tx, actor.tenantId, actor.userId, 'lead.exported', 'lead', null, { rows: rows.length }),
   );

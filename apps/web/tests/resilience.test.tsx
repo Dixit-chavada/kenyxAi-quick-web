@@ -123,6 +123,7 @@ describe('the tab and the search of a list page', () => {
     phoneAsHeard: '98765 43210',
     phoneCheck: false,
     event: null,
+    note: null,
     source: 'typed',
     status: 'new',
     createdBy: 'Asha',

@@ -2,7 +2,8 @@ import type { SessionDto, SessionStatus } from '@kenyx/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUp, Zap } from 'lucide-react';
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { CheckText } from '../components/CheckText.tsx';
 import { furthestStage, Orb, progressOf } from '../components/Orb.tsx';
 import { Lost, StateBox } from '../components/Headline.tsx';
 import { RecorderPanel, useRecorder } from '../components/RecorderPanel.tsx';
@@ -133,6 +134,9 @@ export function MeetingPage() {
   });
   const rec = useRecorder();
   const starting = useAutoStart(meeting.data);
+  const settings = useSettings();
+  // The admin panel opens the whole review, with the owners and the audio, instead of the window.
+  const full = useSearchParams()[0].get('review') === 'full';
   if (meeting.isPending) return <Spinner />;
   if (!meeting.data) return <Failure error={meeting.error} />;
   const s = meeting.data;
@@ -143,17 +147,33 @@ export function MeetingPage() {
   const mine = rec.sessionId === s.id;
   const capturing = (mine && RECORDER_BUSY.includes(rec.status)) || WAITING_TO_RECORD.includes(s.status);
   const generating = !capturing && generatingNow(s, rec, starting);
+  const checking = !capturing && !generating && !full && !!settings.data?.reviewBeforeGenerate;
+  const ready = s.status === 'REVIEW_READY';
+  // Which of the two to show is not known yet
+  const undecided = ready && !full && settings.isPending;
   return (
     <>
       <div className="home">
         <Welcome working={generating} />
         {capturing ? (
           <Capture key={id} session={s} lost={lost} />
+        ) : checking && ready && s.transcript ? (
+          <CheckText
+            key={`${id}v${s.transcript.version}`}
+            session={s}
+            transcript={s.transcript}
+            begin={beginOf(id)}
+            lost={lost}
+          />
+        ) : checking && nothingHeard(s) ? (
+          <NothingHeard key={id} session={s} lost={lost} />
+        ) : undecided ? (
+          <Spinner />
         ) : (
           <State key={id} session={s} lost={lost} starting={starting} />
         )}
       </div>
-      {!capturing && !starting && <More key={`m${id}`} session={s} />}
+      {!capturing && !starting && !undecided && !(checking && ready) && <More key={`m${id}`} session={s} />}
     </>
   );
 }
@@ -181,6 +201,19 @@ const CAPTURING: readonly SessionStatus[] = ['RECORDING', 'FINALIZING_AUDIO'];
 /** The recorder of this window has text to show. */
 const LIVE: readonly string[] = ['RECORDING', 'STOPPING', 'FINALIZING_AUDIO', 'AUDIO_UPLOAD_FAILED'];
 
+const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: api.settings, staleTime: 60_000 });
+
+/** The server's reason (transcription.ts, NO_SPEECH) when a recording had no words in it */
+const nothingHeard = (s: SessionDto) =>
+  s.status === 'TRANSCRIPTION_FAILED' && !!s.errorMessage?.startsWith('No speech was recognised');
+
+/** A recording without words: on to the empty text box, where it can be typed or recorded again. */
+function NothingHeard({ session: s, lost }: { session: SessionDto; lost: boolean }) {
+  const { mutate, isError } = useAction(() => api.continueManually(s.id));
+  useEffect(() => mutate(), [mutate]);
+  return <State session={s} lost={lost} starting={!isError} />;
+}
+
 /** How long a finished transcript may wait for the server to start on the websites by itself. */
 const AUTO_START_MS = 15_000;
 
@@ -191,7 +224,7 @@ const AUTO_START_MS = 15_000;
  */
 function useAutoStart(s: SessionDto | undefined) {
   const queries = useQueryClient();
-  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, staleTime: 60_000 });
+  const settings = useSettings();
   const auto = settings.data?.reviewBeforeGenerate === false && !s?.autoSubmitBlocked;
   const ready = s?.status === 'REVIEW_READY';
   const [since, setSince] = useState<number | null>(null);

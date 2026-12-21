@@ -295,6 +295,8 @@ export const api = {
     name: string;
     phone: string;
     event?: string | null;
+    /** What to remember, as it was written */
+    note?: string;
     source?: 'typed' | 'voice';
     /** The voice note it was said in, kept with the lead */
     noteId?: string | null;
@@ -310,7 +312,8 @@ export const api = {
     post<LeadVoiceResult>(`/leads/voice?mimeType=${encodeURIComponent(mimeType)}`, audio),
   /** Removes a voice note never saved with a lead, audio included (Quick lead closed or Discard). */
   discardLeadVoice: (noteId: string, why: LeadDiscardReason) => del(`/leads/voice/${noteId}?why=${why}`),
-  updateLead: (id: string, b: { status?: LeadStatus; name?: string; phone?: string }) =>
+  /** `note`: blank clears it */
+  updateLead: (id: string, b: { status?: LeadStatus; name?: string; phone?: string; note?: string }) =>
     patch<LeadDto>(`/leads/${id}`, b),
   deleteLead: (id: string) => del(`/leads/${id}`),
   /** The organization's Quick lead link (administrators): null when there is none */
@@ -333,6 +336,7 @@ export const api = {
       name: string;
       phone: string;
       event?: string | null;
+      note?: string;
       source?: 'typed' | 'voice';
       noteId?: string | null;
       check?: boolean;

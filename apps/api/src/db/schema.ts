@@ -666,6 +666,8 @@ export const leads = pgTable(
     /** Incomplete, not a mobile number, or more than one number */
     phoneCheck: boolean().notNull().default(false),
     event: text(),
+    /** What to remember about it, in the words of whoever wrote it */
+    note: text(),
     source: text().$type<LeadSource>().notNull(),
     createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     status: text().$type<LeadStatus>().notNull().default('new'),

@@ -13,8 +13,11 @@ Fastify, PostgreSQL with Drizzle, and a job queue in PostgreSQL (no Redis to ope
 2. **Transcribe.** After Stop, the saved recording is transcribed once more and replaces the live text,
    and people nearby are separated (see below). Where that gives nothing better, finished live text stays
    and only stretches it does not cover are transcribed. Long audio is cut at pauses.
-3. **Review (optional).** With the organization setting `reviewBeforeGenerate` on, the operator
-   corrects text and owner boundaries and submits. Off (the default), the transcription job submits
+3. **Review (optional).** With the organization setting `reviewBeforeGenerate` on, the text opens in
+   a popup on the client screen (`CheckText.tsx`): each owner's text in a box of its own, the boundary
+   and the words between two owners kept behind the boxes (`ownerParts.ts`), saved as a draft and sent
+   with “Generate website”. The admin panel opens the whole review with audio and owner boundaries
+   instead (`/meetings/:id?review=full`). Off (the default), the transcription job submits
    by itself when it finishes, through the same function, in the name of the person who stopped the
    recording, with the automatic owner split (audit `meeting.auto_submitted`, idempotency key per
    transcript version). If that is refused, the meeting stays in review with `autoSubmitBlocked`.
